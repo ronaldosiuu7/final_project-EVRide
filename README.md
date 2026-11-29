@@ -35,65 +35,52 @@ cáo doanh thu/tài chính (`/api/v1/analytics/*`), danh sách cần kiểm tra 
 
 Thư mục repository hiện tại là thư mục gốc của EVRide; không cần tạo thêm thư mục `evride/` lồng bên trong.
 
-Cây dưới là định hướng tổ chức ban đầu. Code backend thực tế hiện dùng
-`app/api/v1/`, `app/schemas/`, `app/services/`, `app/models.py` và
-`app/database.py`; migration/seed/query nằm trong `backend/database/`.
-Không tạo nguồn migration thứ hai ở thư mục database ngoài backend.
+Thư mục `database/` (chứa migrations, seeds, queries, và bản SQL lưu trữ) nằm trực tiếp trong `backend/database/`. Không tạo nguồn migration thứ hai ở thư mục ngoài `backend/`.
 
 ```text
 evride/
 ├── backend/
 │   ├── app/
-│   │   ├── api/v1/             # Tập hợp các router API
-│   │   ├── core/               # Cấu hình, bảo mật, logging
-│   │   ├── db/                 # Kết nối và session PostgreSQL
-│   │   ├── modules/
-│   │   │   ├── auth/
-│   │   │   ├── users/
-│   │   │   ├── stations/
-│   │   │   ├── vehicles/
-│   │   │   ├── bookings/
-│   │   │   ├── trips/
-│   │   │   ├── wallets/
-│   │   │   ├── maintenance/
-│   │   │   └── analytics/
-│   │   └── shared/
-│   ├── tests/
-│   │   ├── unit/
-│   │   └── integration/
+│   │   ├── api/v1/             # Tập hợp các router API v1
+│   │   ├── core/               # Cấu hình, bảo mật, session, responses
+│   │   ├── schemas/            # Pydantic request/response schemas
+│   │   ├── services/           # Business logic theo từng nghiệp vụ
+│   │   ├── database.py         # Kết nối và session PostgreSQL
+│   │   ├── models.py           # SQLAlchemy ORM models
+│   │   └── main.py             # FastAPI application entrypoint
+│   ├── database/
+│   │   ├── migrations/         # Lịch sử Alembic migrations
+│   │   ├── seeds/              # Dữ liệu mẫu / demo fixtures
+│   │   ├── queries/            # Tài liệu & truy vấn mẫu
+│   │   ├── stored_database/    # Snapshot SQL (database.sql)
+│   │   └── README.md
+│   ├── tests/                  # Kiểm thử tự động (pytest)
+│   ├── alembic.ini
+│   ├── requirements.txt
+│   ├── requirements-dev.txt
 │   ├── .env.example
 │   └── README.md
 ├── frontend/
-│   ├── public/
 │   ├── src/
-│   │   ├── assets/
 │   │   ├── components/
-│   │   ├── layouts/
-│   │   ├── pages/
 │   │   ├── features/
-│   │   │   ├── auth/
-│   │   │   ├── stations/
-│   │   │   ├── vehicles/
-│   │   │   ├── bookings/
-│   │   │   ├── trips/
-│   │   │   ├── wallets/
-│   │   │   └── admin/
+│   │   ├── fixtures/
 │   │   ├── hooks/
+│   │   ├── integrations/
+│   │   ├── layouts/
 │   │   ├── services/
 │   │   ├── styles/
-│   │   └── utils/
+│   │   ├── utils/
+│   │   ├── App.jsx
+│   │   └── main.jsx
 │   ├── tests/
+│   ├── docs/
+│   ├── index.html
+│   ├── package.json
+│   ├── vite.config.js
 │   ├── .env.example
 │   └── README.md
-├── database/
-│   ├── migrations/
-│   ├── seeds/
-│   ├── queries/
-│   └── README.md
 ├── deploy/
-│   ├── docker/
-│   ├── nginx/
-│   ├── scripts/
 │   └── README.md
 ├── docs/
 │   ├── README.md
@@ -101,11 +88,13 @@ evride/
 │   ├── v1-decisions.md
 │   ├── architecture.md
 │   ├── api-contract.md
+│   ├── api.md
 │   ├── database.md
 │   ├── ER_diagram.pdf
 │   ├── dac_ta_quan_tri_bao_cao.md
 │   ├── ke_hoach_kiem_thu.md
-│   └── ke_hoach_ha_tang.md
+│   ├── ke_hoach_ha_tang.md
+│   └── topup-approval-handover.md
 ├── README.md
 ├── AI_USAGE.md
 ├── .editorconfig
