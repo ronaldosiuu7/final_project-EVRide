@@ -12,7 +12,14 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
-url = make_url(os.environ["TEST_DATABASE_URL"])
+TEST_DB_ENV = os.getenv("TEST_DATABASE_URL")
+if not TEST_DB_ENV:
+    pytest.skip(
+        "Cần biến môi trường TEST_DATABASE_URL trỏ tới database *_test",
+        allow_module_level=True,
+    )
+
+url = make_url(TEST_DB_ENV)
 if not (url.database or "").endswith("_test"):
     raise RuntimeError("Cần database riêng có hậu tố _test")
 os.environ.update({
