@@ -2,7 +2,7 @@ import hashlib
 import json
 import secrets
 from datetime import datetime, timedelta, timezone
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from cryptography.fernet import InvalidToken
 from fastapi import HTTPException

@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.core.responses import make_response
-from app.core.security import hash_password, verify_password
+from app.core.security import hash_password
 from app.database import get_db
 from app.models import User, Wallet
 from app.schemas.auth import LoginRequest, RegisterRequest
