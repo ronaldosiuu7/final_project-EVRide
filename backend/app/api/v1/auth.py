@@ -2,6 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from app.core.login_guard import login_guard
 from app.core.responses import make_response
 from app.core.security import hash_password
 from app.database import get_db
@@ -43,6 +44,7 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
     db.add(wallet)
     # 5. Commit cả hai
     db.commit()
+    login_guard.register_email(email)
     db.refresh(user)
     db.refresh(wallet)
     return make_response({
