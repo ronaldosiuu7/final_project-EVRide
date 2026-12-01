@@ -12,6 +12,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import (
+    AuditLog,
     Handover,
     Invoice,
     MaintenanceOrder,
@@ -26,9 +27,9 @@ from app.models import (
     UserPromotion,
     Vehicle,
     Wallet,
-    WalletTransaction,
 )
 from app.services import fleet as fleet_service
+from app.services import wallets as wallet_service
 from app.services.errors import ServiceError
 from app.services.promotions import (
     PromotionNotApplicable,
@@ -48,13 +49,17 @@ PRICING_POLICY_VERSION = "EVRIDE_V1_20261102_R2"
 LOCAL_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 CENT = Decimal("0.01")
 WHOLE_DONG = Decimal("1")
+MAX_WALLET_MONEY = Decimal("9999999999.99")
+LAZY_EXPIRATION_FLAG = "has_lazy_expiration"
 
 
 def _clock(session: Session) -> datetime:
     value = session.scalar(select(func.clock_timestamp()))
     if value is None:
         raise RuntimeError("The database did not return clock_timestamp().")
-    return value
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 def _lock_station(
@@ -63,6 +68,7 @@ def _lock_station(
     station = session.scalar(
         select(Station)
         .where(Station.id == station_id)
+        .execution_options(populate_existing=True)
         .with_for_update()
     )
     if station is None:
@@ -74,12 +80,18 @@ def _lock_station(
 
 def _lock_customer_and_wallet(session: Session, customer_id: int) -> tuple[User, Wallet]:
     customer = session.scalar(
-        select(User).where(User.id == customer_id).with_for_update()
+        select(User)
+        .where(User.id == customer_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
     )
     if customer is None or customer.role != "CUSTOMER" or customer.status != "ACTIVE":
         raise ServiceError(403, "ACCOUNT_DISABLED", "Tài khoản khách không hoạt động.")
     wallet = session.scalar(
-        select(Wallet).where(Wallet.user_id == customer_id).with_for_update()
+        select(Wallet)
+        .where(Wallet.user_id == customer_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
     )
     if wallet is None:
         raise ServiceError(404, "NOT_FOUND", "Ví không tồn tại.")
@@ -135,29 +147,32 @@ def _set_reserved_vehicle_after_expiry(
 
 
 def _lock_reservation_candidates(
-    session: Session, *, candidates: list[Rental], selected_vehicle_id: int
+    session: Session, *, candidates: list[tuple[int, int, int]], selected_vehicle_id: int
 ) -> tuple[dict[int, Vehicle], list[Rental]]:
     if not candidates:
         vehicles = session.scalars(
             select(Vehicle)
             .where(Vehicle.id == selected_vehicle_id)
+            .execution_options(populate_existing=True)
             .with_for_update()
         ).all()
         return {vehicle.id: vehicle for vehicle in vehicles}, []
     candidate_vehicle_ids = sorted(
-        {row.vehicle_id for row in candidates} | {selected_vehicle_id}
+        {vehicle_id for _, _, vehicle_id in candidates} | {selected_vehicle_id}
     )
     vehicles = session.scalars(
         select(Vehicle)
         .where(Vehicle.id.in_(candidate_vehicle_ids))
         .order_by(Vehicle.id)
+        .execution_options(populate_existing=True)
         .with_for_update()
     ).all()
     vehicle_by_id = {vehicle.id: vehicle for vehicle in vehicles}
     rentals = session.scalars(
         select(Rental)
-        .where(Rental.id.in_([row.id for row in candidates]))
+        .where(Rental.id.in_([rental_id for rental_id, _, _ in candidates]))
         .order_by(Rental.id)
+        .execution_options(populate_existing=True)
         .with_for_update()
     ).all()
     return vehicle_by_id, rentals
@@ -165,9 +180,9 @@ def _lock_reservation_candidates(
 
 def _reservation_candidates(
     session: Session, *, customer_id: int, selected_vehicle_id: int
-) -> list[Rental]:
-    return session.scalars(
-        select(Rental)
+) -> list[tuple[int, int, int]]:
+    rows = session.execute(
+        select(Rental.id, Rental.customer_id, Rental.vehicle_id)
         .where(
             Rental.status == "RESERVED",
             or_(
@@ -177,6 +192,7 @@ def _reservation_candidates(
         )
         .order_by(Rental.id)
     ).all()
+    return [(row.id, row.customer_id, row.vehicle_id) for row in rows]
 
 
 def _expire_locked_reservations(
@@ -185,13 +201,19 @@ def _expire_locked_reservations(
     vehicles: dict[int, Vehicle],
     rentals: list[Rental],
     now: datetime,
-) -> None:
+) -> bool:
+    expired_any = False
     for rental in rentals:
         if rental.status == "RESERVED" and rental.expires_at <= now:
             rental.status = "EXPIRED"
+            expired_any = True
             vehicle = vehicles.get(rental.vehicle_id)
             if vehicle is not None:
                 _set_reserved_vehicle_after_expiry(session, vehicle, rental)
+    if expired_any:
+        session.info[LAZY_EXPIRATION_FLAG] = True
+        session.flush()
+    return expired_any
 
 
 def _daily_cancellations(session: Session, customer_id: int, now: datetime) -> int:
@@ -222,12 +244,13 @@ def create_rental(
         session, customer_id=customer_id, selected_vehicle_id=vehicle_id
     )
     candidate_customer_ids = sorted(
-        {row.customer_id for row in candidates} | {customer_id}
+        {cand_customer_id for _, cand_customer_id, _ in candidates} | {customer_id}
     )
     customers = session.scalars(
         select(User)
         .where(User.id.in_(candidate_customer_ids))
         .order_by(User.id)
+        .execution_options(populate_existing=True)
         .with_for_update()
     ).all()
     customer_by_id = {row.id: row for row in customers}
@@ -237,7 +260,10 @@ def create_rental(
     refreshed_candidates = _reservation_candidates(
         session, customer_id=customer_id, selected_vehicle_id=vehicle_id
     )
-    if any(row.customer_id not in customer_by_id for row in refreshed_candidates):
+    if any(
+        cand_customer_id not in customer_by_id
+        for _, cand_customer_id, _ in refreshed_candidates
+    ):
         raise ServiceError(
             409,
             "CONCURRENT_STATE_CHANGED",
@@ -245,7 +271,10 @@ def create_rental(
         )
     candidates = refreshed_candidates
     wallet = session.scalar(
-        select(Wallet).where(Wallet.user_id == customer_id).with_for_update()
+        select(Wallet)
+        .where(Wallet.user_id == customer_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
     )
     if wallet is None:
         raise ServiceError(404, "NOT_FOUND", "Ví không tồn tại.")
@@ -282,7 +311,7 @@ def create_rental(
         or vehicle.battery_percent < MIN_BATTERY_PERCENT
     ):
         raise ServiceError(409, "VEHICLE_UNAVAILABLE", "Xe không đủ điều kiện giữ.")
-    if fleet_service.count_free_slots(session, station.id) < 0:
+    if fleet_service._free_slots_for_locked_station(session, station) < 0:
         raise ServiceError(409, "STATION_CAPACITY_INCONSISTENT", "Sức chứa trạm không hợp lệ.")
     active_maintenance = session.scalar(
         select(MaintenanceOrder.id).where(
@@ -327,6 +356,7 @@ def create_rental(
             "currency": "VND",
         },
         discount_amount=Decimal("0.00"),
+        created_at=now,
     )
     session.add(snapshot)
     session.flush()
@@ -336,15 +366,30 @@ def create_rental(
 def cancel_rental(
     session: Session, *, rental_id: int, customer_id: int
 ) -> Rental:
-    preliminary = session.get(Rental, rental_id)
+    preliminary = session.execute(
+        select(Rental.id, Rental.customer_id, Rental.vehicle_id).where(
+            Rental.id == rental_id
+        )
+    ).one_or_none()
     if preliminary is None or preliminary.customer_id != customer_id:
         raise ServiceError(404, "NOT_FOUND", "Lượt thuê không tồn tại.")
-    session.scalar(select(User).where(User.id == customer_id).with_for_update())
+    session.scalar(
+        select(User)
+        .where(User.id == customer_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
+    )
     vehicle = session.scalar(
-        select(Vehicle).where(Vehicle.id == preliminary.vehicle_id).with_for_update()
+        select(Vehicle)
+        .where(Vehicle.id == preliminary.vehicle_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
     )
     rental = session.scalar(
-        select(Rental).where(Rental.id == rental_id).with_for_update()
+        select(Rental)
+        .where(Rental.id == rental_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
     )
     if rental is None or rental.customer_id != customer_id:
         raise ServiceError(404, "NOT_FOUND", "Lượt thuê không tồn tại.")
@@ -355,6 +400,8 @@ def cancel_rental(
         rental.status = "EXPIRED"
         if vehicle is not None:
             _set_reserved_vehicle_after_expiry(session, vehicle, rental)
+        session.info[LAZY_EXPIRATION_FLAG] = True
+        session.flush()
         raise ServiceError(409, "RESERVATION_EXPIRED", "Lượt giữ xe đã hết hạn.")
     rental.status = "CANCELLED"
     rental.cancelled_at = now
@@ -374,15 +421,33 @@ def cancel_operational_rental(
     note: str,
     actor_id: int,
 ) -> Rental:
-    preliminary = session.get(Rental, rental_id)
+    normalized_note = note.strip()
+    if not normalized_note:
+        raise ServiceError(422, "VALIDATION_ERROR", "Ghi chú không được để trống.")
+    preliminary = session.execute(
+        select(Rental.id, Rental.customer_id, Rental.vehicle_id).where(
+            Rental.id == rental_id
+        )
+    ).one_or_none()
     if preliminary is None:
         raise ServiceError(404, "NOT_FOUND", "Lượt thuê không tồn tại.")
-    session.scalar(select(User).where(User.id == preliminary.customer_id).with_for_update())
+    session.scalar(
+        select(User)
+        .where(User.id == preliminary.customer_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
+    )
     vehicle = session.scalar(
-        select(Vehicle).where(Vehicle.id == preliminary.vehicle_id).with_for_update()
+        select(Vehicle)
+        .where(Vehicle.id == preliminary.vehicle_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
     )
     rental = session.scalar(
-        select(Rental).where(Rental.id == rental_id).with_for_update()
+        select(Rental)
+        .where(Rental.id == rental_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
     )
     if rental is None:
         raise ServiceError(404, "NOT_FOUND", "Lượt thuê không tồn tại.")
@@ -400,8 +465,6 @@ def cancel_operational_rental(
         rental.cancellation_limit_exempt = True
     if vehicle is not None:
         _set_reserved_vehicle_after_expiry(session, vehicle, rental)
-    from app.models import AuditLog
-
     session.add(
         AuditLog(
             actor_id=actor_id,
@@ -412,9 +475,10 @@ def cancel_operational_rental(
             after_data={
                 "status": rental.status,
                 "reason": reason,
-                "note": note,
+                "note": normalized_note,
                 "cancellation_limit_exempt": rental.cancellation_limit_exempt,
             },
+            created_at=now,
         )
     )
     session.flush()
@@ -431,16 +495,26 @@ def pickup_rental(
     staff_id: int,
     idempotency_record_id: int,
 ) -> tuple[Rental, Handover, Wallet]:
-    preliminary = session.get(Rental, rental_id)
+    preliminary = session.execute(
+        select(Rental.id, Rental.customer_id, Rental.vehicle_id).where(
+            Rental.id == rental_id
+        )
+    ).one_or_none()
     if preliminary is None:
         raise ServiceError(404, "NOT_FOUND", "Lượt thuê không tồn tại.")
     station = _lock_station(session, station_id)
     _, wallet = _lock_customer_and_wallet(session, preliminary.customer_id)
     vehicle = session.scalar(
-        select(Vehicle).where(Vehicle.id == preliminary.vehicle_id).with_for_update()
+        select(Vehicle)
+        .where(Vehicle.id == preliminary.vehicle_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
     )
     rental = session.scalar(
-        select(Rental).where(Rental.id == rental_id).with_for_update()
+        select(Rental)
+        .where(Rental.id == rental_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
     )
     if rental is None:
         raise ServiceError(404, "NOT_FOUND", "Lượt thuê không tồn tại.")
@@ -453,12 +527,15 @@ def pickup_rental(
         rental.status = "EXPIRED"
         if vehicle is not None:
             _set_reserved_vehicle_after_expiry(session, vehicle, rental)
+        session.info[LAZY_EXPIRATION_FLAG] = True
+        session.flush()
         raise ServiceError(409, "RESERVATION_EXPIRED", "Lượt giữ xe đã hết hạn.")
+    if station.id != rental.pickup_station_id:
+        raise ServiceError(409, "PICKUP_STATION_MISMATCH", "Trạm nhận xe không khớp lượt giữ chỗ.")
     if (
         vehicle is None
         or vehicle.status != "RESERVED"
         or vehicle.current_station_id != station.id
-        or station.id != rental.pickup_station_id
     ):
         raise ServiceError(409, "VEHICLE_UNAVAILABLE", "Xe không ở trạm nhận của lượt thuê.")
 
@@ -477,7 +554,7 @@ def pickup_rental(
             "VEHICLE_UNAVAILABLE",
             "Xe đang có phiếu bảo trì hoạt động.",
         )
-    
+
     if battery_percent < MIN_BATTERY_PERCENT:
         raise ServiceError(409, "VEHICLE_UNAVAILABLE", "Pin xe dưới ngưỡng cho phép nhận.")
     if wallet.status != "ACTIVE":
@@ -503,33 +580,15 @@ def pickup_rental(
         battery_percent=battery_percent,
         note=note,
     )
-    if deposit > 0:
-        before = wallet.balance
-        wallet.balance -= deposit
-        wallet.updated_at = now
-        transaction = Transaction(
-            rental_id=rental.id,
-            actor_id=staff_id,
-            idempotency_record_id=idempotency_record_id,
-            amount=deposit,
-            kind="DEPOSIT",
-            status="SUCCESS",
-        )
-        session.add(transaction)
-        session.flush()
-        session.add(
-            WalletTransaction(
-                wallet_id=wallet.id,
-                rental_id=rental.id,
-                transaction_id=transaction.id,
-                idempotency_record_id=idempotency_record_id,
-                amount=deposit,
-                type="RENTAL_DEPOSIT",
-                balance_before=before,
-                balance_after=wallet.balance,
-                status="SUCCESS",
-            )
-        )
+    wallet_service.collect_rental_deposit(
+        session,
+        wallet=wallet,
+        rental_id=rental.id,
+        amount=deposit,
+        actor_id=staff_id,
+        idempotency_record_id=idempotency_record_id,
+        now=now,
+    )
     rental.status = "IN_RENT"
     rental.actual_start_time = now
     rental.deposit_held = deposit
@@ -537,6 +596,23 @@ def pickup_rental(
     vehicle.status = "RENTED"
     vehicle.current_station_id = None
     session.add(handover)
+    session.add(
+        AuditLog(
+            actor_id=staff_id,
+            action="RENTAL_PICKED_UP",
+            resource_type="rental",
+            resource_id=str(rental.id),
+            before_data={"status": "RESERVED"},
+            after_data={
+                "status": "IN_RENT",
+                "station_id": str(station.id),
+                "vehicle_id": str(vehicle.id),
+                "battery_percent": battery_percent,
+                "deposit_held": f"{deposit:.2f}",
+            },
+            created_at=now,
+        )
+    )
     session.flush()
     return rental, handover, wallet
 
@@ -551,7 +627,14 @@ def initiate_return(
     note: str | None,
     staff_id: int,
 ) -> tuple[Rental, Handover]:
-    preliminary = session.get(Rental, rental_id)
+    preliminary = session.execute(
+        select(
+            Rental.id,
+            Rental.customer_id,
+            Rental.vehicle_id,
+            Rental.status,
+        ).where(Rental.id == rental_id)
+    ).one_or_none()
     if preliminary is None:
         raise ServiceError(404, "NOT_FOUND", "Lượt thuê không tồn tại.")
     station = _lock_station(
@@ -559,12 +642,23 @@ def initiate_return(
         return_station_id,
         require_open=preliminary.status != "RETURN_PENDING",
     )
-    session.scalar(select(User).where(User.id == preliminary.customer_id).with_for_update())
+    session.scalar(
+        select(User)
+        .where(User.id == preliminary.customer_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
+    )
     vehicle = session.scalar(
-        select(Vehicle).where(Vehicle.id == preliminary.vehicle_id).with_for_update()
+        select(Vehicle)
+        .where(Vehicle.id == preliminary.vehicle_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
     )
     rental = session.scalar(
-        select(Rental).where(Rental.id == rental_id).with_for_update()
+        select(Rental)
+        .where(Rental.id == rental_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
     )
     if rental is None:
         raise ServiceError(404, "NOT_FOUND", "Lượt thuê không tồn tại.")
@@ -587,7 +681,7 @@ def initiate_return(
         raise ServiceError(409, "INVALID_RENTAL_STATE", "Lượt thuê không ở trạng thái IN_RENT.")
     if vehicle.current_station_id is not None:
         raise ServiceError(409, "INVALID_VEHICLE_STATE", "Xe đã ở một trạm.")
-    if fleet_service.count_free_slots(session, station.id) <= 0:
+    if fleet_service._free_slots_for_locked_station(session, station) <= 0:
         raise ServiceError(409, "STATION_FULL", "Trạm trả đã hết chỗ.")
     now = _clock(session)
     if not fleet_service.station_is_open(station, now):
@@ -610,6 +704,22 @@ def initiate_return(
     vehicle.battery_percent = battery_percent
     vehicle.status = "RETURN_PENDING"
     session.add(handover)
+    session.add(
+        AuditLog(
+            actor_id=staff_id,
+            action="RENTAL_RETURN_INITIATED",
+            resource_type="rental",
+            resource_id=str(rental.id),
+            before_data={"status": "IN_RENT"},
+            after_data={
+                "status": "RETURN_PENDING",
+                "return_station_id": str(station.id),
+                "battery_percent": battery_percent,
+                "vehicle_condition": vehicle_condition,
+            },
+            created_at=now,
+        )
+    )
     session.flush()
     return rental, handover
 
@@ -667,15 +777,22 @@ def _quote_financials(
 
 
 def _promotion_for_quote(
-    session: Session, *, customer_id: int, code: str | None, now: datetime
+    session: Session,
+    *,
+    customer_id: int,
+    code: str | None,
+    now: datetime,
+    lock_promotion: bool = False,
 ) -> tuple[Promotion | None, dict | None]:
     if code is None:
         return None, None
-    promotion = session.scalar(
-        select(Promotion)
-        .where(func.upper(Promotion.code) == code.strip().upper())
-        .with_for_update()
-    )
+    normalized_code = code.strip().upper()
+    if not normalized_code:
+        raise ServiceError(422, "VALIDATION_ERROR", "Mã khuyến mãi không được để trống.")
+    query = select(Promotion).where(func.upper(Promotion.code) == normalized_code)
+    if lock_promotion:
+        query = query.execution_options(populate_existing=True).with_for_update()
+    promotion = session.scalar(query)
     if promotion is None:
         raise ServiceError(409, "PROMOTION_INVALID", "Mã khuyến mãi không tồn tại.")
     claim = session.scalar(
@@ -724,29 +841,67 @@ def create_return_quote(
     actor_id: int,
     is_owner: bool,
 ) -> tuple[RentalReturnQuote, str]:
-    preliminary = session.get(Rental, rental_id)
+    preliminary = session.execute(
+        select(
+            Rental.id,
+            Rental.customer_id,
+            Rental.vehicle_id,
+            Rental.status,
+        ).where(Rental.id == rental_id)
+    ).one_or_none()
     if preliminary is None or (is_owner and preliminary.customer_id != actor_id):
         raise ServiceError(404, "NOT_FOUND", "Lượt thuê không tồn tại.")
-    station = _lock_station(
-        session,
-        return_station_id,
-        require_open=preliminary.status != "RETURN_PENDING",
-    )
-    session.scalar(select(User).where(User.id == preliminary.customer_id).with_for_update())
-    vehicle = session.scalar(
-        select(Vehicle).where(Vehicle.id == preliminary.vehicle_id).with_for_update()
-    )
-    rental = session.scalar(
-        select(Rental).where(Rental.id == rental_id).with_for_update()
-    )
+
+    # Quote ước tính (IN_RENT) chỉ đọc nên không giữ khóa ghi FOR UPDATE trên trạm/xe/khuyến mãi.
+    is_preliminary_estimate = preliminary.status == "IN_RENT"
+    if is_preliminary_estimate:
+        station = session.get(Station, return_station_id)
+        if station is None:
+            raise ServiceError(404, "NOT_FOUND", "Trạm không tồn tại.")
+        vehicle = session.get(Vehicle, preliminary.vehicle_id)
+        rental = session.scalar(
+            select(Rental)
+            .where(Rental.id == rental_id)
+            .execution_options(populate_existing=True)
+        )
+    else:
+        station = _lock_station(
+            session,
+            return_station_id,
+            require_open=False,
+        )
+        session.scalar(
+            select(User)
+            .where(User.id == preliminary.customer_id)
+            .execution_options(populate_existing=True)
+            .with_for_update()
+        )
+        vehicle = session.scalar(
+            select(Vehicle)
+            .where(Vehicle.id == preliminary.vehicle_id)
+            .execution_options(populate_existing=True)
+            .with_for_update()
+        )
+        rental = session.scalar(
+            select(Rental)
+            .where(Rental.id == rental_id)
+            .execution_options(populate_existing=True)
+            .with_for_update()
+        )
     if rental is None or vehicle is None:
         raise ServiceError(404, "NOT_FOUND", "Lượt thuê không tồn tại.")
     if rental.status not in ("IN_RENT", "RETURN_PENDING"):
         raise ServiceError(409, "INVALID_RENTAL_STATE", "Chưa thể báo giá lượt thuê này.")
     if rental.status == "RETURN_PENDING" and rental.actual_return_station_id != station.id:
         raise ServiceError(409, "INVALID_RENTAL_STATE", "Trạm không khớp nơi tiếp nhận xe.")
-    if rental.status == "IN_RENT" and fleet_service.count_free_slots(session, station.id) <= 0:
-        raise ServiceError(409, "STATION_FULL", "Trạm trả đã hết chỗ.")
+    if rental.status == "IN_RENT":
+        occupied, _ = fleet_service.station_counts(session, station.id)
+        if occupied > station.capacity:
+            raise ServiceError(
+                409, "STATION_CAPACITY_INCONSISTENT", "Sức chứa trạm đã vượt giới hạn."
+            )
+        if station.capacity - occupied <= 0:
+            raise ServiceError(409, "STATION_FULL", "Trạm trả đã hết chỗ.")
     snapshot = session.scalar(
         select(RentalPricingSnapshot).where(
             RentalPricingSnapshot.rental_id == rental.id
@@ -762,6 +917,7 @@ def create_return_quote(
         customer_id=rental.customer_id,
         code=promotion_code,
         now=now,
+        lock_promotion=False,
     )
     is_estimate = rental.status == "IN_RENT"
     billable_time = now if is_estimate else rental.return_initiated_at
@@ -816,7 +972,14 @@ def settle_return(
     staff_id: int,
     idempotency_record_id: int,
 ) -> tuple[Rental, Handover, Invoice, list[Transaction], Wallet]:
-    preliminary = session.get(Rental, rental_id)
+    preliminary = session.execute(
+        select(
+            Rental.id,
+            Rental.customer_id,
+            Rental.vehicle_id,
+            Rental.actual_return_station_id,
+        ).where(Rental.id == rental_id)
+    ).one_or_none()
     if preliminary is None:
         raise ServiceError(404, "NOT_FOUND", "Lượt thuê không tồn tại.")
     if preliminary.actual_return_station_id is None:
@@ -826,13 +989,25 @@ def settle_return(
     )
     _, wallet = _lock_customer_and_wallet(session, preliminary.customer_id)
     vehicle = session.scalar(
-        select(Vehicle).where(Vehicle.id == preliminary.vehicle_id).with_for_update()
+        select(Vehicle)
+        .where(Vehicle.id == preliminary.vehicle_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
     )
     rental = session.scalar(
-        select(Rental).where(Rental.id == rental_id).with_for_update()
+        select(Rental)
+        .where(Rental.id == rental_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
     )
     if rental is None or vehicle is None:
         raise ServiceError(404, "NOT_FOUND", "Lượt thuê không tồn tại.")
+    if (
+        rental.customer_id != preliminary.customer_id
+        or rental.vehicle_id != preliminary.vehicle_id
+        or rental.actual_return_station_id != station.id
+    ):
+        raise ServiceError(409, "CONCURRENT_STATE_CHANGED", "Thông tin lượt thuê vừa thay đổi, hãy thử lại.")
     if rental.status != "RETURN_PENDING":
         raise ServiceError(409, "INVALID_RENTAL_STATE", "Lượt thuê không chờ quyết toán.")
     if vehicle.current_station_id != station.id or vehicle.status != "RETURN_PENDING":
@@ -844,6 +1019,7 @@ def settle_return(
             RentalReturnQuote.rental_id == rental.id,
             RentalReturnQuote.quote_token_hash == quote_hash,
         )
+        .execution_options(populate_existing=True)
         .with_for_update()
     )
     if quote is None or quote.is_estimate:
@@ -851,29 +1027,31 @@ def settle_return(
     now = _clock(session)
     if quote.quote_expires_at <= now:
         raise ServiceError(409, "STALE_QUOTE", "Báo giá đã hết hạn.")
+    snapshot = session.scalar(
+        select(RentalPricingSnapshot)
+        .where(RentalPricingSnapshot.rental_id == rental.id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
+    )
+    if snapshot is None:
+        raise ServiceError(503, "POLICY_NOT_CONFIGURED", "Thiếu snapshot giá của lượt thuê.")
     if (
         quote.return_station_id != station.id
         or quote.return_initiated_at != rental.return_initiated_at
-        or quote.source_snapshot.get("pricing_snapshot_id")
-        != str(session.scalar(
-            select(RentalPricingSnapshot.id).where(
-                RentalPricingSnapshot.rental_id == rental.id
-            )
-        ))
+        or quote.source_snapshot.get("pricing_snapshot_id") != str(snapshot.id)
     ):
         raise ServiceError(409, "STALE_QUOTE", "Nguồn báo giá đã thay đổi.")
     if wallet.status != "ACTIVE":
         raise ServiceError(409, "WALLET_UNAVAILABLE", "Ví không ở trạng thái ACTIVE.")
     if wallet.balance < quote.additional_payment:
         raise ServiceError(409, "INSUFFICIENT_BALANCE", "Số dư không đủ thanh toán phần còn thiếu.")
-
-    snapshot = session.scalar(
-        select(RentalPricingSnapshot).where(
-            RentalPricingSnapshot.rental_id == rental.id
+    projected_balance = wallet.balance - quote.additional_payment + quote.deposit_refund
+    if projected_balance > MAX_WALLET_MONEY:
+        raise ServiceError(
+            409,
+            "WALLET_LIMIT_EXCEEDED",
+            "Số dư ví sau quyết toán vượt giới hạn cho phép.",
         )
-    )
-    if snapshot is None:
-        raise ServiceError(503, "POLICY_NOT_CONFIGURED", "Thiếu snapshot giá của lượt thuê.")
     if (
         quote.deposit_held != rental.deposit_held
         or quote.source_snapshot.get("deposit_held") != str(rental.deposit_held)
@@ -889,26 +1067,18 @@ def settle_return(
             customer_id=rental.customer_id,
             code=quote.promotion_code,
             now=now,
+            lock_promotion=True,
         )
         if current_source != quote.source_snapshot.get("promotion"):
             raise ServiceError(409, "STALE_QUOTE", "Điều kiện khuyến mãi đã thay đổi.")
-        if promotion is not None:
-            try:
-                expected_discount = calculate_promotion_discount(
-                    promotion,
-                    rental_amount=quote.rental_fee,
-                    vehicle_model=snapshot.vehicle_model_snapshot,
-                    now=now,
-                )
-            except PromotionNotApplicable as error:
-                raise ServiceError(409, error.code, str(error)) from error
-            if expected_discount != quote.discount_amount:
-                raise ServiceError(409, "STALE_QUOTE", "Mức giảm không còn khớp báo giá.")
     handover = session.scalar(
-        select(Handover).where(
+        select(Handover)
+        .where(
             Handover.rental_id == rental.id,
             Handover.kind == "RETURN",
-        ).with_for_update()
+        )
+        .execution_options(populate_existing=True)
+        .with_for_update()
     )
     if handover is None:
         raise ServiceError(503, "POLICY_NOT_CONFIGURED", "Thiếu biên bản nhận trả xe.")
@@ -926,98 +1096,59 @@ def settle_return(
             raise ServiceError(409, error.code, str(error)) from error
         if actual_discount != quote.discount_amount:
             raise ServiceError(409, "STALE_QUOTE", "Mức giảm không còn khớp báo giá.")
+        snapshot.promotion_id = promotion.id
+        snapshot.promotion_code = promotion.code
+        snapshot.discount_type = promotion.discount_type
+        snapshot.discount_value = promotion.discount_value
+        snapshot.max_discount_amount = promotion.max_discount_amount
+        snapshot.discount_amount = actual_discount
 
     invoice = Invoice(
         rental_id=rental.id,
         total_amount=quote.total_amount,
         status="PAID",
+        created_at=now,
     )
     session.add(invoice)
     session.flush()
-    transactions: list[Transaction] = []
-    deposit_transaction = None
-    additional_transaction = None
-    refund_transaction = None
-    if quote.deposit_applied > 0:
-        deposit_transaction = Transaction(
-                rental_id=rental.id,
-                invoice_id=invoice.id,
-                actor_id=staff_id,
-                idempotency_record_id=idempotency_record_id,
-                amount=quote.deposit_applied,
-                kind="PAYMENT",
-                status="SUCCESS",
-            )
-        transactions.append(deposit_transaction)
-    if quote.additional_payment > 0:
-        additional_transaction = Transaction(
-                rental_id=rental.id,
-                invoice_id=invoice.id,
-                actor_id=staff_id,
-                idempotency_record_id=idempotency_record_id,
-                amount=quote.additional_payment,
-                kind="PAYMENT",
-                status="SUCCESS",
-            )
-        transactions.append(additional_transaction)
-    if quote.deposit_refund > 0:
-        refund_transaction = Transaction(
-                rental_id=rental.id,
-                invoice_id=invoice.id,
-                actor_id=staff_id,
-                idempotency_record_id=idempotency_record_id,
-                amount=quote.deposit_refund,
-                kind="REFUND",
-                status="SUCCESS",
-            )
-        transactions.append(refund_transaction)
-    session.add_all(transactions)
-    session.flush()
-
-    before = wallet.balance
-    wallet.balance = before - quote.additional_payment + quote.deposit_refund
-    if wallet.balance < 0:
-        raise ServiceError(409, "INSUFFICIENT_BALANCE", "Số dư không đủ thanh toán.")
-    wallet.updated_at = now
-    if quote.additional_payment > 0:
-        if additional_transaction is None:
-            raise RuntimeError("Missing additional-payment ledger transaction.")
-        session.add(
-            WalletTransaction(
-                wallet_id=wallet.id,
-                rental_id=rental.id,
-                transaction_id=additional_transaction.id,
-                idempotency_record_id=idempotency_record_id,
-                amount=quote.additional_payment,
-                type="RENTAL_PAYMENT",
-                balance_before=before,
-                balance_after=before - quote.additional_payment,
-                status="SUCCESS",
-            )
-        )
-        before -= quote.additional_payment
-    if quote.deposit_refund > 0:
-        if refund_transaction is None:
-            raise RuntimeError("Missing deposit-refund ledger transaction.")
-        session.add(
-            WalletTransaction(
-                wallet_id=wallet.id,
-                rental_id=rental.id,
-                transaction_id=refund_transaction.id,
-                idempotency_record_id=idempotency_record_id,
-                amount=quote.deposit_refund,
-                type="RENTAL_REFUND",
-                balance_before=before,
-                balance_after=before + quote.deposit_refund,
-                status="SUCCESS",
-            )
-        )
+    transactions = wallet_service.settle_rental_deposit_and_payment(
+        session,
+        wallet=wallet,
+        rental_id=rental.id,
+        invoice_id=invoice.id,
+        deposit_applied=quote.deposit_applied,
+        additional_payment=quote.additional_payment,
+        deposit_refund=quote.deposit_refund,
+        actor_id=staff_id,
+        idempotency_record_id=idempotency_record_id,
+        now=now,
+    )
     rental.total_price = quote.total_amount
     rental.deposit_held = Decimal("0.00")
     rental.status = "COMPLETED"
     rental.settled_at = now
     vehicle.status = (
         "MAINTENANCE" if handover.vehicle_condition == "NEEDS_MAINTENANCE" else "AVAILABLE"
+    )
+    session.add(
+        AuditLog(
+            actor_id=staff_id,
+            action="RENTAL_SETTLED",
+            resource_type="rental",
+            resource_id=str(rental.id),
+            before_data={"status": "RETURN_PENDING"},
+            after_data={
+                "status": "COMPLETED",
+                "invoice_id": str(invoice.id),
+                "total_amount": f"{quote.total_amount:.2f}",
+                "discount_amount": f"{quote.discount_amount:.2f}",
+                "deposit_applied": f"{quote.deposit_applied:.2f}",
+                "additional_payment": f"{quote.additional_payment:.2f}",
+                "deposit_refund": f"{quote.deposit_refund:.2f}",
+                "vehicle_status": vehicle.status,
+            },
+            created_at=now,
+        )
     )
     session.flush()
     return rental, handover, invoice, transactions, wallet
