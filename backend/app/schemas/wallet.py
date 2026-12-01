@@ -59,7 +59,7 @@ class PromotionCreate(StrictRequest):
     description: str | None = None
     discount_type: Literal["PERCENTAGE", "FIXED_AMOUNT"]
     discount_value: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
-    max_discount_amount: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    max_discount_amount: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
     min_rental_amount: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
     vehicle_model: str | None = Field(default=None, max_length=100)
     usage_limit: int = Field(gt=0)
@@ -71,7 +71,12 @@ class PromotionCreate(StrictRequest):
     def require_discount_string(cls, value):
         if not isinstance(value, str):
             raise ValueError("Giá trị tiền phải được gửi dưới dạng chuỗi.")
-        return value
+        stripped = value.strip()
+        if not MONEY_PATTERN.fullmatch(stripped):
+            raise ValueError(
+                "Giá trị tiền phải là chuỗi thập phân không âm, tối đa 10 chữ số nguyên và 2 chữ số lẻ."
+            )
+        return Decimal(stripped)
 
     @field_validator(
         "max_discount_amount",
@@ -81,9 +86,16 @@ class PromotionCreate(StrictRequest):
     )
     @classmethod
     def require_optional_money_string(cls, value):
-        if value is not None and not isinstance(value, str):
+        if value is None:
+            return None
+        if not isinstance(value, str):
             raise ValueError("Giá trị tiền phải được gửi dưới dạng chuỗi.")
-        return value
+        stripped = value.strip()
+        if not MONEY_PATTERN.fullmatch(stripped):
+            raise ValueError(
+                "Giá trị tiền phải là chuỗi thập phân không âm, tối đa 10 chữ số nguyên và 2 chữ số lẻ."
+            )
+        return Decimal(stripped).quantize(Decimal("0.01"))
 
     @field_validator("code")
     @classmethod

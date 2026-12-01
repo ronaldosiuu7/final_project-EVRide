@@ -8,7 +8,8 @@ from typing import Literal
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
-from sqlalchemy import func, select
+from pydantic import AwareDatetime
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -34,6 +35,7 @@ from app.services.idempotency import (
     begin_idempotent_request,
     complete_idempotent_request,
 )
+from app.services.tx_retry import run_with_deadlock_retry
 from app.services.wallets import (
     approve_topup_request,
     claim_promotion,
@@ -48,6 +50,17 @@ from app.services.wallets import (
 )
 
 router = APIRouter(tags=["Wallets and promotions"])
+WALLET_TX_TYPES = {
+    "TOPUP",
+    "WITHDRAW",
+    "RENTAL_PAYMENT",
+    "RENTAL_DEPOSIT",
+    "RENTAL_REFUND",
+    "COMPENSATION_PAYMENT",
+    "COMPENSATION_REFUND",
+}
+WALLET_TX_STATUSES = {"PENDING", "SUCCESS", "FAILED"}
+PROMOTION_STATUSES = {"ACTIVE", "EXPIRED", "DISABLED"}
 
 
 def _raise_service_error(error: ServiceError) -> None:
@@ -57,37 +70,54 @@ def _raise_service_error(error: ServiceError) -> None:
     ) from error
 
 
-@router.get("/wallets/me")
-def get_my_wallet(
-    current_user: User = Depends(require_role("CUSTOMER")),
-    db: Session = Depends(get_db),
+def _validate_enum_filter(value: str | None, allowed: set[str], field: str) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip().upper()
+    if normalized not in allowed:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "VALIDATION_ERROR",
+                "message": f"Giá trị lọc {field} không hợp lệ.",
+            },
+        )
+    return normalized
+
+
+def _query_wallet_transactions(
+    db: Session,
+    *,
+    user_id: int,
+    type_filter: str | None,
+    status_filter: str | None,
+    from_time: AwareDatetime | None,
+    to_time: AwareDatetime | None,
+    page: int,
+    page_size: int,
 ):
+    normalized_type = _validate_enum_filter(type_filter, WALLET_TX_TYPES, "type")
+    normalized_status = _validate_enum_filter(status_filter, WALLET_TX_STATUSES, "status")
+    if from_time is not None and to_time is not None and from_time > to_time:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "INVALID_DATE_RANGE",
+                "message": "Khoảng thời gian không hợp lệ.",
+            },
+        )
     try:
-        return make_response(wallet_out(get_wallet_for_user(db, current_user.id)))
+        wallet = get_wallet_for_user(db, user_id)
     except ServiceError as error:
         _raise_service_error(error)
-
-
-@router.get("/wallets/me/transactions")
-def list_my_wallet_transactions(
-    type_filter: str | None = Query(default=None, alias="type"),
-    status_filter: str | None = Query(default=None, alias="status"),
-    from_time: datetime | None = Query(default=None, alias="from"),
-    to_time: datetime | None = Query(default=None, alias="to"),
-    page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=100),
-    current_user: User = Depends(require_role("CUSTOMER")),
-    db: Session = Depends(get_db),
-):
-    wallet = get_wallet_for_user(db, current_user.id)
     predicates = [WalletTransaction.wallet_id == wallet.id]
-    if type_filter:
-        predicates.append(WalletTransaction.type == type_filter.upper())
-    if status_filter:
-        predicates.append(WalletTransaction.status == status_filter.upper())
-    if from_time:
+    if normalized_type:
+        predicates.append(WalletTransaction.type == normalized_type)
+    if normalized_status:
+        predicates.append(WalletTransaction.status == normalized_status)
+    if from_time is not None:
         predicates.append(WalletTransaction.created_at >= from_time)
-    if to_time:
+    if to_time is not None:
         predicates.append(WalletTransaction.created_at <= to_time)
     count_query = (
         select(func.count()).select_from(WalletTransaction).where(*predicates)
@@ -108,6 +138,40 @@ def list_my_wallet_transactions(
     )
 
 
+@router.get("/wallets/me")
+def get_my_wallet(
+    current_user: User = Depends(require_role("CUSTOMER")),
+    db: Session = Depends(get_db),
+):
+    try:
+        return make_response(wallet_out(get_wallet_for_user(db, current_user.id)))
+    except ServiceError as error:
+        _raise_service_error(error)
+
+
+@router.get("/wallets/me/transactions")
+def list_my_wallet_transactions(
+    type_filter: str | None = Query(default=None, alias="type"),
+    status_filter: str | None = Query(default=None, alias="status"),
+    from_time: AwareDatetime | None = Query(default=None, alias="from"),
+    to_time: AwareDatetime | None = Query(default=None, alias="to"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(require_role("CUSTOMER")),
+    db: Session = Depends(get_db),
+):
+    return _query_wallet_transactions(
+        db,
+        user_id=current_user.id,
+        type_filter=type_filter,
+        status_filter=status_filter,
+        from_time=from_time,
+        to_time=to_time,
+        page=page,
+        page_size=page_size,
+    )
+
+
 @router.get("/users/{user_id}/wallet")
 def get_user_wallet(
     user_id: int,
@@ -118,6 +182,30 @@ def get_user_wallet(
         return make_response(wallet_out(get_wallet_for_user(db, user_id)))
     except ServiceError as error:
         _raise_service_error(error)
+
+
+@router.get("/users/{user_id}/wallet/transactions")
+def list_user_wallet_transactions(
+    user_id: int,
+    type_filter: str | None = Query(default=None, alias="type"),
+    status_filter: str | None = Query(default=None, alias="status"),
+    from_time: AwareDatetime | None = Query(default=None, alias="from"),
+    to_time: AwareDatetime | None = Query(default=None, alias="to"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    _current_user: User = Depends(require_role("MANAGER")),
+    db: Session = Depends(get_db),
+):
+    return _query_wallet_transactions(
+        db,
+        user_id=user_id,
+        type_filter=type_filter,
+        status_filter=status_filter,
+        from_time=from_time,
+        to_time=to_time,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.patch("/wallets/{wallet_id}/status")
@@ -267,7 +355,7 @@ def post_approve_topup_request(
     current_user: User = Depends(require_role("STAFF", "MANAGER")),
     db: Session = Depends(get_db),
 ):
-    try:
+    def _execute():
         record, replay = begin_idempotent_request(
             db,
             actor_id=current_user.id,
@@ -297,6 +385,9 @@ def post_approve_topup_request(
         complete_idempotent_request(record, status_code=200, response_body=encoded)
         db.commit()
         return JSONResponse(status_code=200, content=encoded)
+
+    try:
+        return run_with_deadlock_retry(db, _execute)
     except ServiceError as error:
         db.rollback()
         _raise_service_error(error)
@@ -326,7 +417,7 @@ def post_reject_topup_request(
     current_user: User = Depends(require_role("STAFF", "MANAGER")),
     db: Session = Depends(get_db),
 ):
-    try:
+    def _execute():
         record, replay = begin_idempotent_request(
             db,
             actor_id=current_user.id,
@@ -348,6 +439,9 @@ def post_reject_topup_request(
         complete_idempotent_request(record, status_code=200, response_body=encoded)
         db.commit()
         return JSONResponse(status_code=200, content=encoded)
+
+    try:
+        return run_with_deadlock_retry(db, _execute)
     except ServiceError as error:
         db.rollback()
         _raise_service_error(error)
@@ -384,11 +478,18 @@ def list_promotions(
             Promotion.status == "ACTIVE",
             Promotion.start_date <= now,
             Promotion.end_date > now,
+            or_(
+                Promotion.usage_limit.is_(None),
+                Promotion.used_count < Promotion.usage_limit,
+            ),
         ]
     else:
         predicates = []
-        if status_filter:
-            predicates.append(Promotion.status == status_filter.upper())
+        normalized_status = _validate_enum_filter(
+            status_filter, PROMOTION_STATUSES, "status"
+        )
+        if normalized_status:
+            predicates.append(Promotion.status == normalized_status)
     if predicates:
         query = query.where(*predicates)
         count_query = count_query.where(*predicates)
@@ -409,11 +510,13 @@ def list_promotions(
 @router.post("/promotions", status_code=status.HTTP_201_CREATED)
 def post_promotion(
     body: PromotionCreate,
-    _current_user: User = Depends(require_role("MANAGER")),
+    current_user: User = Depends(require_role("MANAGER")),
     db: Session = Depends(get_db),
 ):
     try:
-        promotion = create_promotion(db, body.model_dump())
+        promotion = create_promotion(
+            db, body.model_dump(), actor_id=current_user.id
+        )
         db.commit()
         db.refresh(promotion)
         return make_response(promotion_out(promotion), status_code=201)
@@ -439,11 +542,13 @@ def post_promotion(
 def patch_promotion(
     promotion_id: int,
     body: PromotionStatusUpdate,
-    _current_user: User = Depends(require_role("MANAGER")),
+    current_user: User = Depends(require_role("MANAGER")),
     db: Session = Depends(get_db),
 ):
     try:
-        promotion = update_promotion_status(db, promotion_id, body.status)
+        promotion = update_promotion_status(
+            db, promotion_id, body.status, actor_id=current_user.id
+        )
         db.commit()
         db.refresh(promotion)
         return make_response(promotion_out(promotion))
@@ -456,11 +561,9 @@ def patch_promotion(
 def post_promotion_claim(
     promotion_id: int,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role("CUSTOMER")),
     db: Session = Depends(get_db),
 ):
-    if current_user.role != "CUSTOMER":
-        raise HTTPException(403, detail={"code": "FORBIDDEN", "message": "Không đủ quyền."})
     try:
         record, replay = begin_idempotent_request(
             db,
@@ -471,6 +574,7 @@ def post_promotion_claim(
             payload={},
         )
         if replay is not None:
+            db.rollback()
             return JSONResponse(status_code=replay[0], content=replay[1])
         claim, promotion, created = claim_promotion(
             db, user_id=current_user.id, promotion_id=promotion_id
