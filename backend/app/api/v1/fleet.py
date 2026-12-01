@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
@@ -41,9 +41,39 @@ from app.services.idempotency import (
     begin_idempotent_request,
     complete_idempotent_request,
 )
+from app.services.tx_retry import run_with_deadlock_retry
 
 router = APIRouter(tags=["Fleet"])
 LOCAL_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+STATION_STATUSES = {"ACTIVE", "INACTIVE"}
+VEHICLE_STATUSES = {
+    "AVAILABLE",
+    "RESERVED",
+    "RENTED",
+    "RETURN_PENDING",
+    "MAINTENANCE",
+    "SUSPECTED_STOLEN",
+    "STOLEN",
+}
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _validate_enum_filter(value: str | None, allowed: set[str], field: str) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip().upper()
+    if normalized not in allowed:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "VALIDATION_ERROR",
+                "message": f"Giá trị lọc {field} không hợp lệ.",
+            },
+        )
+    return normalized
 
 
 def _raise_service_error(error: ServiceError) -> None:
@@ -104,9 +134,18 @@ def _public_vehicle_query():
     )
 
 
-def _station_view(session: Session, station: Station) -> dict:
-    occupied, rentable = fleet_service.station_counts(session, station.id)
-    if not fleet_service.station_is_open(station):
+def _station_view(
+    session: Session,
+    station: Station,
+    *,
+    counts_by_id: dict[int, tuple[int, int]] | None = None,
+    now: datetime | None = None,
+) -> dict:
+    if counts_by_id is not None:
+        occupied, rentable = counts_by_id.get(station.id, (0, 0))
+    else:
+        occupied, rentable = fleet_service.station_counts(session, station.id)
+    if not fleet_service.station_is_open(station, now):
         rentable = 0
     return station_out(station, occupied=occupied, rentable=rentable)
 
@@ -129,23 +168,27 @@ def list_stations(
     db: Session = Depends(get_db),
 ):
     query = select(Station).where(Station.status == "ACTIVE")
-    if q:
-        pattern = f"%{q.strip()}%"
-        query = query.where(Station.name.ilike(pattern) | Station.address.ilike(pattern))
+    if q and q.strip():
+        pattern = f"%{_escape_like(q.strip())}%"
+        query = query.where(
+            Station.name.ilike(pattern, escape="\\")
+            | Station.address.ilike(pattern, escape="\\")
+        )
     stations = db.scalars(query.order_by(Station.id)).all()
+    counts_by_id = fleet_service.station_counts_map(db, [station.id for station in stations])
+    now = datetime.now(timezone.utc)
     result = []
     for station in stations:
-        occupied, rentable = fleet_service.station_counts(db, station.id)
-        if not fleet_service.station_is_open(station):
+        occupied, rentable = counts_by_id.get(station.id, (0, 0))
+        is_open = fleet_service.station_is_open(station, now)
+        if not is_open:
             rentable = 0
         if (
             has_available_vehicles is not None
             and (rentable > 0) != has_available_vehicles
         ):
             continue
-        has_space = station.capacity - occupied > 0 and fleet_service.station_is_open(
-            station
-        )
+        has_space = station.capacity - occupied > 0 and is_open
         if has_return_space is not None and has_space != has_return_space:
             continue
         result.append(station_out(station, occupied=occupied, rentable=rentable))
@@ -160,9 +203,14 @@ def list_stations(
 
 
 @router.get("/stations/{station_id}")
-def get_station(station_id: int, db: Session = Depends(get_db)):
+def get_station(
+    station_id: int,
+    current_user: User | None = Depends(get_optional_current_user),
+    db: Session = Depends(get_db),
+):
     station = db.get(Station, station_id)
-    if station is None or station.status != "ACTIVE":
+    is_staff = current_user is not None and current_user.role in ("STAFF", "MANAGER")
+    if station is None or (not is_staff and station.status != "ACTIVE"):
         raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "Trạm không tồn tại."})
     return make_response(_station_view(db, station))
 
@@ -179,10 +227,9 @@ def list_station_vehicles(
     if station is None or station.status != "ACTIVE":
         raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "Trạm không tồn tại."})
     query = _public_vehicle_query().where(Vehicle.current_station_id == station_id)
-    count_query = select(func.count()).select_from(query.subquery())
-    if model:
+    if model and model.strip():
         query = query.where(func.upper(Vehicle.model) == model.strip().upper())
-        count_query = select(func.count()).select_from(query.subquery())
+    count_query = select(func.count()).select_from(query.subquery())
     vehicles, total = _paginate(
         query.order_by(Vehicle.id), count_query, db, page, page_size
     )
@@ -198,22 +245,50 @@ def list_station_vehicles(
 def list_vehicles(
     station_id: int | None = None,
     model: str | None = None,
+    q: str | None = None,
     status_filter: str | None = Query(default=None, alias="status"),
+    min_battery: int | None = Query(default=None, ge=0, le=100),
+    max_battery: int | None = Query(default=None, ge=0, le=100),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     current_user: User | None = Depends(get_optional_current_user),
     db: Session = Depends(get_db),
 ):
+    if (
+        min_battery is not None
+        and max_battery is not None
+        and min_battery > max_battery
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "VALIDATION_ERROR",
+                "message": "min_battery không được lớn hơn max_battery.",
+            },
+        )
     query = _public_vehicle_query()
     is_staff = current_user is not None and current_user.role in ("STAFF", "MANAGER")
     if is_staff:
         query = select(Vehicle)
-        if status_filter:
-            query = query.where(Vehicle.status == status_filter.upper())
+        normalized_status = _validate_enum_filter(
+            status_filter, VEHICLE_STATUSES, "status"
+        )
+        if normalized_status:
+            query = query.where(Vehicle.status == normalized_status)
+        if min_battery is not None:
+            query = query.where(Vehicle.battery_percent >= min_battery)
+        if max_battery is not None:
+            query = query.where(Vehicle.battery_percent <= max_battery)
     if station_id is not None:
         query = query.where(Vehicle.current_station_id == station_id)
-    if model:
+    if model and model.strip():
         query = query.where(func.upper(Vehicle.model) == model.strip().upper())
+    if q and q.strip():
+        pattern = f"%{_escape_like(q.strip())}%"
+        query = query.where(
+            Vehicle.name.ilike(pattern, escape="\\")
+            | Vehicle.model.ilike(pattern, escape="\\")
+        )
     count_query = select(func.count()).select_from(query.subquery())
     vehicles, total = _paginate(
         query.order_by(Vehicle.id), count_query, db, page, page_size
@@ -256,19 +331,29 @@ def list_admin_stations(
 ):
     query = select(Station)
     count_query = select(func.count()).select_from(Station)
-    if status_filter:
-        query = query.where(Station.status == status_filter.upper())
-        count_query = count_query.where(Station.status == status_filter.upper())
-    if q:
-        pattern = f"%{q.strip()}%"
-        predicate = Station.name.ilike(pattern) | Station.address.ilike(pattern)
+    normalized_status = _validate_enum_filter(
+        status_filter, STATION_STATUSES, "status"
+    )
+    if normalized_status:
+        query = query.where(Station.status == normalized_status)
+        count_query = count_query.where(Station.status == normalized_status)
+    if q and q.strip():
+        pattern = f"%{_escape_like(q.strip())}%"
+        predicate = Station.name.ilike(pattern, escape="\\") | Station.address.ilike(
+            pattern, escape="\\"
+        )
         query = query.where(predicate)
         count_query = count_query.where(predicate)
     stations, total = _paginate(
         query.order_by(Station.id), count_query, db, page, page_size
     )
+    counts_by_id = fleet_service.station_counts_map(db, [station.id for station in stations])
+    now = datetime.now(timezone.utc)
     return make_list_response(
-        [_station_view(db, station) for station in stations],
+        [
+            _station_view(db, station, counts_by_id=counts_by_id, now=now)
+            for station in stations
+        ],
         page=page,
         page_size=page_size,
         total=total,
@@ -278,25 +363,34 @@ def list_admin_stations(
 @router.post("/stations", status_code=status.HTTP_201_CREATED)
 def post_station(
     body: StationCreate,
-    _current_user: User = Depends(require_role("MANAGER")),
+    current_user: User = Depends(require_role("MANAGER")),
     db: Session = Depends(get_db),
 ):
-    station = fleet_service.create_station(db, body.model_dump())
-    db.commit()
-    db.refresh(station)
-    return make_response(_station_view(db, station))
+    try:
+        station = fleet_service.create_station(
+            db, body.model_dump(), actor_id=current_user.id
+        )
+        db.commit()
+        db.refresh(station)
+        return make_response(_station_view(db, station))
+    except ServiceError as error:
+        db.rollback()
+        _raise_service_error(error)
 
 
 @router.patch("/stations/{station_id}")
 def patch_station(
     station_id: int,
     body: StationUpdate,
-    _current_user: User = Depends(require_role("MANAGER")),
+    current_user: User = Depends(require_role("MANAGER")),
     db: Session = Depends(get_db),
 ):
     try:
         station = fleet_service.update_station(
-            db, station_id, body.model_dump(exclude_unset=True)
+            db,
+            station_id,
+            body.model_dump(exclude_unset=True),
+            actor_id=current_user.id,
         )
         db.commit()
         db.refresh(station)
@@ -328,12 +422,15 @@ def post_vehicle(
 def patch_vehicle(
     vehicle_id: int,
     body: VehicleUpdate,
-    _current_user: User = Depends(require_role("MANAGER")),
+    current_user: User = Depends(require_role("MANAGER")),
     db: Session = Depends(get_db),
 ):
     try:
         vehicle = fleet_service.update_vehicle(
-            db, vehicle_id, body.model_dump(exclude_unset=True)
+            db,
+            vehicle_id,
+            body.model_dump(exclude_unset=True),
+            actor_id=current_user.id,
         )
         db.commit()
         db.refresh(vehicle)
@@ -380,6 +477,7 @@ def post_vehicle_status(
             payload=body.model_dump(mode="json"),
         )
         if replay is not None:
+            db.rollback()
             return JSONResponse(status_code=replay[0], content=replay[1])
         vehicle = fleet_service.set_vehicle_status(
             db, vehicle_id, body.status, body.note, current_user.id
@@ -401,7 +499,7 @@ def post_vehicle_move(
     current_user: User = Depends(require_role("STAFF", "MANAGER")),
     db: Session = Depends(get_db),
 ):
-    try:
+    def _execute():
         record, replay = begin_idempotent_request(
             db,
             actor_id=current_user.id,
@@ -411,6 +509,7 @@ def post_vehicle_move(
             payload=body.model_dump(mode="json"),
         )
         if replay is not None:
+            db.rollback()
             return JSONResponse(status_code=replay[0], content=replay[1])
         vehicle = fleet_service.move_vehicle(
             db,
@@ -424,6 +523,9 @@ def post_vehicle_move(
         return _commit_idempotent_response(
             db, record, make_response(vehicle_out(vehicle)), 200
         )
+
+    try:
+        return run_with_deadlock_retry(db, _execute)
     except ServiceError as error:
         db.rollback()
         _raise_service_error(error)
@@ -534,6 +636,7 @@ def post_price(
             payload=body.model_dump(mode="json"),
         )
         if replay is not None:
+            db.rollback()
             return JSONResponse(status_code=replay[0], content=replay[1])
         row = fleet_service.create_price_version(
             db,
