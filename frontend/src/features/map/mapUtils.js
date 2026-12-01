@@ -1,0 +1,45 @@
+// Field names verified against backend app/schemas/fleet.py: latitude/longitude are strings,
+// available_vehicle_count and available_spaces are numbers.
+
+export function normalizeText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+export function toLatLng(station) {
+  const lat = Number(station?.latitude ?? station?.lat);
+  const lng = Number(station?.longitude ?? station?.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return [lat, lng];
+}
+
+export function haversine(a, b) {
+  if (!a || !b) return null;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const [lat1, lon1] = a;
+  const [lat2, lon2] = b;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+export function formatDistance(meters) {
+  if (meters === null || meters === undefined || !Number.isFinite(meters)) return null;
+  if (meters < 1000) return `${Math.round(meters)} m`;
+  return `${(meters / 1000).toFixed(1)} km`;
+}
+
+export function pinCount(station, mode) {
+  if (mode === 'return') return Number(station?.available_spaces ?? 0);
+  return Number(station?.available_vehicle_count ?? 0);
+}
+
+export function pinTone(station, mode) {
+  const count = pinCount(station, mode);
+  if (count >= 3) return 'high';
+  if (count >= 1) return 'medium';
+  return 'low';
+}
