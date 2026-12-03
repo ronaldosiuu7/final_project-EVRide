@@ -3,8 +3,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.core.dependencies import get_current_user, require_role
+from app.core.login_guard import login_guard
 from app.core.responses import make_list_response, make_response
-from app.core.security import hash_password, verify_password
+from app.core.security import hash_password
 from app.database import get_db
 from app.models import User
 from app.schemas.auth import ChangePasswordRequest
@@ -127,6 +128,7 @@ def create_staff(
     )
     db.add(user)
     db.commit()
+    login_guard.register_email(email)
     db.refresh(user)
     return make_response(UserOut.from_model(user).model_dump())
 # ── Cập nhật tài khoản (M) ───────────────────────────────

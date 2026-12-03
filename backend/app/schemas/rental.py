@@ -1,7 +1,20 @@
 """Rental lifecycle request and response schemas."""
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+import re
 from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+ID_PATTERN = re.compile(r"^[1-9][0-9]*$")
+
+
+def _validate_id_string(value):
+    if not isinstance(value, str):
+        raise ValueError("ID phải được gửi dưới dạng chuỗi.")
+    stripped = value.strip()
+    if not ID_PATTERN.fullmatch(stripped):
+        raise ValueError("ID phải là chuỗi số nguyên dương.")
+    return stripped
 
 
 class StrictRequest(BaseModel):
@@ -17,9 +30,7 @@ class RentalCreate(StrictRequest):
     )
     @classmethod
     def require_id_string(cls, value):
-        if not isinstance(value, str):
-            raise ValueError("ID phải được gửi dưới dạng chuỗi.")
-        return value
+        return _validate_id_string(value)
 
 
 class PickupRequest(StrictRequest):
@@ -30,9 +41,7 @@ class PickupRequest(StrictRequest):
     @field_validator("station_id", mode="before", json_schema_input_type=str)
     @classmethod
     def require_id_string(cls, value):
-        if not isinstance(value, str):
-            raise ValueError("ID phải được gửi dưới dạng chuỗi.")
-        return value
+        return _validate_id_string(value)
 
 
 class InitiateReturnRequest(StrictRequest):
@@ -46,9 +55,7 @@ class InitiateReturnRequest(StrictRequest):
     )
     @classmethod
     def require_id_string(cls, value):
-        if not isinstance(value, str):
-            raise ValueError("ID phải được gửi dưới dạng chuỗi.")
-        return value
+        return _validate_id_string(value)
 
 
 class ReturnQuoteRequest(StrictRequest):
@@ -60,9 +67,17 @@ class ReturnQuoteRequest(StrictRequest):
     )
     @classmethod
     def require_id_string(cls, value):
-        if not isinstance(value, str):
-            raise ValueError("ID phải được gửi dưới dạng chuỗi.")
-        return value
+        return _validate_id_string(value)
+
+    @field_validator("promotion_code")
+    @classmethod
+    def normalize_promotion_code(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip().upper()
+        if not normalized:
+            raise ValueError("Mã khuyến mãi không được để trống.")
+        return normalized
 
 
 class ReturnRequest(StrictRequest):
@@ -73,8 +88,25 @@ class OperationalCancelRequest(StrictRequest):
     reason: Literal["VEHICLE_FAULT", "SYSTEM_ERROR"]
     note: str = Field(min_length=1, max_length=2000)
 
+    @field_validator("note")
+    @classmethod
+    def trim_note(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Ghi chú không được để trống.")
+        return normalized
+
 
 def rental_out(rental, pricing_snapshot=None, *, now=None) -> dict:
+    if rental.actual_start_time is None:
+        elapsed_seconds = 0
+    else:
+        end_time = rental.actual_end_time or rental.return_initiated_at or now
+        elapsed_seconds = (
+            max(0, int((end_time - rental.actual_start_time).total_seconds()))
+            if end_time is not None
+            else 0
+        )
     data = {
         "id": str(rental.id),
         "customer_id": str(rental.customer_id),
@@ -91,6 +123,7 @@ def rental_out(rental, pricing_snapshot=None, *, now=None) -> dict:
         "actual_end_time": rental.actual_end_time,
         "return_initiated_at": rental.return_initiated_at,
         "settled_at": rental.settled_at,
+        "next_check_at": getattr(rental, "next_check_at", None),
         "cancelled_at": rental.cancelled_at,
         "cancellation_reason": rental.cancellation_reason,
         "cancellation_limit_exempt": rental.cancellation_limit_exempt,
@@ -104,12 +137,7 @@ def rental_out(rental, pricing_snapshot=None, *, now=None) -> dict:
             if rental.status == "RESERVED" and now is not None
             else 0
         ),
-        "elapsed_seconds": (
-            int(((rental.return_initiated_at or now) - rental.actual_start_time).total_seconds())
-            if rental.actual_start_time is not None
-            and (rental.return_initiated_at is not None or now is not None)
-            else None
-        ),
+        "elapsed_seconds": elapsed_seconds,
     }
     if pricing_snapshot is not None:
         data.update(
@@ -121,6 +149,12 @@ def rental_out(rental, pricing_snapshot=None, *, now=None) -> dict:
                 "vehicle_model_snapshot": pricing_snapshot.vehicle_model_snapshot,
                 "pricing_policy_version": pricing_snapshot.pricing_policy_version,
                 "billing_unit": pricing_snapshot.billing_unit,
+                "promotion_code": getattr(pricing_snapshot, "promotion_code", None),
+                "discount_amount": (
+                    f"{pricing_snapshot.discount_amount:.2f}"
+                    if getattr(pricing_snapshot, "discount_amount", None) is not None
+                    else "0.00"
+                ),
             }
         )
     return data

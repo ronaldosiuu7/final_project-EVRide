@@ -12,7 +12,14 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.schema import ForeignKeyConstraint
 
 
-url = make_url(os.environ["TEST_DATABASE_URL"])
+TEST_DB_ENV = os.getenv("TEST_DATABASE_URL")
+if not TEST_DB_ENV:
+    pytest.skip(
+        "Cần biến môi trường TEST_DATABASE_URL trỏ tới database *_test",
+        allow_module_level=True,
+    )
+
+url = make_url(TEST_DB_ENV)
 if url.drivername != "postgresql+psycopg" or not (url.database or "").endswith("_test"):
     raise RuntimeError("Cần PostgreSQL psycopg và database riêng có hậu tố _test")
 

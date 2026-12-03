@@ -21,7 +21,6 @@ from app.models import (
     RentalReview,
     SupportTicket,
     User,
-    Vehicle,
 )
 from app.schemas.operations import (
     ChatMessage,

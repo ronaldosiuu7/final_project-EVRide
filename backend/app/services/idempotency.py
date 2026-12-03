@@ -7,12 +7,36 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.models import IdempotencyRecord
 from app.services.errors import ServiceError
+
+
+def _server_now(session: Session) -> datetime:
+    value = session.scalar(select(func.clock_timestamp()))
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+    return datetime.now(timezone.utc)
+
+
+def _validate_idempotency_key(key: str | None) -> str:
+    if (
+        key is None
+        or not 16 <= len(key) <= 128
+        or key != key.strip()
+        or any(ord(ch) < 32 or ord(ch) == 127 for ch in key)
+    ):
+        raise ServiceError(
+            400,
+            "IDEMPOTENCY_KEY_REQUIRED",
+            "Idempotency-Key phải dài từ 16 đến 128 ký tự hợp lệ.",
+        )
+    return key
 
 
 def begin_idempotent_request(
@@ -24,18 +48,15 @@ def begin_idempotent_request(
     key: str | None,
     payload: Any,
 ) -> tuple[IdempotencyRecord, tuple[int, dict] | None]:
-    if key is None or not 16 <= len(key) <= 128:
-        raise ServiceError(
-            400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key phải dài từ 16 đến 128 ký tự."
-        )
+    validated_key = _validate_idempotency_key(key)
     serialized = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
     request_hash = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
-    now = datetime.now(timezone.utc)
+    now = _server_now(session)
     values = {
         "actor_id": actor_id,
         "http_method": method.upper(),
         "request_path": path,
-        "idempotency_key": key,
+        "idempotency_key": validated_key,
         "request_hash": request_hash,
         "state": "PROCESSING",
         "created_at": now,
@@ -66,8 +87,9 @@ def begin_idempotent_request(
             IdempotencyRecord.actor_id == actor_id,
             IdempotencyRecord.http_method == method.upper(),
             IdempotencyRecord.request_path == path,
-            IdempotencyRecord.idempotency_key == key,
+            IdempotencyRecord.idempotency_key == validated_key,
         )
+        .execution_options(populate_existing=True)
         .with_for_update()
     )
     if record is None:

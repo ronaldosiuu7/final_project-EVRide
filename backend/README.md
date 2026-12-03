@@ -70,6 +70,17 @@ Tạo file `backend/.env` từ `backend/.env.example` (xem lệnh ở phần Cà
 | `AUTH_ORIGINS` | Danh sách Origin được phép gọi auth và CORS (phân tách dấu phẩy, không dùng `*`). | Local: `http://localhost:5173`; Production: `https://thuexedien.me`. |
 | `AUTH_COOKIE_SECURE` | Cờ `Secure` cho refresh cookie (`true` hoặc `false`). | Local HTTP: `false`; Production HTTPS: `true`. |
 | `DEMO_PAYMENTS_ENABLED` | Bật tạo và duyệt yêu cầu nạp ví mô phỏng; không kết nối cổng thanh toán thật. | Mặc định `false`; chỉ bật cho môi trường demo được kiểm soát (tra cứu và từ chối không cần cờ này). |
+| `REDIS_URL` | Địa chỉ kết nối Redis cho Bloom Filter lọc email đăng nhập và Rate Limiter. | `redis://127.0.0.1:6379/0`; để trống sẽ tự fallback sang PostgreSQL. |
+| `LOGIN_BLOOM_CAPACITY` / `LOGIN_BLOOM_ERROR_RATE` | Sức chứa dự kiến và tỷ lệ false-positive của Bloom Filter trên Redis Bitmap. | Mặc định `1000000` / `0.01` (~1.14 MB RAM Redis). |
+| `LOGIN_RATE_LIMIT_MAX_ATTEMPTS` / `LOGIN_IP_RATE_LIMIT_MAX_ATTEMPTS` / `LOGIN_RATE_LIMIT_WINDOW_SECONDS` | Số lần đăng nhập sai tối đa theo cặp `(IP, email)`, theo `IP`, và cửa sổ thời gian (giây). | Mặc định `5` / `20` / `60`. |
+
+Để bật nhanh Redis ở local (từ thư mục gốc repo) và đồng bộ lại Bloom Filter sau khi seed:
+
+```powershell
+docker compose -f deploy/docker/compose.redis.yaml up -d
+cd backend
+.\.venv\Scripts\python.exe -m app.sync_login_bloom
+```
 
 `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` và `DB_PASSWORD` được dùng để tạo kết nối trong `app/database.py`; khi thiếu biến bắt buộc, module này báo lỗi. Health endpoint hiện tại chỉ kiểm tra ứng dụng hoạt động, không kiểm tra kết nối database. Prefix `/api/v1` được khai báo tại `app/api/v1/router.py`; `/docs` và `/openapi.json` nằm ngoài prefix này.
 
