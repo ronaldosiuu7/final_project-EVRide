@@ -1,4 +1,4 @@
-import { apiRequest } from '../integrations/apiClient.js';
+import { apiRequest, encodeEntityId } from '../integrations/apiClient.js';
 import { registerPrivateCacheCleaner } from '../integrations/authSession.js';
 
 export function getMyProfile({ signal } = {}) {
@@ -53,7 +53,7 @@ export async function listActiveEmployees({ signal, force = false } = {}) {
 }
 
 export function getUser(userId, { signal } = {}) {
-  return apiRequest(`/users/${userId}`, { signal });
+  return apiRequest(`/users/${encodeEntityId(userId)}`, { signal });
 }
 
 export async function createStaffUser(payload) {
@@ -66,7 +66,7 @@ export async function createStaffUser(payload) {
 }
 
 export async function updateUser(userId, payload) {
-  const res = await apiRequest(`/users/${userId}`, {
+  const res = await apiRequest(`/users/${encodeEntityId(userId)}`, {
     method: 'PATCH',
     body: payload,
   });
@@ -75,18 +75,18 @@ export async function updateUser(userId, payload) {
 }
 
 export function getUserWallet(userId, { signal } = {}) {
-  return apiRequest(`/users/${userId}/wallet`, { signal });
+  return apiRequest(`/users/${encodeEntityId(userId)}/wallet`, { signal });
 }
 
 export function updateWalletStatus(walletId, payload) {
-  return apiRequest(`/wallets/${walletId}/status`, {
+  return apiRequest(`/wallets/${encodeEntityId(walletId)}/status`, {
     method: 'PATCH',
     body: payload,
   });
 }
 
 export function getDocumentSensitive(docId, { signal } = {}) {
-  return apiRequest(`/user-documents/${docId}/sensitive`, { signal });
+  return apiRequest(`/user-documents/${encodeEntityId(docId)}/sensitive`, { signal });
 }
 
 export function listMyDocuments(params = {}, { signal } = {}) {
@@ -101,7 +101,7 @@ export function createMyDocument(payload) {
 }
 
 export function verifyDocument(docId, payload) {
-  return apiRequest(`/user-documents/${docId}/verification`, {
+  return apiRequest(`/user-documents/${encodeEntityId(docId)}/verification`, {
     method: 'PATCH',
     body: payload,
   });
@@ -119,7 +119,7 @@ export function createPromotion(payload) {
 }
 
 export function updatePromotionStatus(promotionId, payload) {
-  return apiRequest(`/promotions/${promotionId}`, {
+  return apiRequest(`/promotions/${encodeEntityId(promotionId)}`, {
     method: 'PATCH',
     body: payload,
   });

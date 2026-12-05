@@ -279,7 +279,8 @@ export function getApiErrorMessage(error) {
     status >= 500 &&
     code !== 'POLICY_NOT_CONFIGURED' &&
     code !== 'FEATURE_NOT_ENABLED' &&
-    code !== 'DEPENDENCY_UNAVAILABLE';
+    code !== 'DEPENDENCY_UNAVAILABLE' &&
+    code !== 'REQUEST_TIMEOUT';
 
   const baseMessage = isInternal5xx
     ? fallback
