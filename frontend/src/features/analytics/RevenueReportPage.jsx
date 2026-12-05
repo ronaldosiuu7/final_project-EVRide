@@ -58,8 +58,6 @@ export default function RevenueReportPage() {
     details?.missing_snapshot_count || 0
   );
 
-  const timeBasis = summary?.time_basis || revenue?.time_basis;
-
   const q4Columns = [
     { key: 'month', header: 'Tháng' },
     {
@@ -138,9 +136,9 @@ export default function RevenueReportPage() {
     <div className="stack-lg">
       <div className="page-header">
         <div>
-          <h2>Báo cáo doanh thu &amp; Tổng hợp tài chính (M1)</h2>
+          <h2>Báo cáo doanh thu &amp; Tổng hợp tài chính</h2>
           <p className="muted">
-            Dữ liệu thật từ 3 API: <code>/analytics/financial-summary</code>, <code>/analytics/revenue</code> và <code>/analytics/revenue-details</code>.
+            Tổng hợp doanh thu thuê, dòng tiền cọc/hoàn cọc và chi tiết từng khoản ghi nhận theo khoảng ngày.
           </p>
         </div>
         <Link to="/admin/reports/operations" className="btn">
@@ -154,12 +152,10 @@ export default function RevenueReportPage() {
         <h3>Cơ sở thời gian &amp; nguyên tắc hạch toán doanh thu</h3>
         <ul className="checklist">
           <li>
-            • <strong>Chuyến thường (NORMAL):</strong> ghi nhận theo{' '}
-            <code>{timeBasis?.normal_rental_revenue || 'rentals.actual_end_time'}</code> khi chuyến <code>COMPLETED</code> và hóa đơn <code>PAID</code>.
+            • <strong>Chuyến thường (NORMAL):</strong> ghi nhận theo thời điểm trả xe thực tế khi chuyến <code>COMPLETED</code> và hóa đơn <code>PAID</code>.
           </li>
           <li>
-            • <strong>Hồ sơ sự cố (INCIDENT):</strong> ghi nhận một lần theo{' '}
-            <code>{timeBasis?.incident_rental_revenue || 'rental_incidents.rent_settled_at'}</code> khi quyết toán tiền thuê thành công; đóng hồ sơ sau đó không ghi lại doanh thu.
+            • <strong>Hồ sơ sự cố (INCIDENT):</strong> ghi nhận một lần tại thời điểm quyết toán tiền thuê sự cố thành công; đóng hồ sơ sau đó không ghi lại doanh thu.
           </li>
           <li>
             • Không cộng tiền nạp ví (top-up), tiền cọc đang giữ hoặc tiền bồi thường ngoài hệ thống vào doanh thu thuê.

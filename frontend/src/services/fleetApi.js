@@ -1,4 +1,4 @@
-import { apiRequest } from '../integrations/apiClient';
+import { apiRequest, encodeEntityId } from '../integrations/apiClient.js';
 
 export function listAdminStations(params = {}, { signal } = {}) {
   return apiRequest('/admin/stations', { query: params, signal });
@@ -12,7 +12,7 @@ export function createStation(payload) {
 }
 
 export function updateStation(stationId, payload) {
-  return apiRequest(`/stations/${stationId}`, {
+  return apiRequest(`/stations/${encodeEntityId(stationId)}`, {
     method: 'PATCH',
     body: payload,
   });
@@ -23,7 +23,7 @@ export function listVehicles(params = {}, { signal } = {}) {
 }
 
 export function getVehicle(vehicleId, { signal } = {}) {
-  return apiRequest(`/vehicles/${vehicleId}`, { signal });
+  return apiRequest(`/vehicles/${encodeEntityId(vehicleId)}`, { signal });
 }
 
 export function createVehicle(payload) {
@@ -34,21 +34,21 @@ export function createVehicle(payload) {
 }
 
 export function updateVehicle(vehicleId, payload) {
-  return apiRequest(`/vehicles/${vehicleId}`, {
+  return apiRequest(`/vehicles/${encodeEntityId(vehicleId)}`, {
     method: 'PATCH',
     body: payload,
   });
 }
 
 export function updateVehicleBattery(vehicleId, payload) {
-  return apiRequest(`/vehicles/${vehicleId}/battery`, {
+  return apiRequest(`/vehicles/${encodeEntityId(vehicleId)}/battery`, {
     method: 'PATCH',
     body: payload,
   });
 }
 
 export function updateVehicleStatus(vehicleId, payload, idempotencyKey) {
-  return apiRequest(`/vehicles/${vehicleId}/status`, {
+  return apiRequest(`/vehicles/${encodeEntityId(vehicleId)}/status`, {
     method: 'POST',
     body: payload,
     idempotencyKey,
@@ -56,7 +56,7 @@ export function updateVehicleStatus(vehicleId, payload, idempotencyKey) {
 }
 
 export function moveVehicle(vehicleId, payload, idempotencyKey) {
-  return apiRequest(`/vehicles/${vehicleId}/move`, {
+  return apiRequest(`/vehicles/${encodeEntityId(vehicleId)}/move`, {
     method: 'POST',
     body: payload,
     idempotencyKey,
@@ -64,7 +64,7 @@ export function moveVehicle(vehicleId, payload, idempotencyKey) {
 }
 
 export function listVehicleMoveHistory(vehicleId, params = {}, { signal } = {}) {
-  return apiRequest(`/vehicles/${vehicleId}/move-history`, { query: params, signal });
+  return apiRequest(`/vehicles/${encodeEntityId(vehicleId)}/move-history`, { query: params, signal });
 }
 
 export function listPrices(params = {}, { signal } = {}) {
@@ -72,7 +72,7 @@ export function listPrices(params = {}, { signal } = {}) {
 }
 
 export function getPrice(priceId, { signal } = {}) {
-  return apiRequest(`/prices/${priceId}`, { signal });
+  return apiRequest(`/prices/${encodeEntityId(priceId)}`, { signal });
 }
 
 export function createPriceVersion(payload, idempotencyKey) {

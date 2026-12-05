@@ -24,6 +24,7 @@ import {
 } from '../../services/operationsApi';
 import { getApiErrorMessage } from '../../utils/errorMessages';
 import { formatDateTimeVN } from '../../utils/format';
+import { isPositiveIdString } from '../../utils/validation';
 
 const NEXT_STATUS = {
   OPEN: 'IN_PROGRESS',
@@ -37,11 +38,17 @@ export default function TicketDetailPage() {
   const toast = useToast();
   const { user } = useAuth();
 
-  const ticketQuery = useApiQuery(({ signal }) => getTicket(ticketId, { signal }), [ticketId]);
-  const employeesQuery = useApiQuery(({ signal }) => listActiveEmployees({ signal }), []);
+  const validTicketId = isPositiveIdString(ticketId);
+  const ticketQuery = useApiQuery(({ signal }) => getTicket(ticketId, { signal }), [ticketId], {
+    enabled: validTicketId,
+  });
+  const employeesQuery = useApiQuery(({ signal }) => listActiveEmployees({ signal }), [], {
+    enabled: validTicketId,
+  });
   const attachmentsQuery = useApiQuery(
     ({ signal }) => listTicketAttachments(ticketId, { page: 1, page_size: 50 }, { signal }),
-    [ticketId]
+    [ticketId],
+    { enabled: validTicketId }
   );
 
   const [assignedTo, setAssignedTo] = useState('');
@@ -74,6 +81,14 @@ export default function TicketDetailPage() {
     }
   }, [ticketQuery.data, user?.id]);
 
+  if (!validTicketId) {
+    return (
+      <div className="stack-md">
+        <Link to="/admin/tickets">← Quay lại danh sách ticket</Link>
+        <ErrorState error={{ code: 'INVALID_REQUEST', message: 'Mã ticket không hợp lệ.' }} />
+      </div>
+    );
+  }
   if (ticketQuery.loading) return <LoadingState />;
   if (ticketQuery.error) return <ErrorState error={ticketQuery.error} onRetry={ticketQuery.reload} />;
 

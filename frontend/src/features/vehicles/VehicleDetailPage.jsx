@@ -17,6 +17,7 @@ import {
   listVehicleMoveHistory,
 } from '../../services/fleetApi';
 import { formatDateTimeVN, formatVnd } from '../../utils/format';
+import { isPositiveIdString } from '../../utils/validation';
 import PriceCreateModal from '../prices/PriceCreateModal';
 import VehicleBatteryModal from './VehicleBatteryModal';
 import VehicleFormModal from './VehicleFormModal';
@@ -38,17 +39,36 @@ export default function VehicleDetailPage() {
   const [statusOpen, setStatusOpen] = useState(false);
   const [priceOpen, setPriceOpen] = useState(false);
 
-  const vehicleQuery = useApiQuery(() => getVehicle(vehicleId), [vehicleId]);
-  const stationsQuery = useApiQuery(() => listAdminStations({ page: 1, page_size: 100 }), []);
+  const validVehicleId = isPositiveIdString(vehicleId);
+  const vehicleQuery = useApiQuery(
+    ({ signal }) => getVehicle(vehicleId, { signal }),
+    [vehicleId],
+    { enabled: validVehicleId }
+  );
+  const stationsQuery = useApiQuery(
+    ({ signal }) => listAdminStations({ page: 1, page_size: 100 }, { signal }),
+    [],
+    { enabled: validVehicleId }
+  );
   const pricesQuery = useApiQuery(
-    () => listPrices({ vehicle_id: vehicleId, page: pricePage, page_size: 20 }),
-    [vehicleId, pricePage]
+    ({ signal }) => listPrices({ vehicle_id: vehicleId, page: pricePage, page_size: 20 }, { signal }),
+    [vehicleId, pricePage],
+    { enabled: validVehicleId }
   );
   const movesQuery = useApiQuery(
-    () => listVehicleMoveHistory(vehicleId, { page: movePage, page_size: 20 }),
-    [vehicleId, movePage]
+    ({ signal }) => listVehicleMoveHistory(vehicleId, { page: movePage, page_size: 20 }, { signal }),
+    [vehicleId, movePage],
+    { enabled: validVehicleId }
   );
 
+  if (!validVehicleId) {
+    return (
+      <div className="stack-md">
+        <Link to="/admin/vehicles">← Quay lại danh sách xe</Link>
+        <ErrorState error={{ code: 'INVALID_REQUEST', message: 'Mã xe không hợp lệ.' }} />
+      </div>
+    );
+  }
   if (vehicleQuery.loading) return <LoadingState />;
   if (vehicleQuery.error) return <ErrorState error={vehicleQuery.error} onRetry={vehicleQuery.reload} />;
 

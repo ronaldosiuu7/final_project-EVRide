@@ -143,7 +143,7 @@ export default function OperationalAnalyticsPage() {
       </div>
 
       <div className="alert alert-warning">
-        <strong>Trạng thái Backend:</strong> Backend V1 hiện mới triển khai 3 API báo cáo doanh thu/tài chính. 5 nhóm phân tích mở rộng dưới đây đã hoàn thiện giao diện, bộ lọc, service interface và dữ liệu fixture chuẩn contract (<code>src/fixtures/analyticsFixtures.js</code>) để sẵn sàng nối API khi Backend bổ sung.
+        <strong>Trạng thái dữ liệu:</strong> Máy chủ V1 hiện mới cung cấp báo cáo doanh thu/tài chính. 5 nhóm phân tích mở rộng dưới đây đang hiển thị dữ liệu mẫu chuẩn đặc tả để chờ bổ sung dịch vụ phân tích.
       </div>
 
       <Tabs

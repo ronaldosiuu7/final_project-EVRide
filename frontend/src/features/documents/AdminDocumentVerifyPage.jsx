@@ -16,6 +16,12 @@ import { getApiErrorMessage } from '../../utils/errorMessages';
 import { formatDateTimeVN, formatDateVN } from '../../utils/format';
 import { isPositiveIdString } from '../../utils/validation';
 
+function maskDocumentNumber(value) {
+  const raw = String(value || '');
+  if (raw.length <= 4) return '****';
+  return `${'*'.repeat(raw.length - 4)}${raw.slice(-4)}`;
+}
+
 export default function AdminDocumentVerifyPage() {
   const toast = useToast();
 
@@ -24,6 +30,7 @@ export default function AdminDocumentVerifyPage() {
   const [lookupError, setLookupError] = useState(null);
   const [sensitiveDoc, setSensitiveDoc] = useState(null);
   const [verifiedDoc, setVerifiedDoc] = useState(null);
+  const [showFullDocNumber, setShowFullDocNumber] = useState(false);
 
   const [decision, setDecision] = useState('VERIFIED');
   const [verifiedBirthDate, setVerifiedBirthDate] = useState('');
@@ -34,6 +41,7 @@ export default function AdminDocumentVerifyPage() {
   const lookupSeqRef = useRef(0);
 
   const resetVerifyForm = () => {
+    setShowFullDocNumber(false);
     setDecision('VERIFIED');
     setVerifiedBirthDate('');
     setExpiresOn('');
@@ -111,19 +119,19 @@ export default function AdminDocumentVerifyPage() {
         <div>
           <h2>Xác minh giấy tờ eKYC</h2>
           <p className="muted">
-            Tra cứu dữ liệu nhạy cảm theo ID giấy tờ (<code>GET /user-documents/&#123;id&#125;/sensitive</code>) và duyệt/từ chối (<code>PATCH /user-documents/&#123;id&#125;/verification</code>).
+            Tra cứu hồ sơ giấy tờ theo ID để đối chiếu thông tin định danh và phê duyệt/từ chối xác minh.
           </p>
         </div>
       </div>
 
       <div className="alert alert-info">
-        <strong>Phạm vi API Backend hiện có:</strong>
+        <strong>Lưu ý phạm vi vận hành V1:</strong>
         <ul style={{ marginLeft: 18, marginTop: 4 }}>
           <li>
-            Backend hiện chưa triển khai endpoint danh sách toàn bộ giấy tờ chờ duyệt (<code>GET /user-documents</code>) và thu hồi giấy tờ đã duyệt (<code>POST /user-documents/&#123;id&#125;/revoke</code>).
+            Hệ thống hiện chưa mở danh sách tổng hợp giấy tờ chờ duyệt và tính năng thu hồi giấy tờ đã duyệt.
           </li>
           <li>
-            Nhân viên STAFF/MANAGER nhập trực tiếp <strong>ID giấy tờ</strong> để tải số đầy đủ và ảnh mặt trước/mặt sau qua luồng tải riêng tư; hệ thống chặn tự duyệt giấy tờ của chính mình (<code>403 FORBIDDEN</code>).
+            Nhân viên nhập trực tiếp <strong>ID giấy tờ</strong> để đối chiếu qua kênh tải ảnh riêng tư; hệ thống chặn tự duyệt giấy tờ của chính mình.
           </li>
         </ul>
       </div>
@@ -143,6 +151,7 @@ export default function AdminDocumentVerifyPage() {
         <TextField
           label="ID giấy tờ cần kiểm tra"
           type="search"
+          autoComplete="off"
           required
           placeholder="Nhập ID giấy tờ (VD: 1, 2...)"
           value={docIdInput}
@@ -167,9 +176,20 @@ export default function AdminDocumentVerifyPage() {
                 <dd>{sensitiveDoc.document_type}</dd>
               </div>
               <div className="detail-item">
-                <dt>Số giấy tờ đầy đủ (Sensitive)</dt>
-                <dd>
-                  <code>{sensitiveDoc.document_number}</code>
+                <dt>Số giấy tờ (Che mặc định)</dt>
+                <dd className="row-wrap">
+                  <code>
+                    {showFullDocNumber
+                      ? sensitiveDoc.document_number
+                      : maskDocumentNumber(sensitiveDoc.document_number)}
+                  </code>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setShowFullDocNumber((prev) => !prev)}
+                  >
+                    {showFullDocNumber ? 'Ẩn số' : 'Hiện số đầy đủ'}
+                  </Button>
                 </dd>
               </div>
             </dl>
@@ -233,6 +253,7 @@ export default function AdminDocumentVerifyPage() {
                     <TextField
                       label="Ngày sinh xác minh trên giấy tờ"
                       type="date"
+                      autoComplete="off"
                       required={sensitiveDoc.document_type === 'CCCD'}
                       value={verifiedBirthDate}
                       hint="Khách phải đủ 16 tuổi tại ngày giữ và ngày nhận xe (CCCD bắt buộc)"
@@ -241,6 +262,7 @@ export default function AdminDocumentVerifyPage() {
                     <TextField
                       label="Ngày hết hạn giấy tờ"
                       type="date"
+                      autoComplete="off"
                       required={sensitiveDoc.document_type === 'CCCD'}
                       value={expiresOn}
                       onChange={(e) => setExpiresOn(e.target.value)}

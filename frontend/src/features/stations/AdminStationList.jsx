@@ -117,7 +117,7 @@ export default function AdminStationList() {
         <div>
           <h2>Quản lý trạm xe máy điện</h2>
           <p className="muted">
-            Bao gồm cả trạm ACTIVE và INACTIVE từ API vận hành <code>GET /admin/stations</code>.
+            Bao gồm cả trạm đang hoạt động (ACTIVE) và ngừng hoạt động (INACTIVE).
           </p>
         </div>
         <div className="page-header-actions">

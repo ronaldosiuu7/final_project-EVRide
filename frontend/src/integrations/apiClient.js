@@ -4,10 +4,70 @@
 // chỉ cần truyền qua `configurePlatformApi(...)` hoặc thay thế trực tiếp file này.
 
 const DEFAULT_BASE_URL = 'http://localhost:8000/api/v1';
+export const DEFAULT_TIMEOUT_MS = 30000;
+const POSITIVE_ENTITY_ID_PATTERN = /^[1-9][0-9]*$/;
+const CONTROL_CHAR_PATTERN = /[\u0000-\u001F\u007F]/;
 
 export const API_BASE_URL = String(
   (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL) || DEFAULT_BASE_URL
 ).replace(/\/$/, '');
+
+function getAllowedApiOrigin() {
+  try {
+    const fallbackOrigin =
+      typeof globalThis !== 'undefined' && globalThis.location?.origin
+        ? globalThis.location.origin
+        : 'http://localhost';
+    return new URL(API_BASE_URL, fallbackOrigin).origin;
+  } catch {
+    return null;
+  }
+}
+
+export function encodeEntityId(id) {
+  const raw = String(id ?? '').trim();
+  if (!POSITIVE_ENTITY_ID_PATTERN.test(raw)) {
+    throw new ApiError(400, 'INVALID_REQUEST', 'Mã định danh không hợp lệ.');
+  }
+  return encodeURIComponent(raw);
+}
+
+export function createTimeoutSignal(externalSignal, timeoutMs = DEFAULT_TIMEOUT_MS) {
+  if (typeof AbortController === 'undefined') {
+    return { signal: externalSignal, didTimeout: () => false, cleanup: () => {} };
+  }
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => {
+    controller.abort();
+  };
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+      return { signal: controller.signal, didTimeout: () => false, cleanup: () => {} };
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  let timer = null;
+  if (typeof timeoutMs === 'number' && timeoutMs > 0 && Number.isFinite(timeoutMs)) {
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+  }
+
+  return {
+    signal: controller.signal,
+    didTimeout: () => timedOut,
+    cleanup: () => {
+      if (timer !== null) clearTimeout(timer);
+      if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
+    },
+  };
+}
 
 export class ApiError extends Error {
   constructor(status, code, message, { details = null, meta = null, retryAfter = null } = {}) {
@@ -65,11 +125,42 @@ export function buildQuery(params = {}) {
 }
 
 export function resolveApiUrl(pathOrUrl, query) {
-  const queryStr = query ? buildQuery(query) : '';
-  if (/^https?:\/\//i.test(pathOrUrl)) {
-    return `${pathOrUrl}${queryStr}`;
+  const raw = String(pathOrUrl ?? '').trim();
+  if (!raw || CONTROL_CHAR_PATTERN.test(raw)) {
+    throw new ApiError(400, 'INVALID_REQUEST', 'Đường dẫn API không hợp lệ.');
   }
-  const normalized = pathOrUrl.startsWith('/') ? pathOrUrl : `/${pathOrUrl}`;
+  if (raw.startsWith('//')) {
+    throw new ApiError(400, 'INVALID_REQUEST', 'Không cho phép URL thiếu giao thức hoặc khác nguồn.');
+  }
+  if (/(^|\/)\.\.(\/|$)/i.test(raw) || /%2e%2e/i.test(raw)) {
+    throw new ApiError(400, 'INVALID_REQUEST', 'Đường dẫn API chứa ký tự điều hướng không hợp lệ.');
+  }
+
+  const queryStr = query ? buildQuery(query) : '';
+  const allowedOrigin = getAllowedApiOrigin();
+
+  if (/^https?:\/\//i.test(raw)) {
+    let parsed;
+    try {
+      parsed = new URL(raw);
+    } catch {
+      throw new ApiError(400, 'INVALID_REQUEST', 'URL API không hợp lệ.');
+    }
+    if (!allowedOrigin || parsed.origin !== allowedOrigin) {
+      throw new ApiError(
+        400,
+        'INVALID_REQUEST',
+        'Từ chối gửi yêu cầu kèm thông tin xác thực tới máy chủ khác nguồn.'
+      );
+    }
+    return `${raw}${queryStr}`;
+  }
+
+  if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) {
+    throw new ApiError(400, 'INVALID_REQUEST', 'Giao thức đường dẫn không được phép.');
+  }
+
+  const normalized = raw.startsWith('/') ? raw : `/${raw}`;
   // Hỗ trợ path đã chứa /api/v1 (ví dụ link trả về từ /user-documents/{id}/sensitive)
   if (normalized.startsWith('/api/v1/') && API_BASE_URL.endsWith('/api/v1')) {
     return `${API_BASE_URL.slice(0, -'/api/v1'.length)}${normalized}${queryStr}`;
@@ -88,6 +179,7 @@ export async function apiRequest(
     credentials = 'include',
     skipAuthCallback = false,
     signal,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
   } = {}
 ) {
   if (platformHandlers.customRequest) {
@@ -100,6 +192,7 @@ export async function apiRequest(
       credentials,
       skipAuthCallback,
       signal,
+      timeoutMs,
     });
   }
 
@@ -125,6 +218,7 @@ export async function apiRequest(
     requestBody = JSON.stringify(body);
   }
 
+  const timeoutGuard = createTimeoutSignal(signal, timeoutMs);
   let response;
   try {
     response = await fetch(url, {
@@ -132,15 +226,22 @@ export async function apiRequest(
       headers: requestHeaders,
       body: requestBody,
       credentials,
-      signal,
+      signal: timeoutGuard.signal,
     });
   } catch (networkErr) {
+    if (timeoutGuard.didTimeout()) {
+      throw new ApiError(
+        504,
+        'REQUEST_TIMEOUT',
+        'Yêu cầu tới máy chủ quá thời gian chờ. Vui lòng thử lại.'
+      );
+    }
     if (networkErr?.name === 'AbortError') {
       throw networkErr;
     }
-    throw new ApiError(0, 'DEPENDENCY_UNAVAILABLE', 'Không thể kết nối tới máy chủ API EVRide.', {
-      details: { cause: networkErr?.message || 'Network error' },
-    });
+    throw new ApiError(0, 'DEPENDENCY_UNAVAILABLE', 'Không thể kết nối tới máy chủ API EVRide.');
+  } finally {
+    timeoutGuard.cleanup();
   }
 
   const retryAfter = response.headers.get('Retry-After');

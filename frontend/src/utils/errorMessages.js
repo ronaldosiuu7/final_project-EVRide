@@ -116,13 +116,32 @@ export const ERROR_MESSAGES_BY_CODE = {
   POLICY_NOT_CONFIGURED: 'Chính sách hệ thống chưa được cấu hình.',
   FEATURE_NOT_ENABLED: 'Chức năng mô phỏng này chưa được bật trên môi trường máy chủ.',
   DEPENDENCY_UNAVAILABLE: 'Máy chủ hoặc dịch vụ phụ thuộc tạm thời không sẵn sàng.',
+  REQUEST_TIMEOUT: 'Yêu cầu tới máy chủ quá thời gian chờ. Vui lòng thử lại.',
 };
+
+const SAFE_5XX_CODES = new Set(['FEATURE_NOT_ENABLED', 'DEPENDENCY_UNAVAILABLE', 'REQUEST_TIMEOUT']);
 
 export function getApiErrorMessage(error) {
   if (!error) return '';
   if (typeof error === 'string') return error;
   const code = error.code;
-  const baseMessage = error.message || ERROR_MESSAGES_BY_CODE[code] || 'Đã xảy ra lỗi không xác định.';
+  const status = Number(error.status || 0);
+
+  // Che toàn bộ thông điệp kỹ thuật / stack trace nếu máy chủ trả lỗi 5xx ngoài danh mục an toàn.
+  if (status >= 500 && !SAFE_5XX_CODES.has(code)) {
+    return 'Máy chủ tạm thời gặp sự cố. Vui lòng thử lại sau.';
+  }
+
+  // Ưu tiên thông điệp đã chuẩn hóa theo mã lỗi contract (tránh lộ chi tiết nội bộ từ error.message thô).
+  const mappedMessage = code ? ERROR_MESSAGES_BY_CODE[code] : '';
+  const safeClientMessage =
+    typeof error.message === 'string' && error.message.length <= 240 ? error.message : '';
+  const baseMessage =
+    (code === 'VALIDATION_ERROR' && safeClientMessage) ||
+    mappedMessage ||
+    (status >= 400 && status < 500 && safeClientMessage) ||
+    'Đã xảy ra lỗi không xác định. Vui lòng thử lại.';
+
   if (code === 'RATE_LIMITED' && error.retryAfter) {
     return `${baseMessage} (Thử lại sau ${error.retryAfter} giây)`;
   }

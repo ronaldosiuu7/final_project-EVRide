@@ -5,6 +5,7 @@
 
 import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { apiRequest, configurePlatformApi } from './apiClient';
+import { invalidateActiveEmployeesCache } from '../services/accountsApi';
 import { getApiErrorMessage } from '../utils/errorMessages';
 
 const AuthContext = createContext(null);
@@ -26,6 +27,7 @@ export function AuthProvider({ children, externalAuth = null }) {
 
   const clearLocalSession = useCallback((notice = null) => {
     tokenRef.current = null;
+    invalidateActiveEmployeesCache();
     setSession({ accessToken: null, sessionId: null, user: null });
     if (notice) setAuthNotice(notice);
   }, []);
@@ -109,6 +111,7 @@ export function AuthProvider({ children, externalAuth = null }) {
   }, [clearLocalSession]);
 
   const logout = useCallback(async () => {
+    invalidateActiveEmployeesCache();
     if (externalAuth?.logout) {
       return externalAuth.logout();
     }
@@ -173,6 +176,7 @@ function StaffLoginGate() {
     setError('');
     try {
       await login(email.trim(), password);
+      setPassword('');
     } catch (err) {
       setError(getApiErrorMessage(err));
     } finally {
@@ -185,9 +189,9 @@ function StaffLoginGate() {
       <div className="auth-card">
         <div className="auth-card-header">
           <span className="badge badge-info">EVRide Operations</span>
-          <h1>Đăng nhập vận hành (STAFF / MANAGER)</h1>
+          <h1>Đăng nhập vận hành</h1>
           <p className="muted">
-            Cổng làm việc dành cho nhân viên vận hành và quản lý hệ thống cho thuê xe máy điện EVRide.
+            Cổng làm việc dành cho nhân sự vận hành và quản lý hệ thống cho thuê xe máy điện EVRide.
           </p>
         </div>
 
@@ -210,8 +214,9 @@ function StaffLoginGate() {
               id="staff-login-email"
               type="email"
               required
+              maxLength={100}
               autoComplete="username"
-              placeholder="staff@evride.test hoặc manager@evride.test"
+              placeholder="name@company.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
@@ -223,8 +228,9 @@ function StaffLoginGate() {
               id="staff-login-password"
               type="password"
               required
+              maxLength={128}
               autoComplete="current-password"
-              placeholder="Nhập mật khẩu (12–128 ký tự)"
+              placeholder="Nhập mật khẩu"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
@@ -234,11 +240,6 @@ function StaffLoginGate() {
             {submitting ? 'Đang đăng nhập...' : 'Đăng nhập vào khu vực vận hành'}
           </button>
         </form>
-
-        <p className="auth-footnote">
-          Lưu ý tích hợp: Guard và cổng đăng nhập tạm thời chỉ giữ access token trong bộ nhớ phiên làm việc hiện tại;
-          cơ chế Rolling Session / Refresh Rotation dùng chung sẽ được ghép từ #15.
-        </p>
       </div>
     </div>
   );

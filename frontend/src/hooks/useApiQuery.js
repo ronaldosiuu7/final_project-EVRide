@@ -32,8 +32,8 @@ export default function useApiQuery(fetcher, deps = [], { enabled = true } = {})
     latestCall.current = callId;
     setState((prev) => ({ ...prev, loading: true, error: null }));
 
-    return fetcherRef
-      .current({ signal: controller?.signal })
+    return Promise.resolve()
+      .then(() => fetcherRef.current({ signal: controller?.signal }))
       .then((res) => {
         if (latestCall.current !== callId) return null;
         setState({
