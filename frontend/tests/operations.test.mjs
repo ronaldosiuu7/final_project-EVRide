@@ -22,8 +22,17 @@ import {
   apiRequest,
   buildQuery,
   configurePlatformApi,
+  encodeEntityId,
   getAccessToken,
+  resetPlatformApi,
+  resolveApiUrl,
 } from '../src/integrations/apiClient.js';
+import {
+  downloadPrivateFileBlob,
+  hasValidImageMagicBytes,
+  normalizeDownloadPath,
+  uploadEvidenceFile,
+} from '../src/integrations/fileBridge.js';
 import {
   invalidateActiveEmployeesCache,
   listActiveEmployees,
@@ -283,4 +292,97 @@ test('apiRequest propagates AbortError without wrapping and listActiveEmployees 
     invalidateActiveEmployeesCache();
     globalThis.fetch = originalFetch;
   }
+});
+
+test('security hardening: same-origin URL enforcement, entity ID validation, timeout, file magic bytes, and 5xx masking', async () => {
+  // 1. resolveApiUrl blocks cross-origin, protocol-relative, non-http schemes, and path traversal
+  assert.throws(() => resolveApiUrl('https://evil.example/api/v1/users'), /EVRide|khác nguồn/i);
+  assert.throws(() => resolveApiUrl('//evil.example/api/v1/users'), /khác nguồn/i);
+  assert.throws(() => resolveApiUrl('javascript:alert(1)'), /Giao thức/i);
+  assert.throws(() => resolveApiUrl('/users/../me'), /điều hướng/i);
+  assert.throws(() => resolveApiUrl('/users/%2e%2e/me'), /điều hướng/i);
+  assert.equal(resolveApiUrl('/users/12'), 'http://localhost:8000/api/v1/users/12');
+  assert.equal(resolveApiUrl('/api/v1/files/45/download'), 'http://localhost:8000/api/v1/files/45/download');
+
+  // 2. encodeEntityId strictly allows positive integers
+  assert.equal(encodeEntityId('105'), '105');
+  assert.throws(() => encodeEntityId('../me'));
+  assert.throws(() => encodeEntityId('0'));
+  assert.throws(() => encodeEntityId('12/admin'));
+
+  // 3. normalizeDownloadPath restricts to /files/{id}/download
+  assert.equal(normalizeDownloadPath('77'), '/files/77/download');
+  assert.equal(normalizeDownloadPath('/api/v1/files/77/download'), '/files/77/download');
+  assert.equal(normalizeDownloadPath('http://localhost:8000/api/v1/files/77/download'), '/files/77/download');
+  assert.throws(() => normalizeDownloadPath('https://evil.example/files/77/download'));
+  assert.throws(() => normalizeDownloadPath('/api/v1/users/me'));
+  assert.throws(() => normalizeDownloadPath('/api/v1/files/../77/download'));
+
+  // 4. Image magic bytes verification
+  const validPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+  const validJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+  const validWebp = new Uint8Array([
+    0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+  ]);
+  const fakeSvg = new TextEncoder().encode('<svg onload="alert(1)"></svg>');
+  assert.equal(hasValidImageMagicBytes(validPng, 'image/png'), true);
+  assert.equal(hasValidImageMagicBytes(validJpeg, 'image/jpeg'), true);
+  assert.equal(hasValidImageMagicBytes(validWebp, 'image/webp'), true);
+  assert.equal(hasValidImageMagicBytes(fakeSvg, 'image/png'), false);
+  assert.equal(hasValidImageMagicBytes(validPng, 'image/jpeg'), false);
+
+  // 5. uploadEvidenceFile & downloadPrivateFileBlob reject SVG/HTML MIME and spoofed MIME with HTML body
+  const originalFetch = globalThis.fetch;
+  let fetchCalled = false;
+  try {
+    globalThis.fetch = async () => {
+      fetchCalled = true;
+      return new Response(fakeSvg, { status: 200, headers: { 'content-type': 'image/svg+xml' } });
+    };
+
+    const spoofedUpload = new File([fakeSvg], 'evil.png', { type: 'image/png' });
+    await assert.rejects(
+      () => uploadEvidenceFile(spoofedUpload),
+      (err) => err.status === 415 && err.code === 'UNSUPPORTED_MEDIA_TYPE'
+    );
+    assert.equal(fetchCalled, false);
+
+    await assert.rejects(
+      () => downloadPrivateFileBlob('10'),
+      (err) => err.status === 415 && err.code === 'UNSUPPORTED_MEDIA_TYPE'
+    );
+
+    globalThis.fetch = async () =>
+      new Response(fakeSvg, { status: 200, headers: { 'content-type': 'image/png' } });
+    await assert.rejects(
+      () => downloadPrivateFileBlob('10'),
+      (err) => err.status === 415 && err.code === 'UNSUPPORTED_MEDIA_TYPE'
+    );
+
+    // 6. apiRequest timeout yields isTimeout & REQUEST_TIMEOUT
+    globalThis.fetch = (_url, options) =>
+      new Promise((_resolve, reject) => {
+        options.signal.addEventListener('abort', () => {
+          const abortErr = new Error('Aborted');
+          abortErr.name = 'AbortError';
+          reject(abortErr);
+        });
+      });
+    await assert.rejects(
+      () => apiRequest('/vehicles', { timeoutMs: 25 }),
+      (err) => err.isTimeout === true && err.code === 'REQUEST_TIMEOUT'
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetPlatformApi();
+  }
+
+  // 7. 5xx raw server errors are masked
+  const masked500 = getApiErrorMessage({
+    status: 500,
+    code: 'INTERNAL_ERROR',
+    message: 'psycopg.OperationalError: password authentication failed at 10.0.0.5',
+  });
+  assert.doesNotMatch(masked500, /psycopg|10\.0\.0\.5|password/i);
+  assert.match(masked500, /Hệ thống tạm thời gián đoạn/i);
 });

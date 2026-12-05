@@ -14,6 +14,7 @@ import { useAuth } from '../../integrations/authBridge';
 import { getUser, getUserWallet, updateWalletStatus } from '../../services/accountsApi';
 import { getApiErrorMessage } from '../../utils/errorMessages';
 import { formatDateTimeVN, formatVnd } from '../../utils/format';
+import { isPositiveIdString } from '../../utils/validation';
 import UserEditModal from './UserEditModal';
 
 export default function UserDetailPage() {
@@ -33,13 +34,24 @@ export default function UserDetailPage() {
     setConfirmWalletOpen(false);
   }, [userId]);
 
-  const userQuery = useApiQuery(() => getUser(userId), [userId]);
+  const validUserId = isPositiveIdString(userId);
+  const userQuery = useApiQuery(({ signal }) => getUser(userId, { signal }), [userId], {
+    enabled: validUserId,
+  });
   const walletQuery = useApiQuery(
-    () => getUserWallet(userId),
+    ({ signal }) => getUserWallet(userId, { signal }),
     [userId],
-    { enabled: isManager }
+    { enabled: validUserId && isManager }
   );
 
+  if (!validUserId) {
+    return (
+      <div className="stack-md">
+        <Link to="/admin/users">← Quay lại danh sách tài khoản</Link>
+        <ErrorState error={{ code: 'INVALID_REQUEST', message: 'Mã tài khoản không hợp lệ.' }} />
+      </div>
+    );
+  }
   if (userQuery.loading) return <LoadingState />;
   if (userQuery.error) return <ErrorState error={userQuery.error} onRetry={userQuery.reload} />;
 
