@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import struct
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
@@ -142,22 +144,70 @@ class DocumentSecurityTests(unittest.TestCase):
         db.scalar.assert_not_called()
 
 
+def _png_chunk(chunk_type: bytes, data: bytes) -> bytes:
+    crc = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
+    return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
+
+
+def _make_valid_png(width: int = 1, height: int = 1) -> bytes:
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    raw = b"".join(b"\x00" + (b"\x11\x22\x33" * width) for _ in range(height))
+    idat = zlib.compress(raw)
+    return b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", ihdr) + _png_chunk(b"IDAT", idat) + _png_chunk(b"IEND", b"")
+
+
+def _make_valid_jpeg(width: int = 2, height: int = 2) -> bytes:
+    # SOI + SOF0 (8-bit, 1 component) + SOS + minimal scan + EOI
+    sof0_payload = struct.pack(">BHHB", 8, height, width, 1) + b"\x01\x11\x00"
+    sof0 = b"\xff\xc0" + struct.pack(">H", len(sof0_payload) + 2) + sof0_payload
+    sos_payload = b"\x01\x01\x00\x00\x3f\x00"
+    sos = b"\xff\xda" + struct.pack(">H", len(sos_payload) + 2) + sos_payload
+    return b"\xff\xd8" + sof0 + sos + b"\x00\x7f" + b"\xff\xd9"
+
+
+def _make_valid_webp() -> bytes:
+    # Minimal valid VP8L 1x1 WebP container
+    vp8l_payload = b"\x2f\x00\x00\x00\x00\x00"
+    vp8l_chunk = b"VP8L" + struct.pack("<I", len(vp8l_payload)) + vp8l_payload
+    body = b"WEBP" + vp8l_chunk
+    return b"RIFF" + struct.pack("<I", len(body)) + body
+
+
 class FileSecurityTests(unittest.TestCase):
-    def test_detect_image_content_type_magic_bytes(self):
-        self.assertEqual(
-            files_api._detect_image_content_type(b"\xff\xd8\xff\xe0\x00\x10JFIF"),
-            "image/jpeg",
-        )
-        self.assertEqual(
-            files_api._detect_image_content_type(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"),
-            "image/png",
-        )
-        self.assertEqual(
-            files_api._detect_image_content_type(b"RIFF\x24\x00\x00\x00WEBPVP8 "),
-            "image/webp",
-        )
+    def test_detect_image_content_type_validates_complete_images(self):
+        valid_png = _make_valid_png()
+        valid_jpeg = _make_valid_jpeg()
+        valid_webp = _make_valid_webp()
+
+        self.assertEqual(files_api._detect_image_content_type(bytearray(valid_jpeg)), "image/jpeg")
+        self.assertEqual(files_api._detect_image_content_type(bytearray(valid_png)), "image/png")
+        self.assertEqual(files_api._detect_image_content_type(bytearray(valid_webp)), "image/webp")
+
+        # Truncated / header-only / corrupted images must be rejected
+        self.assertIsNone(files_api._detect_image_content_type(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRfake"))
+        self.assertIsNone(files_api._detect_image_content_type(valid_png[:-8]))
+        self.assertIsNone(files_api._detect_image_content_type(valid_jpeg[:-2]))
+        self.assertIsNone(files_api._detect_image_content_type(valid_webp[:-4]))
         self.assertIsNone(files_api._detect_image_content_type(b"<svg onload=alert(1)>"))
         self.assertIsNone(files_api._detect_image_content_type(b"<html><body>xss</body></html>"))
+
+    def test_upload_file_rejects_truncated_png(self):
+        truncated_png = _make_valid_png()[:-10]
+        upload = FakeUploadFile("cut.png", "image/png", [truncated_png])
+        db = MagicMock()
+        user = SimpleNamespace(id=1, role="CUSTOMER")
+
+        with self.assertRaises(HTTPException) as ctx:
+            asyncio.run(files_api.upload_file(file=upload, current_user=user, db=db))
+
+        self.assertEqual(ctx.exception.status_code, 415)
+        db.commit.assert_not_called()
+
+    def test_detect_image_rejects_png_decompression_bomb_dimensions(self):
+        # 10000x10000 RGB = 300MB uncompressed (> 64 MiB limit), rejected before decompression
+        ihdr = struct.pack(">IIBBBBB", 10000, 10000, 8, 2, 0, 0, 0)
+        bomb_png = b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", ihdr) + _png_chunk(b"IDAT", zlib.compress(b"\x00")) + _png_chunk(b"IEND", b"")
+        self.assertIsNone(files_api._detect_image_content_type(bomb_png))
 
     def test_sanitize_original_filename_truncates_and_strips_traversal(self):
         long_name = "..\\..\\dir/" + ("a" * 300) + ".png"
@@ -199,7 +249,7 @@ class FileSecurityTests(unittest.TestCase):
         db.commit.assert_not_called()
 
     def test_upload_file_cleans_up_disk_on_db_error(self):
-        png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRfake"
+        png_bytes = _make_valid_png()
         upload = FakeUploadFile("valid.png", "image/png", [png_bytes])
         db = MagicMock()
         db.commit.side_effect = RuntimeError("db down")
@@ -214,7 +264,7 @@ class FileSecurityTests(unittest.TestCase):
         db.rollback.assert_called_once()
 
     def test_upload_file_preserves_disk_file_when_refresh_fails_after_commit(self):
-        png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRfake"
+        png_bytes = _make_valid_png()
         upload = FakeUploadFile("valid.png", "image/png", [png_bytes])
         db = MagicMock()
         db.refresh.side_effect = RuntimeError("post-commit read failure")
@@ -230,6 +280,48 @@ class FileSecurityTests(unittest.TestCase):
             self.assertEqual(remaining[0].read_bytes(), png_bytes)
         db.commit.assert_called_once()
         db.rollback.assert_not_called()
+
+    def test_http_upload_rejects_oversized_request_when_app_is_mounted(self):
+        outer = FastAPI()
+        outer.mount("/evride", app)
+        client = TestClient(outer)
+
+        # Oversized Content-Length through mounted prefix must be rejected by middleware (413)
+        resp = client.post(
+            "/evride/api/v1/files/upload",
+            headers={
+                "Content-Type": "multipart/form-data; boundary=testboundary",
+                "Content-Length": str(files_api.MAX_UPLOAD_REQUEST_BYTES + 1),
+            },
+            content=b"short-body-never-spooled",
+        )
+        self.assertEqual(resp.status_code, 413)
+        self.assertEqual(resp.json()["error"]["code"], "FILE_TOO_LARGE")
+
+        # Chunked oversized stream through mounted prefix must also be rejected (413)
+        def oversized_stream():
+            yield b"--bound\r\nContent-Disposition: form-data; name=\"file\"; filename=\"big.png\"\r\nContent-Type: image/png\r\n\r\n"
+            block = b"X" * (1024 * 1024)
+            for _ in range(12):
+                yield block
+            yield b"\r\n--bound--\r\n"
+
+        fake_user = SimpleNamespace(id=1, role="CUSTOMER")
+        fake_db = MagicMock()
+        app.dependency_overrides[get_current_user] = lambda: fake_user
+        app.dependency_overrides[get_db] = lambda: fake_db
+        try:
+            resp_chunked = client.post(
+                "/evride/api/v1/files/upload",
+                headers={"Content-Type": "multipart/form-data; boundary=bound"},
+                content=oversized_stream(),
+            )
+        finally:
+            app.dependency_overrides.pop(get_current_user, None)
+            app.dependency_overrides.pop(get_db, None)
+
+        self.assertEqual(resp_chunked.status_code, 413)
+        self.assertEqual(resp_chunked.json()["error"]["code"], "FILE_TOO_LARGE")
 
     def test_http_upload_rejects_oversized_content_length_before_multipart_spool(self):
         client = TestClient(app)
