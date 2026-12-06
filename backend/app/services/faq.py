@@ -2,18 +2,48 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from pathlib import Path
 
 from app.services.errors import ServiceError
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-
-# Allowlist cố định, không cho client truyền đường dẫn tùy ý.
-SOURCE_FILES = {
-    "decisions": PROJECT_ROOT / "docs" / "v1-decisions.md",
-    "contract": PROJECT_ROOT / "docs" / "api-contract.md",
-    "overview": PROJECT_ROOT / "README.md",
+# Nội dung quy định công khai dành riêng cho khách hàng.
+# Tuyệt đối không đọc hoặc công khai tài liệu kỹ thuật/API nội bộ (docs/, README.md).
+PUBLIC_POLICY_SOURCES: dict[str, str] = {
+    "decisions": (
+        "QUY ĐỊNH DỊCH VỤ THUÊ XE ĐIỆN EVRIDE\n\n"
+        "1. Thời gian giữ xe: Sau khi giữ xe thành công, khách hàng có 30 phút để đến trạm nhận xe.\n"
+        "2. Số chuyến hoạt động: Mỗi khách hàng chỉ có tối đa 01 lượt giữ chỗ hoặc chuyến thuê chưa hoàn tất tại cùng thời điểm.\n"
+        "3. Điều kiện pin tối thiểu: Xe phải đạt tối thiểu 30% pin khi đặt giữ chỗ và khi bàn giao.\n"
+        "4. Cách tính cước và chốt giá: Chuyến thuê áp dụng bảng giá được chốt tại thời điểm giữ xe "
+        "(gồm mức cước cố định cho 30 phút đầu và đơn giá cho mỗi phút thêm; phần phút lẻ làm tròn lên). "
+        "Thay đổi giá về sau không ảnh hưởng tới lượt đã giữ trước đó.\n"
+        "5. Tiền cọc và số dư: Hệ thống kiểm tra số dư đủ tiền cọc và block 30 phút đầu khi giữ xe; "
+        "tiền cọc được thu chính thức khi nhân viên bàn giao xe.\n"
+        "6. Hủy giữ xe: Hủy hoặc để hết hạn trước khi nhận xe không mất phí, nhưng được tính vào hạn mức "
+        "tối đa 3 lần hủy/hết hạn trong ngày.\n"
+        "7. Trả xe khi thiếu số dư: Sau khi nhân viên tiếp nhận xe hợp lệ tại trạm, thời gian tính cước sẽ dừng. "
+        "Khách hàng cần nạp bổ sung phần chênh lệch để hoàn tất quyết toán.\n"
+        "8. Ví điện tử EVRide: Khách hàng có thể gửi yêu cầu nạp tiền trên ứng dụng; sau khi nhân viên xác nhận, "
+        "số dư sẽ được cộng vào ví để đặt cọc và thanh toán chuyến thuê.\n"
+    ),
+    "contract": (
+        "HƯỚNG DẪN NHẬN XE, TRẢ XE VÀ BẢO TRÌ EVRIDE\n\n"
+        "1. Nhận xe tại trạm: Khách hàng đến đúng trạm đã giữ xe trong vòng 30 phút để nhân viên kiểm tra giấy tờ, "
+        "tình trạng pin (>= 30%) và lập biên bản bàn giao.\n"
+        "2. Trả xe tại trạm khác: Khách hàng có thể trả xe tại bất kỳ trạm EVRide nào đang mở cửa và còn chỗ trống. "
+        "Nhân viên tại trạm sẽ tiếp nhận, kiểm tra tình trạng xe và quyết toán chuyến thuê.\n"
+        "3. Xe đang bảo trì: Xe đang có phiếu bảo trì sẽ tạm ngừng cho thuê. Sau khi hoàn tất sửa chữa, "
+        "quản lý sẽ kiểm tra lại trước khi mở trạng thái cho thuê.\n"
+    ),
+    "overview": (
+        "GIỚI THIỆU MÔ HÌNH THUÊ XE ĐIỆN THEO TRẠM EVRIDE\n\n"
+        "1. Thuê xe tức thời tại trạm: EVRide phục vụ nhu cầu giữ và nhận xe đang sẵn sàng tại các trạm trong khung giờ mở cửa; "
+        "hiện chưa hỗ trợ đặt lịch trước nhiều ngày.\n"
+        "2. Minh bạch chi phí: Giá thuê 30 phút đầu, giá mỗi phút thêm và tiền cọc được hiển thị rõ trên từng xe "
+        "và chốt cố định ngay khi giữ xe thành công.\n"
+        "3. Hỗ trợ khách hàng: Khi phát sinh sự cố trong quá trình sử dụng xe, khách hàng có thể gửi yêu cầu hỗ trợ "
+        "kèm ảnh minh chứng trực tiếp trên ứng dụng để nhân viên tiếp nhận và xử lý.\n"
+    ),
 }
 
 
@@ -128,19 +158,12 @@ def normalize(text):
 
 
 def read_source(source_id):
-    path = SOURCE_FILES.get(source_id)
+    content = PUBLIC_POLICY_SOURCES.get(source_id)
 
-    if path is None:
+    if content is None:
         raise ServiceError(404, "NOT_FOUND", "Không có nguồn này.")
 
-    try:
-        return path.read_text(encoding="utf-8")
-    except OSError as error:
-        raise ServiceError(
-            503,
-            "DEPENDENCY_UNAVAILABLE",
-            "Tài liệu nguồn chưa sẵn sàng.",
-        ) from error
+    return content
 
 
 def public_faq(item, source_url):
