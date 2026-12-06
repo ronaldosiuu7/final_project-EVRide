@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
+import json
 import logging
 import os
 import re
+from urllib.parse import unquote_plus
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
@@ -69,6 +71,102 @@ def _base_security_headers(*, app_env: str, path: str) -> dict[str, str]:
     if app_env == "production":
         headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return headers
+
+
+def _contains_nul(value) -> bool:
+    if isinstance(value, str):
+        return "\x00" in value
+    if isinstance(value, dict):
+        return any(_contains_nul(k) or _contains_nul(v) for k, v in value.items())
+    if isinstance(value, list):
+        return any(_contains_nul(item) for item in value)
+    return False
+
+
+class NullByteGuardMiddleware:
+    """Pure ASGI middleware từ chối ký tự NUL (\\x00 / %00 / \\u0000) trên path, query và JSON body."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def _send_422(self, scope, receive, send) -> None:
+        response = JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            content={
+                "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Dữ liệu không hợp lệ (không được chứa ký tự NUL).",
+                },
+                "meta": make_response(None)["meta"],
+            },
+            headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+        )
+        await response(scope, receive, send)
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        path = scope.get("path", "")
+        raw_path = scope.get("raw_path") or b""
+        query_string = scope.get("query_string") or b""
+
+        if (
+            "\x00" in path
+            or b"\x00" in raw_path
+            or b"%00" in raw_path.lower()
+            or b"\x00" in query_string
+            or "\x00" in unquote_plus(query_string.decode("latin-1"))
+        ):
+            await self._send_422(scope, receive, send)
+            return
+
+        content_type = ""
+        for raw_name, raw_value in scope.get("headers") or ():
+            if raw_name.lower() == b"content-type":
+                content_type = raw_value.decode("latin-1").split(";", 1)[0].strip().lower()
+                break
+
+        is_json = content_type == "application/json" or content_type.endswith("+json")
+        if not is_json:
+            await self.app(scope, receive, send)
+            return
+
+        chunks = bytearray()
+        while True:
+            message = await receive()
+            if message.get("type") == "http.disconnect":
+                return
+            if message.get("type") == "http.request":
+                chunks.extend(message.get("body", b""))
+                if not message.get("more_body", False):
+                    break
+
+        body_bytes = bytes(chunks)
+        if b"\x00" in body_bytes:
+            await self._send_422(scope, receive, send)
+            return
+
+        if b"\\u0000" in body_bytes.lower():
+            try:
+                parsed = json.loads(body_bytes.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                parsed = None
+            if parsed is not None and _contains_nul(parsed):
+                await self._send_422(scope, receive, send)
+                return
+
+        body_sent = False
+
+        async def replay_receive():
+            nonlocal body_sent
+            if not body_sent:
+                body_sent = True
+                return {"type": "http.request", "body": body_bytes, "more_body": False}
+            return await receive()
+
+        await self.app(scope, replay_receive, send)
 
 
 class SecurityHeadersMiddleware:
@@ -150,7 +248,8 @@ def create_app(
     )
 
     # Thứ tự thực thi khi nhận request (ngoài -> trong):
-    # SecurityHeadersMiddleware -> TrustedHostMiddleware -> CORSMiddleware -> UploadSizeLimitMiddleware -> Router
+    # SecurityHeadersMiddleware -> TrustedHostMiddleware -> CORSMiddleware -> UploadSizeLimitMiddleware -> NullByteGuardMiddleware -> Router
+    application.add_middleware(NullByteGuardMiddleware)
     application.add_middleware(UploadSizeLimitMiddleware)
     application.add_middleware(
         CORSMiddleware,

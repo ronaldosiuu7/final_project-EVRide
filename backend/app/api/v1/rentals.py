@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.dependencies import get_current_user, require_role
 from app.core.responses import make_list_response, make_response
+from app.core.validation import OptionalQueryID, PageQuery, PathID
 from app.database import get_db
 from app.models import (
     Handover,
@@ -205,12 +206,12 @@ def post_rental(
 @router.get("/rentals")
 def list_rentals(
     status_filter: str | None = Query(default=None, alias="status"),
-    vehicle_id: int | None = None,
-    pickup_station_id: int | None = None,
+    vehicle_id: OptionalQueryID = None,
+    pickup_station_id: OptionalQueryID = None,
     created_from: AwareDatetime | None = None,
     created_to: AwareDatetime | None = None,
-    customer_id: int | None = None,
-    page: int = Query(1, ge=1),
+    customer_id: OptionalQueryID = None,
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -279,7 +280,7 @@ def list_rentals(
 
 @router.get("/rentals/{rental_id}")
 def get_rental(
-    rental_id: int,
+    rental_id: PathID,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -294,7 +295,7 @@ def get_rental(
 
 @router.post("/rentals/{rental_id}/cancel")
 def post_cancel(
-    rental_id: int,
+    rental_id: PathID,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     current_user: User = Depends(require_role("CUSTOMER")),
     db: Session = Depends(get_db),
@@ -325,7 +326,7 @@ def post_cancel(
 
 @router.post("/rentals/{rental_id}/cancel-operational")
 def post_operational_cancel(
-    rental_id: int,
+    rental_id: PathID,
     body: OperationalCancelRequest,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     current_user: User = Depends(require_role("STAFF", "MANAGER")),
@@ -363,7 +364,7 @@ def post_operational_cancel(
 
 @router.post("/rentals/{rental_id}/pickup")
 def post_pickup(
-    rental_id: int,
+    rental_id: PathID,
     body: PickupRequest,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     current_user: User = Depends(require_role("STAFF", "MANAGER")),
@@ -426,7 +427,7 @@ def post_pickup(
 
 @router.post("/rentals/{rental_id}/initiate-return")
 def post_initiate_return(
-    rental_id: int,
+    rental_id: PathID,
     body: InitiateReturnRequest,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     current_user: User = Depends(require_role("STAFF", "MANAGER")),
@@ -483,7 +484,7 @@ def post_initiate_return(
 
 @router.post("/rentals/{rental_id}/return-quote")
 def post_return_quote(
-    rental_id: int,
+    rental_id: PathID,
     body: ReturnQuoteRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -509,7 +510,7 @@ def post_return_quote(
 
 @router.post("/rentals/{rental_id}/return")
 def post_return(
-    rental_id: int,
+    rental_id: PathID,
     body: ReturnRequest,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     current_user: User = Depends(require_role("STAFF", "MANAGER")),
@@ -567,8 +568,8 @@ def post_return(
 
 @router.get("/rentals/{rental_id}/handovers")
 def list_handovers(
-    rental_id: int,
-    page: int = Query(1, ge=1),
+    rental_id: PathID,
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -593,7 +594,7 @@ def list_handovers(
 
 @router.get("/rentals/{rental_id}/invoice")
 def get_invoice(
-    rental_id: int,
+    rental_id: PathID,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -606,10 +607,10 @@ def get_invoice(
 
 @router.get("/rentals/{rental_id}/transactions")
 def list_rental_transactions(
-    rental_id: int,
+    rental_id: PathID,
     kind: str | None = None,
     status_filter: str | None = Query(default=None, alias="status"),
-    page: int = Query(1, ge=1),
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),

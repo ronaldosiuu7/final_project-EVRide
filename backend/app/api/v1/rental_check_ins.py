@@ -9,6 +9,7 @@ from app.api.v1.operations import (
     write_response,
 )
 from app.core.responses import make_list_response
+from app.core.validation import OptionalQueryID, PageQuery, PathID
 from app.schemas.rental_check_ins import RentalCheckInAction
 from app.services import rental_check_ins as service
 
@@ -23,9 +24,9 @@ router = APIRouter(
 def list_due_check_ins(
     db: DB,
     actor: Staff,
-    rental_id: int | None = Query(None, gt=0),
-    station_id: int | None = Query(None, gt=0),
-    page: int = Query(1, ge=1),
+    rental_id: OptionalQueryID = None,
+    station_id: OptionalQueryID = None,
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
 ):
     rows, total = service.list_due_check_ins(
@@ -45,7 +46,7 @@ def list_due_check_ins(
 
 @router.post("/{rental_id}")
 def record_check_in(
-    rental_id: int,
+    rental_id: PathID,
     body: RentalCheckInAction,
     request: Request,
     db: DB,

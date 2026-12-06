@@ -20,6 +20,7 @@ from starlette.routing import get_route_path
 
 from app.core.dependencies import get_current_user
 from app.core.responses import make_response
+from app.core.validation import PathID
 from app.database import get_db
 from app.models import FileAttachment, StoredFile, User, UserDocument
 
@@ -525,7 +526,7 @@ async def upload_file(
 
 @router.get("/files/{file_id}/download")
 def download_file(
-    file_id: int,
+    file_id: PathID,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):

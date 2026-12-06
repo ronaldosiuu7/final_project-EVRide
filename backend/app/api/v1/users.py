@@ -1,11 +1,13 @@
 """Hồ sơ cá nhân và quản lý tài khoản."""
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.core.dependencies import get_current_user, require_role
 from app.core.login_guard import login_guard
 from app.core.responses import make_list_response, make_response
 from app.core.security import hash_password
+from app.core.validation import PageQuery, PathID
 from app.database import get_db
 from app.models import User
 from app.schemas.auth import ChangePasswordRequest
@@ -18,6 +20,28 @@ from app.schemas.user import (
 from app.core.auth_http import require_web_request, clear_session_cookies
 from app.core.auth_sessions import change_session_password, update_account
 router = APIRouter(tags=["Users"])
+
+USER_ROLES = {"CUSTOMER", "STAFF", "MANAGER"}
+USER_STATUSES = {"ACTIVE", "INACTIVE", "BLOCKED", "BLACKLISTED"}
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _validate_enum_filter(value: str | None, allowed: set[str], field: str) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip().upper()
+    if normalized not in allowed:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "VALIDATION_ERROR",
+                "message": f"Giá trị lọc {field} không hợp lệ.",
+            },
+        )
+    return normalized
 # ── Hồ sơ cá nhân ────────────────────────────────────────
 @router.get("/users/me")
 def get_me(current_user: User = Depends(get_current_user)):
@@ -53,31 +77,33 @@ def change_password(
 @router.get("/users")
 def list_users(
     role: str | None = None,
-    status: str | None = None,
-    q: str | None = None,
-    page: int = Query(1, ge=1),
+    status_filter: str | None = Query(default=None, alias="status"),
+    q: str | None = Query(default=None, max_length=100),
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(require_role("STAFF", "MANAGER")),
     db: Session = Depends(get_db),
 ):
     """S/M xem danh sách tài khoản."""
+    normalized_role = _validate_enum_filter(role, USER_ROLES, "role")
+    normalized_status = _validate_enum_filter(status_filter, USER_STATUSES, "status")
+
     query = select(User)
     count_query = select(func.count()).select_from(User)
     # Lọc theo role
-    if role:
-        query = query.where(User.role == role.upper())
-        count_query = count_query.where(User.role == role.upper())
+    if normalized_role:
+        query = query.where(User.role == normalized_role)
+        count_query = count_query.where(User.role == normalized_role)
     # Lọc theo status
-    if status:
-        query = query.where(User.status == status.upper())
-        count_query = count_query.where(User.status == status.upper())
-    # Tìm kiếm theo tên hoặc email
-    if q:
-        pattern = f"%{q}%"
-        query = query.where(User.name.ilike(pattern) | User.email.ilike(pattern))
-        count_query = count_query.where(
-            User.name.ilike(pattern) | User.email.ilike(pattern)
-        )
+    if normalized_status:
+        query = query.where(User.status == normalized_status)
+        count_query = count_query.where(User.status == normalized_status)
+    # Tìm kiếm theo tên hoặc email (escape wildcard %, _, \)
+    if q and q.strip():
+        pattern = f"%{_escape_like(q.strip())}%"
+        predicate = User.name.ilike(pattern, escape="\\") | User.email.ilike(pattern, escape="\\")
+        query = query.where(predicate)
+        count_query = count_query.where(predicate)
     total = db.scalar(count_query) or 0
     users = db.scalars(
         query.order_by(User.created_at.desc(), User.id.desc())
@@ -92,7 +118,7 @@ def list_users(
     )
 @router.get("/users/{user_id}")
 def get_user(
-    user_id: int,
+    user_id: PathID,
     current_user: User = Depends(require_role("STAFF", "MANAGER")),
     db: Session = Depends(get_db),
 ):
@@ -126,15 +152,26 @@ def create_staff(
         role=body.role,
         status="ACTIVE",
     )
-    db.add(user)
-    db.commit()
+    try:
+        db.add(user)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        diagnostic = getattr(exc.orig, "diag", None)
+        constraint_name = getattr(diagnostic, "constraint_name", "") or ""
+        if constraint_name in ("", "users_email_key", "uq_users_email") or "email" in str(exc.orig).lower():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"code": "EMAIL_EXISTS", "message": "Email đã được sử dụng."},
+            ) from exc
+        raise
     login_guard.register_email(email)
     db.refresh(user)
     return make_response(UserOut.from_model(user).model_dump())
 # ── Cập nhật tài khoản (M) ───────────────────────────────
 @router.patch("/users/{user_id}")
 def update_user(
-    user_id: int,
+    user_id: PathID,
     body: UpdateUserRequest,
     request: Request,
     current_user: User = Depends(require_role("MANAGER")),

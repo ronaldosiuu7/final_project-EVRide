@@ -30,6 +30,7 @@ def validate_new_password(v: str, *, label: str = "Mật khẩu") -> str:
 
 
 class RegisterRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: str
     email: EmailStr
     password: str

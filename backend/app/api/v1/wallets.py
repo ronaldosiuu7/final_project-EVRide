@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user, require_role
 from app.core.responses import make_list_response, make_response
+from app.core.validation import OptionalQueryID, PageQuery, PathID
 from app.database import get_db
 from app.models import Promotion, User, UserPromotion, WalletTransaction
 from app.schemas.wallet import (
@@ -155,7 +156,7 @@ def list_my_wallet_transactions(
     status_filter: str | None = Query(default=None, alias="status"),
     from_time: AwareDatetime | None = Query(default=None, alias="from"),
     to_time: AwareDatetime | None = Query(default=None, alias="to"),
-    page: int = Query(1, ge=1),
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(require_role("CUSTOMER")),
     db: Session = Depends(get_db),
@@ -174,7 +175,7 @@ def list_my_wallet_transactions(
 
 @router.get("/users/{user_id}/wallet")
 def get_user_wallet(
-    user_id: int,
+    user_id: PathID,
     _current_user: User = Depends(require_role("MANAGER")),
     db: Session = Depends(get_db),
 ):
@@ -186,12 +187,12 @@ def get_user_wallet(
 
 @router.get("/users/{user_id}/wallet/transactions")
 def list_user_wallet_transactions(
-    user_id: int,
+    user_id: PathID,
     type_filter: str | None = Query(default=None, alias="type"),
     status_filter: str | None = Query(default=None, alias="status"),
     from_time: AwareDatetime | None = Query(default=None, alias="from"),
     to_time: AwareDatetime | None = Query(default=None, alias="to"),
-    page: int = Query(1, ge=1),
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
     _current_user: User = Depends(require_role("MANAGER")),
     db: Session = Depends(get_db),
@@ -210,7 +211,7 @@ def list_user_wallet_transactions(
 
 @router.patch("/wallets/{wallet_id}/status")
 def patch_wallet_status(
-    wallet_id: int,
+    wallet_id: PathID,
     body: WalletStatusUpdate,
     current_user: User = Depends(require_role("MANAGER")),
     db: Session = Depends(get_db),
@@ -277,7 +278,7 @@ def list_my_topup_requests(
     status_filter: Literal["PENDING", "APPROVED", "REJECTED"] | None = Query(
         default=None, alias="status"
     ),
-    page: int = Query(1, ge=1),
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(require_role("CUSTOMER")),
     db: Session = Depends(get_db),
@@ -306,8 +307,8 @@ def list_all_topup_requests(
     status_filter: Literal["PENDING", "APPROVED", "REJECTED"] | None = Query(
         default=None, alias="status"
     ),
-    customer_id: int | None = Query(default=None, gt=0),
-    page: int = Query(1, ge=1),
+    customer_id: OptionalQueryID = None,
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
     _current_user: User = Depends(require_role("STAFF", "MANAGER")),
     db: Session = Depends(get_db),
@@ -332,7 +333,7 @@ def list_all_topup_requests(
 
 @router.get("/wallet-topup-requests/{request_id}")
 def get_topup_request_detail(
-    request_id: int,
+    request_id: PathID,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -349,7 +350,7 @@ def get_topup_request_detail(
 
 @router.post("/wallet-topup-requests/{request_id}/approve")
 def post_approve_topup_request(
-    request_id: int,
+    request_id: PathID,
     body: TopUpApproveRequest = Body(default_factory=TopUpApproveRequest),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     current_user: User = Depends(require_role("STAFF", "MANAGER")),
@@ -411,7 +412,7 @@ def post_approve_topup_request(
 
 @router.post("/wallet-topup-requests/{request_id}/reject")
 def post_reject_topup_request(
-    request_id: int,
+    request_id: PathID,
     body: TopUpRejectRequest,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     current_user: User = Depends(require_role("STAFF", "MANAGER")),
@@ -463,7 +464,7 @@ def post_reject_topup_request(
 @router.get("/promotions")
 def list_promotions(
     status_filter: str | None = Query(default=None, alias="status"),
-    page: int = Query(1, ge=1),
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -540,7 +541,7 @@ def post_promotion(
 
 @router.patch("/promotions/{promotion_id}")
 def patch_promotion(
-    promotion_id: int,
+    promotion_id: PathID,
     body: PromotionStatusUpdate,
     current_user: User = Depends(require_role("MANAGER")),
     db: Session = Depends(get_db),
@@ -559,7 +560,7 @@ def patch_promotion(
 
 @router.post("/promotions/{promotion_id}/claim")
 def post_promotion_claim(
-    promotion_id: int,
+    promotion_id: PathID,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     current_user: User = Depends(require_role("CUSTOMER")),
     db: Session = Depends(get_db),
@@ -596,7 +597,7 @@ def post_promotion_claim(
 @router.get("/users/me/promotions")
 def list_my_promotions(
     is_used: bool | None = None,
-    page: int = Query(1, ge=1),
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(require_role("CUSTOMER")),
     db: Session = Depends(get_db),

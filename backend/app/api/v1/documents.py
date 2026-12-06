@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user, require_role
 from app.core.responses import make_list_response, make_response
+from app.core.validation import PageQuery, PathID
 from app.database import get_db
 from app.models import FileAttachment, StoredFile, User, UserDocument
 from app.schemas.document import (
@@ -21,12 +23,62 @@ from app.schemas.document import (
 
 router = APIRouter(tags=["Documents"])
 ALLOWED_DOCUMENT_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
+LOCAL_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+MIN_BIRTH_DATE = date(1900, 1, 1)
+
+
+def _validate_verification_dates(
+    *,
+    document_type: str,
+    verified_birth_date: date | None,
+    expires_on: date | None,
+    local_today: date,
+) -> None:
+    if document_type == "CCCD":
+        if verified_birth_date is None or expires_on is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "code": "VALIDATION_ERROR",
+                    "message": "Duyệt CCCD cần có verified_birth_date và expires_on.",
+                },
+            )
+    if verified_birth_date is not None:
+        if verified_birth_date > local_today or verified_birth_date < MIN_BIRTH_DATE:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "code": "VALIDATION_ERROR",
+                    "message": "Ngày sinh xác minh không hợp lệ (không được ở tương lai).",
+                },
+            )
+    if expires_on is not None:
+        if expires_on < local_today:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "code": "VALIDATION_ERROR",
+                    "message": "Không thể duyệt giấy tờ đã hết hạn.",
+                },
+            )
+    if (
+        verified_birth_date is not None
+        and expires_on is not None
+        and expires_on <= verified_birth_date
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "VALIDATION_ERROR",
+                "message": "Ngày hết hạn giấy tờ phải sau ngày sinh.",
+            },
+        )
 
 
 # ── Khách xem giấy tờ của mình ───────────────────────────
 @router.get("/users/me/documents")
 def list_my_documents(
-    page: int = Query(1, ge=1),
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -185,7 +237,7 @@ def create_document(
 # ── Duyệt / Từ chối giấy tờ (S/M) ───────────────────────
 @router.patch("/user-documents/{doc_id}/verification")
 def verify_document(
-    doc_id: int,
+    doc_id: PathID,
     body: VerifyDocumentRequest,
     current_user: User = Depends(require_role("STAFF", "MANAGER")),
     db: Session = Depends(get_db),
@@ -229,18 +281,21 @@ def verify_document(
     now = datetime.now(timezone.utc)
 
     if body.verified_status == "VERIFIED":
-        # Duyệt CCCD phải có ngày sinh và hạn
+        local_today = now.astimezone(LOCAL_TZ).date()
+        _validate_verification_dates(
+            document_type=doc.document_type,
+            verified_birth_date=body.verified_birth_date,
+            expires_on=body.expires_on,
+            local_today=local_today,
+        )
         if doc.document_type == "CCCD":
-            if body.verified_birth_date is None or body.expires_on is None:
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail={
-                        "code": "VALIDATION_ERROR",
-                        "message": "Duyệt CCCD cần có verified_birth_date và expires_on.",
-                    },
-                )
             doc.verified_birth_date = body.verified_birth_date
             doc.expires_on = body.expires_on
+        else:
+            if body.verified_birth_date is not None:
+                doc.verified_birth_date = body.verified_birth_date
+            if body.expires_on is not None:
+                doc.expires_on = body.expires_on
 
         doc.verified_status = "VERIFIED"
         doc.verified_by = current_user.id
@@ -258,7 +313,7 @@ def verify_document(
 # ── Xem số giấy tờ đầy đủ & link tải ảnh (Owner/S/M) ────
 @router.get("/user-documents/{doc_id}/sensitive")
 def get_sensitive_document(
-    doc_id: int,
+    doc_id: PathID,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):

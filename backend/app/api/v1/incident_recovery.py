@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 
 from app.api.v1.incidents import Manager
+from app.core.validation import PathID
 from app.api.v1.operations import (
     DB,
     Staff,
@@ -26,7 +27,7 @@ router = APIRouter(
 
 @router.post("/{incident_id}/evidence-tickets", status_code=201)
 def create_evidence(
-    incident_id: int,
+    incident_id: PathID,
     body: TicketCreate,
     request: Request,
     db: DB,
@@ -50,7 +51,7 @@ def create_evidence(
 
 @router.post("/{incident_id}/recovery")
 def record_recovery(
-    incident_id: int,
+    incident_id: PathID,
     body: IncidentRecoveryCreate,
     request: Request,
     db: DB,
@@ -77,7 +78,7 @@ def record_recovery(
 
 @router.post("/{incident_id}/arrival")
 def record_arrival(
-    incident_id: int,
+    incident_id: PathID,
     body: IncidentArrivalCreate,
     request: Request,
     db: DB,
@@ -105,7 +106,7 @@ def record_arrival(
 
 @router.post("/{incident_id}/release-vehicle")
 def release_vehicle(
-    incident_id: int,
+    incident_id: PathID,
     body: IncidentVehicleRelease,
     request: Request,
     db: DB,
