@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 import logging
 import os
+import re
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
@@ -35,14 +36,25 @@ _PRIVATE_NO_STORE_PREFIXES = (
     "/api/v1/rental-incidents",
     "/api/v1/rental-check-ins",
     "/api/v1/support-tickets",
+    "/api/v1/maintenance-orders",
+    "/api/v1/promotions",
     "/api/v1/files",
     "/api/v1/analytics",
+)
+_PRIVATE_NO_STORE_PATTERNS = (
+    re.compile(r"^/api/v1/vehicles/[^/]+/move-history$"),
 )
 _DEV_DOCS_PATHS = frozenset({"/docs", "/docs/oauth2-redirect", "/redoc"})
 
 
 def _matches_prefix(path: str, prefix: str) -> bool:
     return path == prefix or path.startswith(prefix + "/")
+
+
+def _needs_private_no_store(path: str) -> bool:
+    return any(_matches_prefix(path, prefix) for prefix in _PRIVATE_NO_STORE_PREFIXES) or any(
+        pattern.match(path) for pattern in _PRIVATE_NO_STORE_PATTERNS
+    )
 
 
 def _base_security_headers(*, app_env: str, path: str) -> dict[str, str]:
@@ -100,7 +112,7 @@ class SecurityHeadersMiddleware:
                 ):
                     _upsert("Cache-Control", "no-store")
                     _upsert("Pragma", "no-cache")
-                elif any(_matches_prefix(path, prefix) for prefix in _PRIVATE_NO_STORE_PREFIXES):
+                elif _needs_private_no_store(path):
                     _set_if_missing("Cache-Control", "private, no-store")
                     _set_if_missing("Pragma", "no-cache")
 

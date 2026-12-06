@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.api.v1 import analytics as analytics_api
+from app.api.v1 import wallets as wallets_api
 from app.core.auth_config import parse_allowed_hosts
 from app.core.dependencies import get_current_user
 from app.database import get_db
 from app.main import app, create_app
-from app.models import UserDocument
+from app.models import UserDocument, Vehicle
 from app.services import faq as faq_service
 
 
@@ -108,6 +110,110 @@ class SecurityHeadersAndCachePolicyTests(unittest.TestCase):
             self.assertEqual(doc_resp.headers.get("cache-control"), "private, no-store")
             self.assertEqual(doc_resp.headers.get("pragma"), "no-cache")
             self.assertEqual(doc_resp.headers.get("x-frame-options"), "DENY")
+        finally:
+            test_app.dependency_overrides.clear()
+
+    def test_maintenance_move_history_promotions_and_analytics_set_private_no_store(self):
+        test_app = create_app(
+            app_env="test",
+            allowed_hosts=("testserver",),
+            origins=("http://localhost:5173",),
+        )
+        staff_user = SimpleNamespace(id=2, role="STAFF", status="ACTIVE")
+        customer_user = SimpleNamespace(id=1, role="CUSTOMER", status="ACTIVE")
+        current_actor = {"user": staff_user}
+
+        fake_db = MagicMock()
+        fake_db.scalar.return_value = 0
+        fake_db.scalars.return_value.all.return_value = []
+        fake_db.get.side_effect = (
+            lambda model, pk: SimpleNamespace(id=pk) if model is Vehicle else None
+        )
+
+        test_app.dependency_overrides[get_current_user] = lambda: current_actor["user"]
+        test_app.dependency_overrides[get_db] = lambda: fake_db
+        try:
+            client = TestClient(test_app)
+
+            # 1. Lệnh bảo trì
+            maint_resp = client.get("/api/v1/maintenance-orders")
+            self.assertEqual(maint_resp.status_code, 200)
+            self.assertEqual(maint_resp.headers.get("cache-control"), "private, no-store")
+            self.assertEqual(maint_resp.headers.get("pragma"), "no-cache")
+
+            # 2. Lịch sử điều chuyển xe
+            move_resp = client.get("/api/v1/vehicles/10/move-history")
+            self.assertEqual(move_resp.status_code, 200)
+            self.assertEqual(move_resp.headers.get("cache-control"), "private, no-store")
+            self.assertEqual(move_resp.headers.get("pragma"), "no-cache")
+
+            # Đảm bảo API public danh sách xe không bị áp nhầm pattern move-history
+            vehicles_resp = client.get("/api/v1/vehicles")
+            self.assertEqual(vehicles_resp.status_code, 200)
+            self.assertIsNone(vehicles_resp.headers.get("cache-control"))
+
+            # 3. Nhận ưu đãi (POST /promotions/{id}/claim)
+            current_actor["user"] = customer_user
+            fake_record = SimpleNamespace(id=1)
+            fake_claim = SimpleNamespace(
+                id=11, user_id=1, promotion_id=5, is_used=False, used_at=None
+            )
+            fake_promo = SimpleNamespace(
+                id=5,
+                code="EVRIDE10",
+                description="Test",
+                discount_type="FIXED_AMOUNT",
+                discount_value=10000,
+                max_discount_amount=None,
+                min_rental_amount=None,
+                vehicle_model=None,
+                usage_limit=100,
+                used_count=0,
+                start_date="2026-01-01T00:00:00+00:00",
+                end_date="2026-12-31T00:00:00+00:00",
+                status="ACTIVE",
+                created_at="2026-01-01T00:00:00+00:00",
+            )
+            with (
+                patch.object(
+                    wallets_api, "begin_idempotent_request", return_value=(fake_record, None)
+                ),
+                patch.object(
+                    wallets_api,
+                    "claim_promotion",
+                    return_value=(fake_claim, fake_promo, True),
+                ),
+                patch.object(wallets_api, "complete_idempotent_request"),
+            ):
+                claim_resp = client.post(
+                    "/api/v1/promotions/5/claim",
+                    headers={"Idempotency-Key": "claim-promo-key-123456"},
+                )
+            self.assertEqual(claim_resp.status_code, 201)
+            self.assertEqual(claim_resp.headers.get("cache-control"), "private, no-store")
+            self.assertEqual(claim_resp.headers.get("pragma"), "no-cache")
+
+            # 4. Phân tích tài chính (revenue, financial-summary, revenue-details)
+            current_actor["user"] = staff_user
+            with (
+                patch.object(analytics_api.service, "revenue", return_value={"items": []}),
+                patch.object(
+                    analytics_api.service, "financial_summary", return_value={"rental_count": 0}
+                ),
+                patch.object(
+                    analytics_api.service, "revenue_details", return_value={"items": []}
+                ),
+            ):
+                for path in (
+                    "/api/v1/analytics/revenue",
+                    "/api/v1/analytics/financial-summary",
+                    "/api/v1/analytics/revenue-details",
+                ):
+                    with self.subTest(path=path):
+                        resp = client.get(path)
+                        self.assertEqual(resp.status_code, 200)
+                        self.assertEqual(resp.headers.get("cache-control"), "private, no-store")
+                        self.assertEqual(resp.headers.get("pragma"), "no-cache")
         finally:
             test_app.dependency_overrides.clear()
 
