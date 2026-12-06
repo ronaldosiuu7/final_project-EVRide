@@ -467,6 +467,24 @@ class ListUsersFilterHardeningTests(unittest.TestCase):
             compiled = str(fake_db.scalars.call_args.args[0].compile(compile_kwargs={"literal_binds": True}))
             self.assertIn(r"%50\%\_user%", compiled)
             self.assertIn("ESCAPE", compiled.upper())
+
+            # Giữ nguyên khoảng trắng cuối (ví dụ "Van " không bị strip thành "Van")
+            trailing_space_resp = client.get("/api/v1/users?q=Van%20")
+            self.assertEqual(trailing_space_resp.status_code, 200)
+            compiled_trailing = str(
+                fake_db.scalars.call_args.args[0].compile(compile_kwargs={"literal_binds": True})
+            )
+            self.assertIn("%Van %", compiled_trailing)
+            self.assertIn("ESCAPE", compiled_trailing.upper())
+
+            # Từ khóa chỉ gồm 1 dấu cách vẫn áp bộ lọc thay vì trả toàn bộ danh sách
+            single_space_resp = client.get("/api/v1/users?q=%20")
+            self.assertEqual(single_space_resp.status_code, 200)
+            compiled_space = str(
+                fake_db.scalars.call_args.args[0].compile(compile_kwargs={"literal_binds": True})
+            )
+            self.assertIn("% %", compiled_space)
+            self.assertIn("ESCAPE", compiled_space.upper())
         finally:
             test_app.dependency_overrides.clear()
 

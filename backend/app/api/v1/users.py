@@ -98,9 +98,9 @@ def list_users(
     if normalized_status:
         query = query.where(User.status == normalized_status)
         count_query = count_query.where(User.status == normalized_status)
-    # Tìm kiếm theo tên hoặc email (escape wildcard %, _, \)
-    if q and q.strip():
-        pattern = f"%{_escape_like(q.strip())}%"
+    # Tìm kiếm theo tên hoặc email (giữ nguyên khoảng trắng, chỉ escape \, %, _)
+    if q:
+        pattern = f"%{_escape_like(q)}%"
         predicate = User.name.ilike(pattern, escape="\\") | User.email.ilike(pattern, escape="\\")
         query = query.where(predicate)
         count_query = count_query.where(predicate)
