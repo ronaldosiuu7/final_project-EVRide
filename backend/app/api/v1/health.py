@@ -1,6 +1,8 @@
 from fastapi import APIRouter
 
-router = APIRouter(tags=["health"])
+from app.core.validation import SafeAPIRoute
+
+router = APIRouter(tags=["health"], route_class=SafeAPIRoute)
 
 
 @router.get("/health")

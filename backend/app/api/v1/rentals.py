@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.dependencies import get_current_user, require_role
 from app.core.responses import make_list_response, make_response
-from app.core.validation import OptionalQueryID, PageQuery, PathID
+from app.core.validation import OptionalQueryID, PageQuery, PathID, SafeAPIRoute
 from app.database import get_db
 from app.models import (
     Handover,
@@ -54,7 +54,7 @@ from app.services.rentals import (
     settle_return,
 )
 
-router = APIRouter(tags=["Rentals"])
+router = APIRouter(tags=["Rentals"], route_class=SafeAPIRoute)
 RENTAL_STATUSES = {
     "RESERVED",
     "IN_RENT",

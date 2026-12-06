@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user, require_role
 from app.core.responses import make_list_response, make_response
-from app.core.validation import PageQuery, PathID
+from app.core.validation import PageQuery, PathID, SafeAPIRoute
 from app.database import get_db
 from app.models import FileAttachment, StoredFile, User, UserDocument
 from app.schemas.document import (
@@ -21,7 +21,7 @@ from app.schemas.document import (
     VerifyDocumentRequest,
 )
 
-router = APIRouter(tags=["Documents"])
+router = APIRouter(tags=["Documents"], route_class=SafeAPIRoute)
 ALLOWED_DOCUMENT_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
 LOCAL_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 MIN_BIRTH_DATE = date(1900, 1, 1)
@@ -282,20 +282,28 @@ def verify_document(
 
     if body.verified_status == "VERIFIED":
         local_today = now.astimezone(LOCAL_TZ).date()
+        # Kết hợp giá trị trong request với giá trị đã lưu trong DB để kiểm tra ngày thực tế sẽ lưu.
+        if doc.document_type == "CCCD":
+            effective_birth_date = body.verified_birth_date
+            effective_expires_on = body.expires_on
+        else:
+            effective_birth_date = (
+                body.verified_birth_date
+                if body.verified_birth_date is not None
+                else doc.verified_birth_date
+            )
+            effective_expires_on = (
+                body.expires_on if body.expires_on is not None else doc.expires_on
+            )
+
         _validate_verification_dates(
             document_type=doc.document_type,
-            verified_birth_date=body.verified_birth_date,
-            expires_on=body.expires_on,
+            verified_birth_date=effective_birth_date,
+            expires_on=effective_expires_on,
             local_today=local_today,
         )
-        if doc.document_type == "CCCD":
-            doc.verified_birth_date = body.verified_birth_date
-            doc.expires_on = body.expires_on
-        else:
-            if body.verified_birth_date is not None:
-                doc.verified_birth_date = body.verified_birth_date
-            if body.expires_on is not None:
-                doc.expires_on = body.expires_on
+        doc.verified_birth_date = effective_birth_date
+        doc.expires_on = effective_expires_on
 
         doc.verified_status = "VERIFIED"
         doc.verified_by = current_user.id

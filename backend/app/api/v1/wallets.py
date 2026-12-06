@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user, require_role
 from app.core.responses import make_list_response, make_response
-from app.core.validation import OptionalQueryID, PageQuery, PathID
+from app.core.validation import OptionalQueryID, PageQuery, PathID, SafeAPIRoute
 from app.database import get_db
 from app.models import Promotion, User, UserPromotion, WalletTransaction
 from app.schemas.wallet import (
@@ -50,7 +50,7 @@ from app.services.wallets import (
     update_wallet_status,
 )
 
-router = APIRouter(tags=["Wallets and promotions"])
+router = APIRouter(tags=["Wallets and promotions"], route_class=SafeAPIRoute)
 WALLET_TX_TYPES = {
     "TOPUP",
     "WITHDRAW",

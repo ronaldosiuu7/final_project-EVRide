@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_optional_current_user, require_role
 from app.core.responses import make_list_response, make_response
-from app.core.validation import OptionalQueryID, PageQuery, PathID
+from app.core.validation import OptionalQueryID, PageQuery, PathID, SafeAPIRoute
 from app.database import get_db
 from app.models import (
     MaintenanceOrder,
@@ -44,7 +44,7 @@ from app.services.idempotency import (
 )
 from app.services.tx_retry import run_with_deadlock_retry
 
-router = APIRouter(tags=["Fleet"])
+router = APIRouter(tags=["Fleet"], route_class=SafeAPIRoute)
 LOCAL_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 STATION_STATUSES = {"ACTIVE", "INACTIVE"}
 VEHICLE_STATUSES = {

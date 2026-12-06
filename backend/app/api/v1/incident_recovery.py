@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 
 from app.api.v1.incidents import Manager
-from app.core.validation import PathID
+from app.core.validation import PathID, SafeAPIRoute
 from app.api.v1.operations import (
     DB,
     Staff,
@@ -22,6 +22,7 @@ from app.services import incident_recovery as service
 router = APIRouter(
     prefix="/rental-incidents",
     tags=["Incident recovery"],
+    route_class=SafeAPIRoute,
 )
 
 

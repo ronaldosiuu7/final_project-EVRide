@@ -6,11 +6,12 @@ from sqlalchemy.orm import Session
 from app.core.login_guard import login_guard
 from app.core.responses import make_response
 from app.core.security import hash_password
+from app.core.validation import SafeAPIRoute, is_email_unique_violation
 from app.database import get_db
 from app.models import User, Wallet
 from app.schemas.auth import LoginRequest, RegisterRequest
 from app.schemas.user import UserOut, WalletOut
-router = APIRouter(tags=["Auth"])
+router = APIRouter(tags=["Auth"], route_class=SafeAPIRoute)
 @router.post("/auth/register", status_code=status.HTTP_201_CREATED)
 def register(body: RegisterRequest, db: Session = Depends(get_db)):
     """
@@ -48,9 +49,7 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        diagnostic = getattr(exc.orig, "diag", None)
-        constraint_name = getattr(diagnostic, "constraint_name", "") or ""
-        if constraint_name in ("", "users_email_key", "uq_users_email") or "email" in str(exc.orig).lower():
+        if is_email_unique_violation(exc):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail={"code": "EMAIL_EXISTS", "message": "Email đã được sử dụng."},

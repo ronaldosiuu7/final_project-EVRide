@@ -7,7 +7,7 @@ from app.core.dependencies import get_current_user, require_role
 from app.core.login_guard import login_guard
 from app.core.responses import make_list_response, make_response
 from app.core.security import hash_password
-from app.core.validation import PageQuery, PathID
+from app.core.validation import PageQuery, PathID, SafeAPIRoute, is_email_unique_violation
 from app.database import get_db
 from app.models import User
 from app.schemas.auth import ChangePasswordRequest
@@ -19,7 +19,7 @@ from app.schemas.user import (
 )
 from app.core.auth_http import require_web_request, clear_session_cookies
 from app.core.auth_sessions import change_session_password, update_account
-router = APIRouter(tags=["Users"])
+router = APIRouter(tags=["Users"], route_class=SafeAPIRoute)
 
 USER_ROLES = {"CUSTOMER", "STAFF", "MANAGER"}
 USER_STATUSES = {"ACTIVE", "INACTIVE", "BLOCKED", "BLACKLISTED"}
@@ -157,9 +157,7 @@ def create_staff(
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        diagnostic = getattr(exc.orig, "diag", None)
-        constraint_name = getattr(diagnostic, "constraint_name", "") or ""
-        if constraint_name in ("", "users_email_key", "uq_users_email") or "email" in str(exc.orig).lower():
+        if is_email_unique_violation(exc):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail={"code": "EMAIL_EXISTS", "message": "Email đã được sử dụng."},

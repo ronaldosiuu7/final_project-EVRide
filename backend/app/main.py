@@ -1,5 +1,4 @@
 from contextlib import asynccontextmanager
-import json
 import logging
 import os
 import re
@@ -18,6 +17,7 @@ from app.api.v1.router import api_router
 from app.core.auth_config import ALLOWED_HOSTS, APP_ENV, ORIGINS
 from app.core.login_guard import login_guard
 from app.core.responses import make_response
+from app.core.validation import SafeAPIRoute
 from app.database import SessionLocal
 from app.services.errors import ServiceError
 
@@ -73,18 +73,8 @@ def _base_security_headers(*, app_env: str, path: str) -> dict[str, str]:
     return headers
 
 
-def _contains_nul(value) -> bool:
-    if isinstance(value, str):
-        return "\x00" in value
-    if isinstance(value, dict):
-        return any(_contains_nul(k) or _contains_nul(v) for k, v in value.items())
-    if isinstance(value, list):
-        return any(_contains_nul(item) for item in value)
-    return False
-
-
 class NullByteGuardMiddleware:
-    """Pure ASGI middleware từ chối ký tự NUL (\\x00 / %00 / \\u0000) trên path, query và JSON body."""
+    """Pure ASGI middleware từ chối ký tự NUL (\\x00 / %00) trên path và query string mà không đọc body."""
 
     def __init__(self, app) -> None:
         self.app = app
@@ -122,51 +112,7 @@ class NullByteGuardMiddleware:
             await self._send_422(scope, receive, send)
             return
 
-        content_type = ""
-        for raw_name, raw_value in scope.get("headers") or ():
-            if raw_name.lower() == b"content-type":
-                content_type = raw_value.decode("latin-1").split(";", 1)[0].strip().lower()
-                break
-
-        is_json = content_type == "application/json" or content_type.endswith("+json")
-        if not is_json:
-            await self.app(scope, receive, send)
-            return
-
-        chunks = bytearray()
-        while True:
-            message = await receive()
-            if message.get("type") == "http.disconnect":
-                return
-            if message.get("type") == "http.request":
-                chunks.extend(message.get("body", b""))
-                if not message.get("more_body", False):
-                    break
-
-        body_bytes = bytes(chunks)
-        if b"\x00" in body_bytes:
-            await self._send_422(scope, receive, send)
-            return
-
-        if b"\\u0000" in body_bytes.lower():
-            try:
-                parsed = json.loads(body_bytes.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                parsed = None
-            if parsed is not None and _contains_nul(parsed):
-                await self._send_422(scope, receive, send)
-                return
-
-        body_sent = False
-
-        async def replay_receive():
-            nonlocal body_sent
-            if not body_sent:
-                body_sent = True
-                return {"type": "http.request", "body": body_bytes, "more_body": False}
-            return await receive()
-
-        await self.app(scope, replay_receive, send)
+        await self.app(scope, receive, send)
 
 
 class SecurityHeadersMiddleware:
@@ -246,6 +192,7 @@ def create_app(
         redoc_url=None if is_production else "/redoc",
         openapi_url=None if is_production else "/openapi.json",
     )
+    application.router.route_class = SafeAPIRoute
 
     # Thứ tự thực thi khi nhận request (ngoài -> trong):
     # SecurityHeadersMiddleware -> TrustedHostMiddleware -> CORSMiddleware -> UploadSizeLimitMiddleware -> NullByteGuardMiddleware -> Router

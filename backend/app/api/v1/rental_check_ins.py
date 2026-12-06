@@ -9,7 +9,7 @@ from app.api.v1.operations import (
     write_response,
 )
 from app.core.responses import make_list_response
-from app.core.validation import OptionalQueryID, PageQuery, PathID
+from app.core.validation import OptionalQueryID, PageQuery, PathID, SafeAPIRoute
 from app.schemas.rental_check_ins import RentalCheckInAction
 from app.services import rental_check_ins as service
 
@@ -17,6 +17,7 @@ from app.services import rental_check_ins as service
 router = APIRouter(
     prefix="/rental-check-ins",
     tags=["Rental check-ins"],
+    route_class=SafeAPIRoute,
 )
 
 

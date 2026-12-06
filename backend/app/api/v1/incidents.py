@@ -14,7 +14,7 @@ from app.api.v1.operations import (
 )
 from app.core.dependencies import require_role
 from app.core.responses import make_response
-from app.core.validation import OptionalQueryID, PageQuery, PathID
+from app.core.validation import OptionalQueryID, PageQuery, PathID, SafeAPIRoute
 from app.models import RentalIncident, User
 from app.schemas.incidents import (
     IncidentIntake,
@@ -24,7 +24,7 @@ from app.services import incidents as service
 from app.services import operations as ops
 
 
-router = APIRouter(tags=["Rental incidents"])
+router = APIRouter(tags=["Rental incidents"], route_class=SafeAPIRoute)
 
 Manager = Annotated[
     User,

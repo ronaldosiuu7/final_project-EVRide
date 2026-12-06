@@ -20,12 +20,12 @@ from starlette.routing import get_route_path
 
 from app.core.dependencies import get_current_user
 from app.core.responses import make_response
-from app.core.validation import PathID
+from app.core.validation import PathID, SafeAPIRoute
 from app.database import get_db
 from app.models import FileAttachment, StoredFile, User, UserDocument
 
 from app.models import Rental, SupportTicket
-router = APIRouter(tags=["Files"])
+router = APIRouter(tags=["Files"], route_class=SafeAPIRoute)
 
 BACKEND_DIR = Path(__file__).resolve().parents[3]
 UPLOAD_DIR = BACKEND_DIR / "uploads"

@@ -10,7 +10,7 @@ from app.api.v1.operations import (
     write_response,
 )
 from app.core.responses import make_response
-from app.core.validation import PathID
+from app.core.validation import PathID, SafeAPIRoute
 from app.schemas.incident_finance import (
     ExternalCompensationSettlement,
     IncidentRentSettlement,
@@ -22,6 +22,7 @@ from app.services import incident_rent_settlement as settlement
 router = APIRouter(
     prefix="/rental-incidents",
     tags=["Incident finance"],
+    route_class=SafeAPIRoute,
 )
 
 

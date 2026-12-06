@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user, require_role
 from app.core.responses import make_list_response, make_response
-from app.core.validation import OptionalQueryID, PageQuery, PathID, QueryID
+from app.core.validation import OptionalQueryID, PageQuery, PathID, QueryID, SafeAPIRoute
 from app.database import get_db
 from app.models import (
     FileAttachment,
@@ -44,7 +44,7 @@ from app.services.idempotency import (
 )
 
 
-router = APIRouter(tags=["Operations"])
+router = APIRouter(tags=["Operations"], route_class=SafeAPIRoute)
 
 DB = Annotated[Session, Depends(get_db)]
 Actor = Annotated[User, Depends(get_current_user)]

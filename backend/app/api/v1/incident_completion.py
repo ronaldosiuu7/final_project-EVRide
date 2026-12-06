@@ -11,7 +11,7 @@ from app.api.v1.operations import (
     IdempotencyKey,
 )
 from app.core.responses import make_response
-from app.core.validation import PathID
+from app.core.validation import PathID, SafeAPIRoute
 from app.models import Rental, RentalIncident
 from app.schemas.incident_finance import (
     ExpectedAmountAction,
@@ -25,6 +25,7 @@ from app.services import operations as ops
 router = APIRouter(
     prefix="/rental-incidents",
     tags=["Incident completion"],
+    route_class=SafeAPIRoute,
 )
 
 
