@@ -170,6 +170,14 @@ def _make_valid_webp(width: int = 8, height: int = 8) -> bytes:
     return _make_real_image("WEBP", width, height)
 
 
+def _make_animated_image(fmt: str) -> bytes:
+    buf = io.BytesIO()
+    frame1 = Image.new("RGB", (8, 8), (20, 140, 210))
+    frame2 = Image.new("RGB", (8, 8), (210, 40, 40))
+    frame1.save(buf, format=fmt, save_all=True, append_images=[frame2], duration=100, loop=0)
+    return buf.getvalue()
+
+
 def _make_corrupt_header_valid_jpeg() -> bytes:
     # Hợp lệ các marker SOI/SOF0/SOS/EOI nhưng dữ liệu nén không giải mã được
     sof0_payload = struct.pack(">BHHB", 8, 2, 2, 1) + b"\x01\x11\x00"
@@ -295,6 +303,43 @@ class FileSecurityTests(unittest.TestCase):
 
         self.assertEqual(ctx.exception.status_code, 415)
         db.commit.assert_not_called()
+
+    def test_upload_file_rejects_animated_webp_and_apng(self):
+        cases = [
+            ("anim.webp", "image/webp", _make_animated_image("WEBP")),
+            ("anim.png", "image/png", _make_animated_image("PNG")),
+        ]
+        user = SimpleNamespace(id=1, role="CUSTOMER")
+        for filename, content_type, payload in cases:
+            with self.subTest(filename=filename):
+                upload = FakeUploadFile(filename, content_type, [payload])
+                db = MagicMock()
+                with self.assertRaises(HTTPException) as ctx:
+                    asyncio.run(files_api.upload_file(file=upload, current_user=user, db=db))
+                self.assertEqual(ctx.exception.status_code, 415)
+                db.commit.assert_not_called()
+
+    def test_upload_file_cleans_up_partial_file_on_disk_write_error(self):
+        png_bytes = _make_valid_png()
+        upload = FakeUploadFile("valid.png", "image/png", [png_bytes])
+        db = MagicMock()
+        user = SimpleNamespace(id=1, role="CUSTOMER")
+
+        def fail_mid_write(path: Path, data: bytearray) -> None:
+            path.write_bytes(bytes(data[:10]))
+            raise OSError("No space left on device")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            with (
+                patch.object(files_api, "UPLOAD_DIR", tmp_dir),
+                patch.object(files_api, "_write_bytes_to_path", side_effect=fail_mid_write),
+            ):
+                with self.assertRaises(OSError):
+                    asyncio.run(files_api.upload_file(file=upload, current_user=user, db=db))
+            self.assertEqual(list(tmp_dir.iterdir()), [])
+        db.commit.assert_not_called()
+        db.rollback.assert_called_once()
 
     def test_upload_file_cleans_up_disk_on_db_error(self):
         png_bytes = _make_valid_png()

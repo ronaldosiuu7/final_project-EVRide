@@ -208,6 +208,8 @@ def _has_complete_png_chunks(data: bytes | bytearray) -> bool:
 
         if offset == 8 and (chunk_type != b"IHDR" or length != 13):
             return False
+        if chunk_type in (b"acTL", b"fcTL", b"fdAT"):
+            return False
         if chunk_type == b"IDAT":
             seen_idat = True
         elif chunk_type == b"IEND":
@@ -233,16 +235,20 @@ def _detect_image_content_type(data: bytes | bytearray) -> str | None:
             width, height = probe.size
             if not _valid_dimensions(width, height):
                 return None
+            if getattr(probe, "is_animated", False) or getattr(probe, "n_frames", 1) != 1:
+                return None
             if fmt == "PNG":
                 if not _has_complete_png_chunks(data):
                     return None
                 probe.verify()
 
-        # Mở lại và ép Pillow giải mã toàn bộ pixel (libjpeg / zlib / libwebp)
+        # Mở lại và ép Pillow giải mã toàn bộ pixel ảnh tĩnh (libjpeg / zlib / libwebp)
         with Image.open(
             io.BufferedReader(_MemoryViewStream(data)),
             formats=(fmt,),
         ) as img:
+            if getattr(img, "is_animated", False) or getattr(img, "n_frames", 1) != 1:
+                return None
             img.load()
 
         return ALLOWED_PIL_FORMATS[fmt]
@@ -348,13 +354,12 @@ async def upload_file(
     original_filename = _sanitize_original_filename(file.filename, unique_filename)
     file_path = UPLOAD_DIR / unique_filename
 
-    # Ghi trực tiếp buffer chunks ra đĩa ngoài event loop rồi giải phóng bộ nhớ ngay trước bước DB
-    await run_in_threadpool(_write_bytes_to_path, file_path, chunks)
-    chunks.clear()
-
-    # Lưu metadata vào DB; chỉ dọn file vật lý nếu transaction chưa commit thành công.
+    # Ghi file ra đĩa và lưu metadata trong cùng khối dọn dẹp;
+    # chỉ xóa file vật lý nếu ghi đĩa lỗi hoặc transaction chưa commit thành công.
     committed = False
     try:
+        await run_in_threadpool(_write_bytes_to_path, file_path, chunks)
+        chunks.clear()
         stored_file = StoredFile(
             object_key=f"uploads/{unique_filename}",
             original_filename=original_filename,
@@ -369,6 +374,7 @@ async def upload_file(
         db.commit()
         committed = True
     except Exception:
+        chunks.clear()
         if not committed:
             db.rollback()
             file_path.unlink(missing_ok=True)
