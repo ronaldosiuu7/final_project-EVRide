@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user, require_role
@@ -19,6 +20,7 @@ from app.schemas.document import (
 )
 
 router = APIRouter(tags=["Documents"])
+ALLOWED_DOCUMENT_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
 
 
 # ── Khách xem giấy tờ của mình ───────────────────────────
@@ -67,9 +69,35 @@ def create_document(
     - Gắn file với giấy tờ bằng FileAttachment (USER_DOCUMENT_FRONT, USER_DOCUMENT_BACK)
       trong cùng một transaction.
     """
-    # 1. Kiểm tra file ảnh mặt trước (bắt buộc)
-    front_file = db.get(StoredFile, body.front_file_id)
-    if front_file is None or front_file.status != "READY":
+    if body.front_file_id == body.back_file_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "VALIDATION_ERROR",
+                "message": "Ảnh mặt trước và mặt sau phải là hai tệp khác nhau.",
+            },
+        )
+
+    # Khóa các bản ghi StoredFile theo thứ tự ID tăng dần để tránh race condition khi đính kèm.
+    file_ids = sorted((body.front_file_id, body.back_file_id))
+    locked_files = {
+        stored.id: stored
+        for stored in db.scalars(
+            select(StoredFile)
+            .where(StoredFile.id.in_(file_ids))
+            .order_by(StoredFile.id)
+            .with_for_update()
+        ).all()
+    }
+
+    # 1. Kiểm tra file ảnh mặt trước (bắt buộc, đúng chủ sở hữu và định dạng ảnh)
+    front_file = locked_files.get(body.front_file_id)
+    if (
+        front_file is None
+        or front_file.status != "READY"
+        or front_file.uploaded_by != current_user.id
+        or front_file.content_type not in ALLOWED_DOCUMENT_IMAGE_TYPES
+    ):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={
@@ -78,14 +106,34 @@ def create_document(
             },
         )
 
-    # 2. Kiểm tra file ảnh mặt sau (bắt buộc)
-    back_file = db.get(StoredFile, body.back_file_id)
-    if back_file is None or back_file.status != "READY":
+    # 2. Kiểm tra file ảnh mặt sau (bắt buộc, đúng chủ sở hữu và định dạng ảnh)
+    back_file = locked_files.get(body.back_file_id)
+    if (
+        back_file is None
+        or back_file.status != "READY"
+        or back_file.uploaded_by != current_user.id
+        or back_file.content_type not in ALLOWED_DOCUMENT_IMAGE_TYPES
+    ):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={
                 "code": "VALIDATION_ERROR",
                 "message": "Ảnh mặt sau (back_file_id) không hợp lệ hoặc chưa sẵn sàng.",
+            },
+        )
+
+    # 2b. Đảm bảo hai file chưa được gắn vào bất kỳ tài nguyên nào khác
+    already_attached = db.scalar(
+        select(FileAttachment.file_id)
+        .where(FileAttachment.file_id.in_(file_ids))
+        .limit(1)
+    )
+    if already_attached is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "FILE_ALREADY_ATTACHED",
+                "message": "Ảnh đã được gắn vào tài nguyên khác.",
             },
         )
 
@@ -99,27 +147,37 @@ def create_document(
         verified_status="PENDING",
     )
     db.add(doc)
-    db.flush()  # Lấy doc.id
+    try:
+        db.flush()  # Lấy doc.id
 
-    # 4. Tạo FileAttachment cho mặt trước
-    front_att = FileAttachment(
-        file_id=front_file.id,
-        user_document_id=doc.id,
-        purpose="USER_DOCUMENT_FRONT",
-        attached_by=current_user.id,
-    )
-    db.add(front_att)
+        # 4. Tạo FileAttachment cho mặt trước
+        front_att = FileAttachment(
+            file_id=front_file.id,
+            user_document_id=doc.id,
+            purpose="USER_DOCUMENT_FRONT",
+            attached_by=current_user.id,
+        )
+        db.add(front_att)
 
-    # 5. Tạo FileAttachment cho mặt sau
-    back_att = FileAttachment(
-        file_id=back_file.id,
-        user_document_id=doc.id,
-        purpose="USER_DOCUMENT_BACK",
-        attached_by=current_user.id,
-    )
-    db.add(back_att)
+        # 5. Tạo FileAttachment cho mặt sau
+        back_att = FileAttachment(
+            file_id=back_file.id,
+            user_document_id=doc.id,
+            purpose="USER_DOCUMENT_BACK",
+            attached_by=current_user.id,
+        )
+        db.add(back_att)
 
-    db.commit()
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "FILE_ALREADY_ATTACHED",
+                "message": "Ảnh đã được gắn vào tài nguyên khác.",
+            },
+        ) from exc
     db.refresh(doc)
     return make_response(DocumentOut.from_model(doc).model_dump())
 
@@ -137,7 +195,11 @@ def verify_document(
     - Không được tự duyệt giấy tờ của chính mình.
     - Khi duyệt CCCD: bắt buộc có verified_birth_date và expires_on.
     """
-    doc = db.get(UserDocument, doc_id)
+    doc = db.scalar(
+        select(UserDocument)
+        .where(UserDocument.id == doc_id)
+        .with_for_update()
+    )
     if doc is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -204,7 +266,11 @@ def get_sensitive_document(
     Xem số giấy tờ đầy đủ (không bị che) và link tải ảnh mặt trước/mặt sau.
     Chỉ chủ sở hữu, STAFF hoặc MANAGER được xem.
     """
-    doc = db.get(UserDocument, doc_id)
+    doc = db.scalar(
+        select(UserDocument)
+        .where(UserDocument.id == doc_id)
+        .with_for_update()
+    )
     if doc is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

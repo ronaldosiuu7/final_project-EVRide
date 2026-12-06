@@ -25,7 +25,42 @@ UPLOAD_DIR = BACKEND_DIR / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp"}
+CONTENT_TYPE_TO_EXT = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+}
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MiB (theo contract mục 2 và CHECK constraint)
+UPLOAD_CHUNK_SIZE = 1024 * 1024  # Đọc từng 1 MiB để tránh nạp body quá lớn vào RAM
+MAX_ORIGINAL_FILENAME_LEN = 255
+
+
+def _detect_image_content_type(data: bytes) -> str | None:
+    """Xác định định dạng ảnh thật bằng magic bytes."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def _sanitize_original_filename(raw_filename: str | None, fallback: str) -> str:
+    """Làm sạch tên file gốc và cắt tối đa 255 ký tự (giữ phần mở rộng)."""
+    if not raw_filename:
+        return fallback
+    basename = Path(raw_filename.replace("\\", "/")).name
+    cleaned = "".join(ch for ch in basename if ord(ch) >= 32 and ord(ch) != 127).strip()
+    if not cleaned or cleaned in {".", ".."}:
+        return fallback
+    if len(cleaned) <= MAX_ORIGINAL_FILENAME_LEN:
+        return cleaned
+    suffix = Path(cleaned).suffix
+    if suffix and len(suffix) < MAX_ORIGINAL_FILENAME_LEN:
+        stem = cleaned[: -len(suffix)]
+        return f"{stem[: MAX_ORIGINAL_FILENAME_LEN - len(suffix)]}{suffix}"
+    return cleaned[:MAX_ORIGINAL_FILENAME_LEN]
 
 
 @router.post("/files/upload", status_code=status.HTTP_201_CREATED)
@@ -50,10 +85,24 @@ async def upload_file(
             },
         )
 
-    content = await file.read()
-    size = len(content)
+    chunks = bytearray()
+    size = 0
+    while True:
+        chunk = await file.read(UPLOAD_CHUNK_SIZE)
+        if not chunk:
+            break
+        size += len(chunk)
+        if size > MAX_FILE_SIZE:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail={
+                    "code": "FILE_TOO_LARGE",
+                    "message": "Kích thước file phải từ 1 byte đến tối đa 10 MiB.",
+                },
+            )
+        chunks.extend(chunk)
 
-    if size < 1 or size > MAX_FILE_SIZE:
+    if size < 1:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail={
@@ -62,34 +111,48 @@ async def upload_file(
             },
         )
 
+    content = bytes(chunks)
+    detected_content_type = _detect_image_content_type(content)
+    if detected_content_type is None or detected_content_type != file.content_type:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail={
+                "code": "UNSUPPORTED_MEDIA_TYPE",
+                "message": "Nội dung tệp không phải ảnh JPEG, PNG hoặc WebP hợp lệ.",
+            },
+        )
+
     sha256_hash = hashlib.sha256(content).hexdigest()
 
-    # Sinh tên file duy nhất tránh trùng lặp
-    ext = Path(file.filename or "").suffix.lower()
-    if not ext or ext not in (".jpg", ".jpeg", ".png", ".webp"):
-        ext = ".jpg" if file.content_type == "image/jpeg" else f".{file.content_type.split('/')[-1]}"
-
+    # Sinh tên file duy nhất dựa trên định dạng đã xác thực bằng magic bytes
+    ext = CONTENT_TYPE_TO_EXT[detected_content_type]
     unique_filename = f"{uuid.uuid4().hex}{ext}"
+    original_filename = _sanitize_original_filename(file.filename, unique_filename)
     file_path = UPLOAD_DIR / unique_filename
 
     # Lưu ra đĩa
     with open(file_path, "wb") as f:
         f.write(content)
 
-    # Lưu metadata vào DB
-    stored_file = StoredFile(
-        object_key=f"uploads/{unique_filename}",
-        original_filename=file.filename or unique_filename,
-        content_type=file.content_type,
-        size_bytes=size,
-        sha256=sha256_hash,
-        status="READY",
-        uploaded_by=current_user.id,
-        verified_at=datetime.now(timezone.utc),
-    )
-    db.add(stored_file)
-    db.commit()
-    db.refresh(stored_file)
+    # Lưu metadata vào DB; nếu lỗi DB thì dọn file vật lý tránh rò rỉ đĩa
+    try:
+        stored_file = StoredFile(
+            object_key=f"uploads/{unique_filename}",
+            original_filename=original_filename,
+            content_type=detected_content_type,
+            size_bytes=size,
+            sha256=sha256_hash,
+            status="READY",
+            uploaded_by=current_user.id,
+            verified_at=datetime.now(timezone.utc),
+        )
+        db.add(stored_file)
+        db.commit()
+        db.refresh(stored_file)
+    except Exception:
+        db.rollback()
+        file_path.unlink(missing_ok=True)
+        raise
 
     return make_response(
         {
@@ -143,7 +206,11 @@ def download_file(
 
         if attachment.support_ticket_id is not None:
             ticket = db.get(SupportTicket, attachment.support_ticket_id)
-            if ticket is not None and ticket.rental_id is not None:
+            if (
+                ticket is not None
+                and ticket.check_cycle is None
+                and ticket.rental_id is not None
+            ):
                 rental = db.get(Rental, ticket.rental_id)
                 if rental is not None and rental.customer_id == current_user.id:
                     is_ticket_owner = True
@@ -154,9 +221,9 @@ def download_file(
             detail={"code": "NOT_FOUND", "message": "File không tồn tại."},
         )
 
-    # Đọc file từ đĩa
-    file_path = BACKEND_DIR / stored_file.object_key
-    if not file_path.exists():
+    # Đọc file từ đĩa (đảm bảo luôn nằm trong UPLOAD_DIR)
+    file_path = (BACKEND_DIR / stored_file.object_key).resolve()
+    if not file_path.is_relative_to(UPLOAD_DIR.resolve()) or not file_path.exists():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "NOT_FOUND", "message": "File vật lý không tìm thấy trên hệ thống lưu trữ."},
@@ -166,5 +233,9 @@ def download_file(
         path=file_path,
         media_type=stored_file.content_type,
         filename=stored_file.original_filename,
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
     )
 

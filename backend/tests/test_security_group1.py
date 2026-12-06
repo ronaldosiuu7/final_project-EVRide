@@ -1,0 +1,327 @@
+"""Unit tests for Group 1 security fixes (documents IDOR, files upload/download, password policy)."""
+
+from __future__ import annotations
+
+import asyncio
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+from uuid import uuid4
+
+from fastapi import HTTPException
+from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
+
+from app.api.v1 import documents as documents_api
+from app.api.v1 import files as files_api
+from app.core import auth_sessions
+from app.core.security import hash_password
+from app.models import FileAttachment, Rental, StoredFile, SupportTicket, UserDocument
+from app.schemas.auth import ChangePasswordRequest, RegisterRequest
+from app.schemas.document import CreateDocumentRequest, VerifyDocumentRequest
+from app.schemas.user import CreateStaffRequest
+
+
+class FakeUploadFile:
+    """Minimal async UploadFile stub that tracks chunked reads."""
+
+    def __init__(self, filename: str, content_type: str, chunks: list[bytes]) -> None:
+        self.filename = filename
+        self.content_type = content_type
+        self._chunks = list(chunks)
+        self.read_calls = 0
+
+    async def read(self, size: int = -1) -> bytes:
+        self.read_calls += 1
+        if not self._chunks:
+            return b""
+        return self._chunks.pop(0)
+
+
+class DocumentSecurityTests(unittest.TestCase):
+    def _doc_request(self, front_id: int = 10, back_id: int = 11) -> CreateDocumentRequest:
+        return CreateDocumentRequest(
+            document_type="CCCD",
+            document_number="001202000123",
+            front_file_id=front_id,
+            back_file_id=back_id,
+        )
+
+    def test_create_document_rejects_same_front_and_back_file(self):
+        db = MagicMock()
+        user = SimpleNamespace(id=1, role="CUSTOMER")
+        with self.assertRaises(HTTPException) as ctx:
+            documents_api.create_document(self._doc_request(10, 10), current_user=user, db=db)
+        self.assertEqual(ctx.exception.status_code, 422)
+        db.scalars.assert_not_called()
+
+    def test_create_document_blocks_idor_foreign_file(self):
+        db = MagicMock()
+        user = SimpleNamespace(id=2, role="CUSTOMER")
+        victim_front = SimpleNamespace(
+            id=10, status="READY", uploaded_by=1, content_type="image/jpeg"
+        )
+        own_back = SimpleNamespace(
+            id=11, status="READY", uploaded_by=2, content_type="image/jpeg"
+        )
+        db.scalars.return_value.all.return_value = [victim_front, own_back]
+
+        with self.assertRaises(HTTPException) as ctx:
+            documents_api.create_document(self._doc_request(10, 11), current_user=user, db=db)
+
+        self.assertEqual(ctx.exception.status_code, 422)
+        db.commit.assert_not_called()
+
+    def test_create_document_blocks_already_attached_file(self):
+        db = MagicMock()
+        user = SimpleNamespace(id=1, role="CUSTOMER")
+        front = SimpleNamespace(id=10, status="READY", uploaded_by=1, content_type="image/png")
+        back = SimpleNamespace(id=11, status="READY", uploaded_by=1, content_type="image/png")
+        db.scalars.return_value.all.return_value = [front, back]
+        db.scalar.return_value = 10
+
+        with self.assertRaises(HTTPException) as ctx:
+            documents_api.create_document(self._doc_request(10, 11), current_user=user, db=db)
+
+        self.assertEqual(ctx.exception.status_code, 409)
+        self.assertEqual(ctx.exception.detail["code"], "FILE_ALREADY_ATTACHED")
+        db.commit.assert_not_called()
+
+    def test_create_document_catches_integrity_error_as_409(self):
+        db = MagicMock()
+        user = SimpleNamespace(id=1, role="CUSTOMER")
+        front = SimpleNamespace(id=10, status="READY", uploaded_by=1, content_type="image/png")
+        back = SimpleNamespace(id=11, status="READY", uploaded_by=1, content_type="image/png")
+        db.scalars.return_value.all.return_value = [front, back]
+        db.scalar.return_value = None
+        db.commit.side_effect = IntegrityError("INSERT", {}, Exception("duplicate key"))
+
+        with self.assertRaises(HTTPException) as ctx:
+            documents_api.create_document(self._doc_request(10, 11), current_user=user, db=db)
+
+        self.assertEqual(ctx.exception.status_code, 409)
+        self.assertEqual(ctx.exception.detail["code"], "FILE_ALREADY_ATTACHED")
+        db.rollback.assert_called_once()
+
+    def test_verify_document_uses_for_update_row_lock(self):
+        db = MagicMock()
+        db.scalar.return_value = None
+        staff = SimpleNamespace(id=9, role="STAFF")
+        body = VerifyDocumentRequest(verified_status="REJECTED")
+
+        with self.assertRaises(HTTPException) as ctx:
+            documents_api.verify_document(55, body, current_user=staff, db=db)
+
+        self.assertEqual(ctx.exception.status_code, 404)
+        db.get.assert_not_called()
+        stmt = db.scalar.call_args.args[0]
+        self.assertIn("FOR UPDATE", str(stmt).upper())
+
+
+class FileSecurityTests(unittest.TestCase):
+    def test_detect_image_content_type_magic_bytes(self):
+        self.assertEqual(
+            files_api._detect_image_content_type(b"\xff\xd8\xff\xe0\x00\x10JFIF"),
+            "image/jpeg",
+        )
+        self.assertEqual(
+            files_api._detect_image_content_type(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"),
+            "image/png",
+        )
+        self.assertEqual(
+            files_api._detect_image_content_type(b"RIFF\x24\x00\x00\x00WEBPVP8 "),
+            "image/webp",
+        )
+        self.assertIsNone(files_api._detect_image_content_type(b"<svg onload=alert(1)>"))
+        self.assertIsNone(files_api._detect_image_content_type(b"<html><body>xss</body></html>"))
+
+    def test_sanitize_original_filename_truncates_and_strips_traversal(self):
+        long_name = "..\\..\\dir/" + ("a" * 300) + ".png"
+        sanitized = files_api._sanitize_original_filename(long_name, "fallback.png")
+        self.assertLessEqual(len(sanitized), 255)
+        self.assertTrue(sanitized.endswith(".png"))
+        self.assertNotIn("/", sanitized)
+        self.assertNotIn("\\", sanitized)
+        self.assertNotIn("..", sanitized)
+
+        ctrl_name = "id\x00\r\ncard.jpg"
+        self.assertEqual(
+            files_api._sanitize_original_filename(ctrl_name, "fallback.jpg"),
+            "idcard.jpg",
+        )
+
+    def test_upload_file_stops_reading_when_over_limit(self):
+        chunk = b"A" * (files_api.UPLOAD_CHUNK_SIZE)
+        # 12 chunks of 1 MiB > 10 MiB limit; should stop on chunk 11 without reading chunk 12.
+        upload = FakeUploadFile("huge.jpg", "image/jpeg", [chunk] * 12)
+        db = MagicMock()
+        user = SimpleNamespace(id=1, role="CUSTOMER")
+
+        with self.assertRaises(HTTPException) as ctx:
+            asyncio.run(files_api.upload_file(file=upload, current_user=user, db=db))
+
+        self.assertEqual(ctx.exception.status_code, 413)
+        self.assertEqual(upload.read_calls, 11)
+
+    def test_upload_file_rejects_spoofed_content_type(self):
+        upload = FakeUploadFile("evil.png", "image/png", [b"<script>alert(1)</script>"])
+        db = MagicMock()
+        user = SimpleNamespace(id=1, role="CUSTOMER")
+
+        with self.assertRaises(HTTPException) as ctx:
+            asyncio.run(files_api.upload_file(file=upload, current_user=user, db=db))
+
+        self.assertEqual(ctx.exception.status_code, 415)
+        db.commit.assert_not_called()
+
+    def test_upload_file_cleans_up_disk_on_db_error(self):
+        png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRfake"
+        upload = FakeUploadFile("valid.png", "image/png", [png_bytes])
+        db = MagicMock()
+        db.commit.side_effect = RuntimeError("db down")
+        user = SimpleNamespace(id=1, role="CUSTOMER")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            with patch.object(files_api, "UPLOAD_DIR", tmp_dir):
+                with self.assertRaises(RuntimeError):
+                    asyncio.run(files_api.upload_file(file=upload, current_user=user, db=db))
+            self.assertEqual(list(tmp_dir.iterdir()), [])
+        db.rollback.assert_called_once()
+
+    def test_download_file_blocks_customer_from_alert_ticket_attachment(self):
+        stored = SimpleNamespace(
+            id=50,
+            uploaded_by=99,  # uploaded by staff
+            object_key="uploads/alert.png",
+            content_type="image/png",
+            original_filename="alert.png",
+        )
+        attachment = SimpleNamespace(
+            file_id=50, user_document_id=None, support_ticket_id=77
+        )
+        alert_ticket = SimpleNamespace(id=77, rental_id=88, check_cycle=1)
+        rental = SimpleNamespace(id=88, customer_id=1)
+
+        db = MagicMock()
+        db.scalars.return_value.first.return_value = attachment
+
+        def fake_get(model, pk):
+            if model is StoredFile:
+                return stored
+            if model is SupportTicket:
+                return alert_ticket
+            if model is Rental:
+                return rental
+            return None
+
+        db.get.side_effect = fake_get
+        customer = SimpleNamespace(id=1, role="CUSTOMER")
+
+        with self.assertRaises(HTTPException) as ctx:
+            files_api.download_file(50, current_user=customer, db=db)
+
+        self.assertEqual(ctx.exception.status_code, 404)
+
+    def test_download_file_allows_normal_ticket_and_sets_nosniff_header(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            backend_dir = Path(tmp)
+            upload_dir = backend_dir / "uploads"
+            upload_dir.mkdir()
+            img_path = upload_dir / "evidence.png"
+            img_path.write_bytes(b"\x89PNG\r\n\x1a\n")
+
+            stored = SimpleNamespace(
+                id=51,
+                uploaded_by=99,
+                object_key="uploads/evidence.png",
+                content_type="image/png",
+                original_filename="evidence.png",
+            )
+            attachment = SimpleNamespace(
+                file_id=51, user_document_id=None, support_ticket_id=78
+            )
+            normal_ticket = SimpleNamespace(id=78, rental_id=88, check_cycle=None)
+            rental = SimpleNamespace(id=88, customer_id=1)
+
+            db = MagicMock()
+            db.scalars.return_value.first.return_value = attachment
+
+            def fake_get(model, pk):
+                if model is StoredFile:
+                    return stored
+                if model is SupportTicket:
+                    return normal_ticket
+                if model is Rental:
+                    return rental
+                return None
+
+            db.get.side_effect = fake_get
+            customer = SimpleNamespace(id=1, role="CUSTOMER")
+
+            with (
+                patch.object(files_api, "BACKEND_DIR", backend_dir),
+                patch.object(files_api, "UPLOAD_DIR", upload_dir),
+            ):
+                resp = files_api.download_file(51, current_user=customer, db=db)
+
+            self.assertEqual(resp.headers.get("x-content-type-options"), "nosniff")
+            self.assertEqual(resp.headers.get("cache-control"), "private, no-store")
+
+
+class PasswordPolicySecurityTests(unittest.TestCase):
+    def test_rejects_passwords_over_72_utf8_bytes(self):
+        ascii_73 = "Abcd1234" * 9 + "!"  # 73 bytes
+        utf8_74 = "á" * 37  # 37 chars, 74 UTF-8 bytes
+        for pwd in (ascii_73, utf8_74):
+            with self.assertRaises(ValidationError):
+                RegisterRequest(name="Alice", email="alice@example.com", password=pwd)
+            with self.assertRaises(ValidationError):
+                CreateStaffRequest(
+                    name="Staff", email="staff@example.com", password=pwd, role="STAFF"
+                )
+            with self.assertRaises(ValidationError):
+                ChangePasswordRequest(current_password="Old-password-2026", new_password=pwd)
+
+    def test_accepts_valid_72_byte_password_and_hashes_with_bcrypt(self):
+        ascii_72 = "Abcd1234" * 9  # exactly 72 bytes
+        req = RegisterRequest(name="Alice", email="alice@example.com", password=ascii_72)
+        hashed = hash_password(req.password)
+        self.assertTrue(hashed.startswith("$2"))
+
+    def test_rejects_weak_and_whitespace_only_passwords(self):
+        for weak in ("123456789012", "aaaaaaaaaaaa", "            ", "password1234"):
+            with self.assertRaises(ValidationError):
+                RegisterRequest(name="Alice", email="alice@example.com", password=weak)
+
+    def test_change_password_schema_rejects_same_password(self):
+        with self.assertRaises(ValidationError):
+            ChangePasswordRequest(
+                current_password="Test-password-2026",
+                new_password="Test-password-2026",
+            )
+
+    def test_change_session_password_service_rejects_same_password(self):
+        sid = uuid4()
+        pwd = "Test-password-2026"
+        fake_user = SimpleNamespace(id=1, status="ACTIVE", password=hash_password(pwd))
+        fake_session = SimpleNamespace(
+            id=sid, user_id=1, revoked_at=None, expires_at=auth_sessions.now() + auth_sessions.timedelta(days=1)
+        )
+
+        with (
+            patch.object(auth_sessions, "transaction", side_effect=lambda op: op(MagicMock())),
+            patch.object(auth_sessions, "lock_users", return_value={1: fake_user}),
+            patch.object(auth_sessions, "lock_sessions", return_value=[fake_session]),
+        ):
+            with self.assertRaises(HTTPException) as ctx:
+                auth_sessions.change_session_password(1, sid, pwd, pwd)
+
+        self.assertEqual(ctx.exception.status_code, 422)
+        self.assertEqual(ctx.exception.detail["code"], "VALIDATION_ERROR")
+
+
+if __name__ == "__main__":
+    unittest.main()

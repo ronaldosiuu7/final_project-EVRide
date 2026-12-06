@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 from pydantic import BaseModel, EmailStr, field_validator
+from app.schemas.auth import validate_new_password
 # ── Response ──────────────────────────────────────────────
 class UserOut(BaseModel):
     """Schema trả về cho User — KHÔNG BAO GIỜ trả password."""
@@ -65,9 +66,7 @@ class CreateStaffRequest(BaseModel):
     @field_validator("password")
     @classmethod
     def password_length(cls, v: str) -> str:
-        if len(v) < 12 or len(v) > 128:
-            raise ValueError("Mật khẩu phải từ 12 đến 128 ký tự.")
-        return v
+        return validate_new_password(v, label="Mật khẩu")
 class UpdateUserRequest(BaseModel):
     """MANAGER cập nhật tài khoản khác."""
     name: str | None = None
