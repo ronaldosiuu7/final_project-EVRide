@@ -259,11 +259,56 @@ class FileSecurityTests(unittest.TestCase):
         self.assertEqual(len(decode_thread_ids), 1)
         self.assertNotEqual(decode_thread_ids[0], loop_thread_id)
 
-    def test_detect_image_rejects_png_decompression_bomb_dimensions(self):
-        # 10000x10000 > MAX_IMAGE_DIMENSION / MAX_IMAGE_PIXELS -> rejected before decoding pixels
+    def test_detect_image_rejects_oversized_webp_png_jpeg_without_initializing_decoder(self):
+        # 1) Tiny WebP VP8X claiming 10000x10000 canvas (would allocate ~800 MiB in libwebp if opened)
+        w_m1 = (10000 - 1).to_bytes(3, "little")
+        h_m1 = (10000 - 1).to_bytes(3, "little")
+        vp8x_payload = b"\x00\x00\x00\x00" + w_m1 + h_m1
+        vp8l_small = b"\x2f\x00\x00\x00\x00\x00"
+        vp8x_body = (
+            b"WEBP"
+            + b"VP8X" + struct.pack("<I", len(vp8x_payload)) + vp8x_payload
+            + b"VP8L" + struct.pack("<I", len(vp8l_small)) + vp8l_small
+        )
+        oversized_vp8x = b"RIFF" + struct.pack("<I", len(vp8x_body)) + vp8x_body
+
+        # 2) Tiny WebP VP8L claiming 5000x5000 = 25 MP (> 16 MP limit)
+        bits_5000 = ((5000 - 1) & 0x3FFF) | (((5000 - 1) & 0x3FFF) << 14)
+        vp8l_big_payload = b"\x2f" + struct.pack("<I", bits_5000) + b"\x00"
+        vp8l_body = b"WEBP" + b"VP8L" + struct.pack("<I", len(vp8l_big_payload)) + vp8l_big_payload
+        oversized_vp8l = b"RIFF" + struct.pack("<I", len(vp8l_body)) + vp8l_body
+
+        # 3) Tiny WebP VP8 lossy claiming 5000x5000 = 25 MP
+        vp8_big_payload = b"\x00\x00\x00\x9d\x01\x2a" + struct.pack("<HH", 5000, 5000)
+        vp8_body = b"WEBP" + b"VP8 " + struct.pack("<I", len(vp8_big_payload)) + vp8_big_payload
+        oversized_vp8 = b"RIFF" + struct.pack("<I", len(vp8_body)) + vp8_body
+
+        # 4) Tiny PNG claiming 10000x10000
         ihdr = struct.pack(">IIBBBBB", 10000, 10000, 8, 2, 0, 0, 0)
-        bomb_png = b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", ihdr) + _png_chunk(b"IDAT", zlib.compress(b"\x00")) + _png_chunk(b"IEND", b"")
-        self.assertIsNone(files_api._detect_image_content_type(bomb_png))
+        oversized_png = b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", ihdr) + _png_chunk(b"IDAT", zlib.compress(b"\x00")) + _png_chunk(b"IEND", b"")
+
+        # 5) Tiny JPEG SOF0 claiming 5000x5000 = 25 MP
+        sof0_big = struct.pack(">BHHB", 8, 5000, 5000, 1) + b"\x01\x11\x00"
+        oversized_jpeg = b"\xff\xd8\xff\xc0" + struct.pack(">H", len(sof0_big) + 2) + sof0_big + b"\xff\xd9"
+
+        cases = [
+            ("vp8x.webp", "image/webp", oversized_vp8x),
+            ("vp8l.webp", "image/webp", oversized_vp8l),
+            ("vp8.webp", "image/webp", oversized_vp8),
+            ("bomb.png", "image/png", oversized_png),
+            ("bomb.jpg", "image/jpeg", oversized_jpeg),
+        ]
+        user = SimpleNamespace(id=1, role="CUSTOMER")
+        with patch.object(files_api.Image, "open", side_effect=AssertionError("Decoder must not be initialized")) as mock_open:
+            for filename, content_type, payload in cases:
+                with self.subTest(filename=filename):
+                    self.assertIsNone(files_api._detect_image_content_type(payload))
+                    upload = FakeUploadFile(filename, content_type, [payload])
+                    db = MagicMock()
+                    with self.assertRaises(HTTPException) as ctx:
+                        asyncio.run(files_api.upload_file(file=upload, current_user=user, db=db))
+                    self.assertEqual(ctx.exception.status_code, 415)
+            mock_open.assert_not_called()
 
     def test_sanitize_original_filename_truncates_and_strips_traversal(self):
         long_name = "..\\..\\dir/" + ("a" * 300) + ".png"

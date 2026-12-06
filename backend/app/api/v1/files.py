@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import struct
 import uuid
 import zlib
 from datetime import datetime, timezone
@@ -184,8 +185,16 @@ def _valid_dimensions(width: int, height: int) -> bool:
     )
 
 
+_JPEG_SOF_MARKERS = frozenset({
+    0xC0, 0xC1, 0xC2, 0xC3,
+    0xC5, 0xC6, 0xC7,
+    0xC9, 0xCA, 0xCB,
+    0xCD, 0xCE, 0xCF,
+})
+
+
 def _has_complete_png_chunks(data: bytes | bytearray) -> bool:
-    """Kiểm tra nhanh cấu trúc chunk + CRC32 và sự có mặt của IEND (không giải nén zlib)."""
+    """Kiểm tra trước header/kích thước IHDR, cấu trúc chunk + CRC32 và IEND (không gọi decoder)."""
     view = memoryview(data)
     total_len = len(view)
     if total_len < 33 or view[:8] != b"\x89PNG\r\n\x1a\n":
@@ -196,7 +205,8 @@ def _has_complete_png_chunks(data: bytes | bytearray) -> bool:
     while offset + 12 <= total_len:
         length = int.from_bytes(view[offset : offset + 4], "big")
         chunk_type = bytes(view[offset + 4 : offset + 8])
-        data_end = offset + 8 + length
+        data_start = offset + 8
+        data_end = data_start + length
         crc_end = data_end + 4
         if crc_end > total_len:
             return False
@@ -206,8 +216,12 @@ def _has_complete_png_chunks(data: bytes | bytearray) -> bool:
         if actual_crc != expected_crc:
             return False
 
-        if offset == 8 and (chunk_type != b"IHDR" or length != 13):
-            return False
+        if offset == 8:
+            if chunk_type != b"IHDR" or length != 13:
+                return False
+            width, height = struct.unpack(">II", view[data_start : data_start + 8])
+            if not _valid_dimensions(width, height):
+                return False
         if chunk_type in (b"acTL", b"fcTL", b"fdAT"):
             return False
         if chunk_type == b"IDAT":
@@ -220,17 +234,133 @@ def _has_complete_png_chunks(data: bytes | bytearray) -> bool:
     return False
 
 
-def _detect_image_content_type(data: bytes | bytearray) -> str | None:
-    """Giải mã và xác thực ảnh JPEG/PNG/WebP thật bằng Pillow với giới hạn tài nguyên."""
+def _has_valid_webp_header(data: bytes | bytearray) -> bool:
+    """Đọc kích thước và cờ ảnh động từ header WebP trước khi khởi tạo libwebp/Image.open()."""
+    view = memoryview(data)
+    total_len = len(view)
+    if total_len < 20 or view[:4] != b"RIFF" or view[8:12] != b"WEBP":
+        return False
+
+    riff_size = int.from_bytes(view[4:8], "little")
+    end = 8 + riff_size
+    if riff_size < 12 or end > total_len:
+        return False
+
+    offset = 12
+    has_image_chunk = False
+    while offset < end:
+        if offset + 8 > end:
+            return False
+        fourcc = bytes(view[offset : offset + 4])
+        chunk_size = int.from_bytes(view[offset + 4 : offset + 8], "little")
+        chunk_start = offset + 8
+        chunk_end = chunk_start + chunk_size
+        padded_end = chunk_end + (chunk_size & 1)
+        if chunk_end > end or padded_end > end:
+            return False
+
+        if fourcc in (b"ANIM", b"ANMF"):
+            return False
+        if fourcc == b"VP8X":
+            if chunk_size != 10 or (view[chunk_start] & 0x02) != 0:
+                return False
+            width = int.from_bytes(view[chunk_start + 4 : chunk_start + 7], "little") + 1
+            height = int.from_bytes(view[chunk_start + 7 : chunk_start + 10], "little") + 1
+            if not _valid_dimensions(width, height):
+                return False
+        elif fourcc == b"VP8 ":
+            if (
+                chunk_size < 10
+                or (view[chunk_start] & 1) != 0
+                or view[chunk_start + 3 : chunk_start + 6] != b"\x9d\x01\x2a"
+            ):
+                return False
+            width = int.from_bytes(view[chunk_start + 6 : chunk_start + 8], "little") & 0x3FFF
+            height = int.from_bytes(view[chunk_start + 8 : chunk_start + 10], "little") & 0x3FFF
+            if not _valid_dimensions(width, height):
+                return False
+            has_image_chunk = True
+        elif fourcc == b"VP8L":
+            if chunk_size < 5 or view[chunk_start] != 0x2F:
+                return False
+            bits = int.from_bytes(view[chunk_start + 1 : chunk_start + 5], "little")
+            width = (bits & 0x3FFF) + 1
+            height = ((bits >> 14) & 0x3FFF) + 1
+            if not _valid_dimensions(width, height):
+                return False
+            has_image_chunk = True
+
+        offset = padded_end
+
+    return has_image_chunk
+
+
+def _has_valid_jpeg_header(data: bytes | bytearray) -> bool:
+    """Đọc kích thước SOF từ header JPEG trước khi gọi Image.open()."""
+    view = memoryview(data)
+    total_len = len(view)
+    if total_len < 4 or view[:2] != b"\xff\xd8":
+        return False
+
+    offset = 2
+    while offset < total_len:
+        if view[offset] != 0xFF:
+            return False
+        while offset < total_len and view[offset] == 0xFF:
+            offset += 1
+        if offset >= total_len:
+            return False
+
+        marker = view[offset]
+        offset += 1
+        if marker in (0x00, 0xD8, 0xD9):
+            return False
+        if marker == 0x01 or 0xD0 <= marker <= 0xD7:
+            continue
+        if offset + 2 > total_len:
+            return False
+        seg_len = int.from_bytes(view[offset : offset + 2], "big")
+        if seg_len < 2 or offset + seg_len > total_len:
+            return False
+
+        if marker in _JPEG_SOF_MARKERS:
+            if seg_len < 8:
+                return False
+            height, width = struct.unpack(">HH", view[offset + 3 : offset + 7])
+            return _valid_dimensions(width, height)
+        if marker == 0xDA:  # Đã tới SOS mà chưa thấy SOF
+            return False
+
+        offset += seg_len
+
+    return False
+
+
+def _prevalidate_image_header(data: bytes | bytearray) -> str | None:
+    """Kiểm tra chữ ký và kích thước header trước khi khởi tạo bất kỳ bộ giải mã C nào."""
     if len(data) < 12:
+        return None
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "WEBP" if _has_valid_webp_header(data) else None
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "PNG" if _has_complete_png_chunks(data) else None
+    if data[:3] == b"\xff\xd8\xff":
+        return "JPEG" if _has_valid_jpeg_header(data) else None
+    return None
+
+
+def _detect_image_content_type(data: bytes | bytearray) -> str | None:
+    """Giải mã và xác thực ảnh tĩnh JPEG/PNG/WebP bằng Pillow sau khi đã chặn kích thước từ header."""
+    expected_fmt = _prevalidate_image_header(data)
+    if expected_fmt is None:
         return None
     try:
         with Image.open(
             io.BufferedReader(_MemoryViewStream(data)),
-            formats=tuple(ALLOWED_PIL_FORMATS),
+            formats=(expected_fmt,),
         ) as probe:
             fmt = probe.format
-            if fmt not in ALLOWED_PIL_FORMATS:
+            if fmt != expected_fmt or fmt not in ALLOWED_PIL_FORMATS:
                 return None
             width, height = probe.size
             if not _valid_dimensions(width, height):
@@ -238,14 +368,12 @@ def _detect_image_content_type(data: bytes | bytearray) -> str | None:
             if getattr(probe, "is_animated", False) or getattr(probe, "n_frames", 1) != 1:
                 return None
             if fmt == "PNG":
-                if not _has_complete_png_chunks(data):
-                    return None
                 probe.verify()
 
         # Mở lại và ép Pillow giải mã toàn bộ pixel ảnh tĩnh (libjpeg / zlib / libwebp)
         with Image.open(
             io.BufferedReader(_MemoryViewStream(data)),
-            formats=(fmt,),
+            formats=(expected_fmt,),
         ) as img:
             if getattr(img, "is_animated", False) or getattr(img, "n_frames", 1) != 1:
                 return None
