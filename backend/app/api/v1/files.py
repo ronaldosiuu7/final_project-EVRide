@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -31,8 +31,95 @@ CONTENT_TYPE_TO_EXT = {
     "image/webp": ".webp",
 }
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MiB (theo contract mục 2 và CHECK constraint)
+MAX_UPLOAD_REQUEST_BYTES = MAX_FILE_SIZE + 256 * 1024  # 10 MiB file + tối đa 256 KiB multipart overhead
 UPLOAD_CHUNK_SIZE = 1024 * 1024  # Đọc từng 1 MiB để tránh nạp body quá lớn vào RAM
 MAX_ORIGINAL_FILENAME_LEN = 255
+
+
+class _UploadBodyTooLarge(Exception):
+    """Ngắt sớm luồng nhận ASGI khi request upload vượt giới hạn trước khi spool multipart."""
+
+
+class UploadSizeLimitMiddleware:
+    """Pure ASGI middleware chặn request upload quá khổ ngay trong quá trình nhận dữ liệu."""
+
+    def __init__(
+        self,
+        app,
+        *,
+        upload_path: str = "/api/v1/files/upload",
+        max_body_bytes: int = MAX_UPLOAD_REQUEST_BYTES,
+    ) -> None:
+        self.app = app
+        self.upload_path = upload_path
+        self.max_body_bytes = max_body_bytes
+
+    async def _send_413(self, scope, receive, send) -> None:
+        response = JSONResponse(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            content={
+                "error": {
+                    "code": "FILE_TOO_LARGE",
+                    "message": "Kích thước file phải từ 1 byte đến tối đa 10 MiB.",
+                },
+                "meta": make_response(None)["meta"],
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+        await response(scope, receive, send)
+
+    async def __call__(self, scope, receive, send):
+        if (
+            scope.get("type") != "http"
+            or scope.get("method", "").upper() != "POST"
+            or scope.get("path") != self.upload_path
+        ):
+            await self.app(scope, receive, send)
+            return
+
+        for raw_name, raw_value in scope.get("headers") or ():
+            if raw_name.lower() == b"content-length":
+                try:
+                    content_length = int(raw_value.decode("ascii").strip())
+                except (ValueError, UnicodeDecodeError):
+                    content_length = None
+                if content_length is not None and content_length > self.max_body_bytes:
+                    await self._send_413(scope, receive, send)
+                    return
+                break
+
+        received_bytes = 0
+        too_large = False
+        response_started = False
+
+        async def limited_receive():
+            nonlocal received_bytes, too_large
+            message = await receive()
+            if message.get("type") == "http.request":
+                body = message.get("body", b"")
+                received_bytes += len(body)
+                if received_bytes > self.max_body_bytes:
+                    too_large = True
+                    raise _UploadBodyTooLarge()
+            return message
+
+        async def tracked_send(message):
+            nonlocal response_started
+            # FastAPI có thể bắt lỗi từ MultiPartParser và chuyển thành HTTP 400;
+            # chặn phản hồi 400 đó để middleware trả đúng 413 FILE_TOO_LARGE.
+            if too_large:
+                return
+            if message.get("type") == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, limited_receive, tracked_send)
+        except _UploadBodyTooLarge:
+            pass
+
+        if too_large and not response_started:
+            await self._send_413(scope, receive, send)
 
 
 def _detect_image_content_type(data: bytes) -> str | None:
@@ -134,7 +221,8 @@ async def upload_file(
     with open(file_path, "wb") as f:
         f.write(content)
 
-    # Lưu metadata vào DB; nếu lỗi DB thì dọn file vật lý tránh rò rỉ đĩa
+    # Lưu metadata vào DB; chỉ dọn file vật lý nếu transaction chưa commit thành công.
+    committed = False
     try:
         stored_file = StoredFile(
             object_key=f"uploads/{unique_filename}",
@@ -148,11 +236,14 @@ async def upload_file(
         )
         db.add(stored_file)
         db.commit()
-        db.refresh(stored_file)
+        committed = True
     except Exception:
-        db.rollback()
-        file_path.unlink(missing_ok=True)
+        if not committed:
+            db.rollback()
+            file_path.unlink(missing_ok=True)
         raise
+
+    db.refresh(stored_file)
 
     return make_response(
         {

@@ -11,13 +11,17 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from app.api.v1 import documents as documents_api
 from app.api.v1 import files as files_api
 from app.core import auth_sessions
+from app.core.dependencies import get_current_user
 from app.core.security import hash_password
+from app.database import get_db
+from app.main import app
 from app.models import FileAttachment, Rental, StoredFile, SupportTicket, UserDocument
 from app.schemas.auth import ChangePasswordRequest, RegisterRequest
 from app.schemas.document import CreateDocumentRequest, VerifyDocumentRequest
@@ -119,6 +123,24 @@ class DocumentSecurityTests(unittest.TestCase):
         stmt = db.scalar.call_args.args[0]
         self.assertIn("FOR UPDATE", str(stmt).upper())
 
+    def test_get_sensitive_document_uses_ordinary_lookup_without_row_lock(self):
+        doc = SimpleNamespace(
+            id=55,
+            user_id=1,
+            document_number="001202000123",
+            document_type="CCCD",
+        )
+        db = MagicMock()
+        db.get.return_value = doc
+        db.scalars.return_value.all.return_value = []
+        owner = SimpleNamespace(id=1, role="CUSTOMER")
+
+        res = documents_api.get_sensitive_document(55, current_user=owner, db=db)
+
+        self.assertEqual(res["data"]["id"], "55")
+        db.get.assert_called_once_with(UserDocument, 55)
+        db.scalar.assert_not_called()
+
 
 class FileSecurityTests(unittest.TestCase):
     def test_detect_image_content_type_magic_bytes(self):
@@ -190,6 +212,120 @@ class FileSecurityTests(unittest.TestCase):
                     asyncio.run(files_api.upload_file(file=upload, current_user=user, db=db))
             self.assertEqual(list(tmp_dir.iterdir()), [])
         db.rollback.assert_called_once()
+
+    def test_upload_file_preserves_disk_file_when_refresh_fails_after_commit(self):
+        png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRfake"
+        upload = FakeUploadFile("valid.png", "image/png", [png_bytes])
+        db = MagicMock()
+        db.refresh.side_effect = RuntimeError("post-commit read failure")
+        user = SimpleNamespace(id=1, role="CUSTOMER")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            with patch.object(files_api, "UPLOAD_DIR", tmp_dir):
+                with self.assertRaises(RuntimeError):
+                    asyncio.run(files_api.upload_file(file=upload, current_user=user, db=db))
+            remaining = list(tmp_dir.iterdir())
+            self.assertEqual(len(remaining), 1)
+            self.assertEqual(remaining[0].read_bytes(), png_bytes)
+        db.commit.assert_called_once()
+        db.rollback.assert_not_called()
+
+    def test_http_upload_rejects_oversized_content_length_before_multipart_spool(self):
+        client = TestClient(app)
+        oversized_len = str(files_api.MAX_UPLOAD_REQUEST_BYTES + 1)
+        resp = client.post(
+            "/api/v1/files/upload",
+            headers={
+                "Content-Type": "multipart/form-data; boundary=testboundary",
+                "Content-Length": oversized_len,
+            },
+            content=b"short-body-never-spooled",
+        )
+        self.assertEqual(resp.status_code, 413)
+        self.assertEqual(resp.json()["error"]["code"], "FILE_TOO_LARGE")
+
+    def test_http_upload_rejects_oversized_chunked_stream_during_ingestion(self):
+        def oversized_stream():
+            yield b"--bound\r\nContent-Disposition: form-data; name=\"file\"; filename=\"big.png\"\r\nContent-Type: image/png\r\n\r\n"
+            block = b"X" * (1024 * 1024)
+            for _ in range(12):
+                yield block
+            yield b"\r\n--bound--\r\n"
+
+        fake_user = SimpleNamespace(id=1, role="CUSTOMER")
+        fake_db = MagicMock()
+        app.dependency_overrides[get_current_user] = lambda: fake_user
+        app.dependency_overrides[get_db] = lambda: fake_db
+        try:
+            client = TestClient(app)
+            resp = client.post(
+                "/api/v1/files/upload",
+                headers={"Content-Type": "multipart/form-data; boundary=bound"},
+                content=oversized_stream(),
+            )
+        finally:
+            app.dependency_overrides.pop(get_current_user, None)
+            app.dependency_overrides.pop(get_db, None)
+
+        self.assertEqual(resp.status_code, 413)
+        self.assertEqual(resp.json()["error"]["code"], "FILE_TOO_LARGE")
+
+    def test_asgi_upload_middleware_stops_reading_chunked_stream_early(self):
+        chunks_read = 0
+        sent_messages: list[dict] = []
+
+        async def inner_app(scope, receive, send):
+            while True:
+                msg = await receive()
+                if not msg.get("more_body", False):
+                    break
+
+        middleware = files_api.UploadSizeLimitMiddleware(inner_app)
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": "/api/v1/files/upload",
+            "headers": [(b"content-type", b"multipart/form-data; boundary=bound")],
+        }
+
+        async def receive():
+            nonlocal chunks_read
+            chunks_read += 1
+            return {
+                "type": "http.request",
+                "body": b"X" * (1024 * 1024),
+                "more_body": chunks_read < 20,
+            }
+
+        async def send(message):
+            sent_messages.append(message)
+
+        asyncio.run(middleware(scope, receive, send))
+
+        self.assertEqual(chunks_read, 11)
+        start_msg = next(m for m in sent_messages if m["type"] == "http.response.start")
+        self.assertEqual(start_msg["status"], 413)
+
+    def test_http_upload_rejects_file_just_over_10mib_through_route(self):
+        fake_user = SimpleNamespace(id=1, role="CUSTOMER")
+        fake_db = MagicMock()
+        app.dependency_overrides[get_current_user] = lambda: fake_user
+        app.dependency_overrides[get_db] = lambda: fake_db
+        try:
+            client = TestClient(app)
+            payload = b"\x89PNG\r\n\x1a\n" + (b"0" * (files_api.MAX_FILE_SIZE - 7))
+            self.assertEqual(len(payload), files_api.MAX_FILE_SIZE + 1)
+            resp = client.post(
+                "/api/v1/files/upload",
+                files={"file": ("too_big.png", payload, "image/png")},
+            )
+        finally:
+            app.dependency_overrides.pop(get_current_user, None)
+            app.dependency_overrides.pop(get_db, None)
+
+        self.assertEqual(resp.status_code, 413)
+        self.assertEqual(resp.json()["error"]["code"], "FILE_TOO_LARGE")
 
     def test_download_file_blocks_customer_from_alert_ticket_attachment(self):
         stored = SimpleNamespace(

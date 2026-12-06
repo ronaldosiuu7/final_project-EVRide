@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api.v1.files import UploadSizeLimitMiddleware
 from app.api.v1.router import api_router
 from app.core.auth_config import ORIGINS
 from app.core.login_guard import login_guard
@@ -27,6 +28,9 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title=os.getenv("APP_NAME", "EVRide"), version="0.1.0", lifespan=lifespan)
+
+# ── Giới hạn kích thước upload ngay tầng ASGI (nằm trong CORS để 413 vẫn có CORS header) ──
+app.add_middleware(UploadSizeLimitMiddleware)
 
 # ── CORS: cho phép Frontend gọi từ port khác ──
 app.add_middleware(

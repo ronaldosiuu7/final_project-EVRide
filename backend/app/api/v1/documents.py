@@ -266,11 +266,7 @@ def get_sensitive_document(
     Xem số giấy tờ đầy đủ (không bị che) và link tải ảnh mặt trước/mặt sau.
     Chỉ chủ sở hữu, STAFF hoặc MANAGER được xem.
     """
-    doc = db.scalar(
-        select(UserDocument)
-        .where(UserDocument.id == doc_id)
-        .with_for_update()
-    )
+    doc = db.get(UserDocument, doc_id)
     if doc is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
