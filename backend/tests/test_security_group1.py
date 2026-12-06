@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import struct
 import tempfile
+import threading
 import unittest
 import zlib
 from pathlib import Path
@@ -14,6 +16,7 @@ from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
+from PIL import Image
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
@@ -149,24 +152,35 @@ def _png_chunk(chunk_type: bytes, data: bytes) -> bytes:
     return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
 
 
-def _make_valid_png(width: int = 1, height: int = 1) -> bytes:
-    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
-    raw = b"".join(b"\x00" + (b"\x11\x22\x33" * width) for _ in range(height))
-    idat = zlib.compress(raw)
-    return b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", ihdr) + _png_chunk(b"IDAT", idat) + _png_chunk(b"IEND", b"")
+def _make_real_image(fmt: str, width: int = 8, height: int = 8) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (width, height), (20, 140, 210)).save(buf, format=fmt)
+    return buf.getvalue()
 
 
-def _make_valid_jpeg(width: int = 2, height: int = 2) -> bytes:
-    # SOI + SOF0 (8-bit, 1 component) + SOS + minimal scan + EOI
-    sof0_payload = struct.pack(">BHHB", 8, height, width, 1) + b"\x01\x11\x00"
+def _make_valid_png(width: int = 8, height: int = 8) -> bytes:
+    return _make_real_image("PNG", width, height)
+
+
+def _make_valid_jpeg(width: int = 8, height: int = 8) -> bytes:
+    return _make_real_image("JPEG", width, height)
+
+
+def _make_valid_webp(width: int = 8, height: int = 8) -> bytes:
+    return _make_real_image("WEBP", width, height)
+
+
+def _make_corrupt_header_valid_jpeg() -> bytes:
+    # Hợp lệ các marker SOI/SOF0/SOS/EOI nhưng dữ liệu nén không giải mã được
+    sof0_payload = struct.pack(">BHHB", 8, 2, 2, 1) + b"\x01\x11\x00"
     sof0 = b"\xff\xc0" + struct.pack(">H", len(sof0_payload) + 2) + sof0_payload
     sos_payload = b"\x01\x01\x00\x00\x3f\x00"
     sos = b"\xff\xda" + struct.pack(">H", len(sos_payload) + 2) + sos_payload
     return b"\xff\xd8" + sof0 + sos + b"\x00\x7f" + b"\xff\xd9"
 
 
-def _make_valid_webp() -> bytes:
-    # Minimal valid VP8L 1x1 WebP container
+def _make_corrupt_header_valid_webp() -> bytes:
+    # Header RIFF/WEBP/VP8L hợp lệ nhưng chỉ có 1 byte rác sau header VP8L
     vp8l_payload = b"\x2f\x00\x00\x00\x00\x00"
     vp8l_chunk = b"VP8L" + struct.pack("<I", len(vp8l_payload)) + vp8l_payload
     body = b"WEBP" + vp8l_chunk
@@ -174,7 +188,7 @@ def _make_valid_webp() -> bytes:
 
 
 class FileSecurityTests(unittest.TestCase):
-    def test_detect_image_content_type_validates_complete_images(self):
+    def test_detect_image_content_type_decodes_real_and_rejects_corrupt_or_truncated(self):
         valid_png = _make_valid_png()
         valid_jpeg = _make_valid_jpeg()
         valid_webp = _make_valid_webp()
@@ -183,28 +197,62 @@ class FileSecurityTests(unittest.TestCase):
         self.assertEqual(files_api._detect_image_content_type(bytearray(valid_png)), "image/png")
         self.assertEqual(files_api._detect_image_content_type(bytearray(valid_webp)), "image/webp")
 
+        # Valid headers with undecodable pixel payloads must be rejected
+        self.assertIsNone(files_api._detect_image_content_type(_make_corrupt_header_valid_jpeg()))
+        self.assertIsNone(files_api._detect_image_content_type(_make_corrupt_header_valid_webp()))
+
         # Truncated / header-only / corrupted images must be rejected
         self.assertIsNone(files_api._detect_image_content_type(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRfake"))
-        self.assertIsNone(files_api._detect_image_content_type(valid_png[:-8]))
-        self.assertIsNone(files_api._detect_image_content_type(valid_jpeg[:-2]))
-        self.assertIsNone(files_api._detect_image_content_type(valid_webp[:-4]))
+        self.assertIsNone(files_api._detect_image_content_type(valid_png[:-4]))
+        self.assertIsNone(files_api._detect_image_content_type(valid_png[:-10]))
+        self.assertIsNone(files_api._detect_image_content_type(valid_png[:-30]))
+        self.assertIsNone(files_api._detect_image_content_type(valid_jpeg[:-20]))
+        self.assertIsNone(files_api._detect_image_content_type(valid_webp[:-10]))
         self.assertIsNone(files_api._detect_image_content_type(b"<svg onload=alert(1)>"))
         self.assertIsNone(files_api._detect_image_content_type(b"<html><body>xss</body></html>"))
 
-    def test_upload_file_rejects_truncated_png(self):
-        truncated_png = _make_valid_png()[:-10]
-        upload = FakeUploadFile("cut.png", "image/png", [truncated_png])
+    def test_upload_file_rejects_truncated_png_and_corrupt_jpeg_webp(self):
+        cases = [
+            ("cut.png", "image/png", _make_valid_png()[:-10]),
+            ("corrupt.jpg", "image/jpeg", _make_corrupt_header_valid_jpeg()),
+            ("corrupt.webp", "image/webp", _make_corrupt_header_valid_webp()),
+        ]
+        user = SimpleNamespace(id=1, role="CUSTOMER")
+        for filename, content_type, payload in cases:
+            with self.subTest(filename=filename):
+                upload = FakeUploadFile(filename, content_type, [payload])
+                db = MagicMock()
+                with self.assertRaises(HTTPException) as ctx:
+                    asyncio.run(files_api.upload_file(file=upload, current_user=user, db=db))
+                self.assertEqual(ctx.exception.status_code, 415)
+                db.commit.assert_not_called()
+
+    def test_upload_file_decodes_off_event_loop_thread(self):
+        png_bytes = _make_valid_png()
+        upload = FakeUploadFile("valid.png", "image/png", [png_bytes])
         db = MagicMock()
         user = SimpleNamespace(id=1, role="CUSTOMER")
+        loop_thread_id = threading.get_ident()
+        decode_thread_ids: list[int] = []
+        orig_detect = files_api._detect_image_content_type
 
-        with self.assertRaises(HTTPException) as ctx:
-            asyncio.run(files_api.upload_file(file=upload, current_user=user, db=db))
+        def spy_detect(data):
+            decode_thread_ids.append(threading.get_ident())
+            return orig_detect(data)
 
-        self.assertEqual(ctx.exception.status_code, 415)
-        db.commit.assert_not_called()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            with (
+                patch.object(files_api, "UPLOAD_DIR", tmp_dir),
+                patch.object(files_api, "_detect_image_content_type", side_effect=spy_detect),
+            ):
+                asyncio.run(files_api.upload_file(file=upload, current_user=user, db=db))
+
+        self.assertEqual(len(decode_thread_ids), 1)
+        self.assertNotEqual(decode_thread_ids[0], loop_thread_id)
 
     def test_detect_image_rejects_png_decompression_bomb_dimensions(self):
-        # 10000x10000 RGB = 300MB uncompressed (> 64 MiB limit), rejected before decompression
+        # 10000x10000 > MAX_IMAGE_DIMENSION / MAX_IMAGE_PIXELS -> rejected before decoding pixels
         ihdr = struct.pack(">IIBBBBB", 10000, 10000, 8, 2, 0, 0, 0)
         bomb_png = b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", ihdr) + _png_chunk(b"IDAT", zlib.compress(b"\x00")) + _png_chunk(b"IEND", b"")
         self.assertIsNone(files_api._detect_image_content_type(bomb_png))
