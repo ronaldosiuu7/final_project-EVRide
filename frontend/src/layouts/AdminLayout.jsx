@@ -14,7 +14,7 @@ import {
   CloseIcon,
   MenuIcon,
 } from '../components/customer/CustomerIcons.jsx';
-import { changeMyPassword, updateMyProfile } from '../services/accountsApi';
+import { updateMyProfile } from '../services/accountsApi';
 import { getApiErrorMessage } from '../utils/errorMessages';
 import { getStatusMeta } from '../utils/statusConfig';
 import { mapApiFieldErrors } from '../utils/validation';
@@ -56,6 +56,7 @@ const NAV_GROUPS = [
     title: 'Tài khoản & Chính sách',
     items: [
       { to: '/admin/users', label: 'Tài khoản', roles: ['STAFF', 'MANAGER'] },
+      { to: '/admin/topups', label: 'Duyệt nạp tiền ví', roles: ['STAFF', 'MANAGER'] },
       { to: '/admin/documents', label: 'Xác minh giấy tờ', roles: ['STAFF', 'MANAGER'] },
       {
         to: '/admin/promotions',
@@ -67,7 +68,7 @@ const NAV_GROUPS = [
   },
 ];
 
-function AccountSecurityModal({ user, displayName, onProfileUpdated, onPasswordChanged, onClose }) {
+function AccountSecurityModal({ user, displayName, onProfileUpdated, onChangePassword, onClose }) {
   const toast = useToast();
   const [tab, setTab] = useState('password');
   const [name, setName] = useState(displayName || user?.name || '');
@@ -123,12 +124,11 @@ function AccountSecurityModal({ user, displayName, onProfileUpdated, onPasswordC
     setFieldErrors({});
     setFormError('');
     try {
-      await changeMyPassword({
-        current_password: currentPassword,
-        new_password: newPassword,
+      await onChangePassword({
+        currentPassword,
+        newPassword,
       });
       toast.success('Đã đổi mật khẩu. Toàn bộ phiên đã được thu hồi, vui lòng đăng nhập lại.');
-      await onPasswordChanged();
     } catch (err) {
       setFieldErrors(mapApiFieldErrors(err));
       setFormError(getApiErrorMessage(err));
@@ -247,7 +247,7 @@ export default function AdminLayout() {
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [overrideName, setOverrideName] = useState(null);
   const location = useLocation();
-  const { user, logout } = useAuth();
+  const { user, logout, changePassword, updateSessionUser } = useAuth();
 
   useEffect(() => {
     setSidebarOpen(false);
@@ -386,11 +386,12 @@ export default function AdminLayout() {
           onClose={() => setAccountModalOpen(false)}
           onProfileUpdated={(nextName) => {
             setOverrideName(nextName);
+            updateSessionUser?.({ name: nextName });
             setAccountModalOpen(false);
           }}
-          onPasswordChanged={async () => {
+          onChangePassword={async ({ currentPassword, newPassword }) => {
+            await changePassword({ currentPassword, newPassword });
             setAccountModalOpen(false);
-            await logout();
           }}
         />
       )}

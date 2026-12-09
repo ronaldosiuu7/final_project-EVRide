@@ -34,8 +34,13 @@ import {
   uploadEvidenceFile,
 } from '../src/integrations/fileBridge.js';
 import {
+  approveTopupRequest,
+  getTopupRequest,
   invalidateActiveEmployeesCache,
   listActiveEmployees,
+  listTopupRequests,
+  listUserWalletTransactions,
+  rejectTopupRequest,
 } from '../src/services/accountsApi.js';
 import {
   getIdleTimeAnalytics,
@@ -385,4 +390,208 @@ test('security hardening: same-origin URL enforcement, entity ID validation, tim
   });
   assert.doesNotMatch(masked500, /psycopg|10\.0\.0\.5|password/i);
   assert.match(masked500, /Hệ thống tạm thời gián đoạn/i);
+});
+
+test('STAFF/MANAGER top-up approval and manager user wallet ledger follow PR #40/#43 strict contracts', async () => {
+  const originalFetch = globalThis.fetch;
+  configurePlatformApi({ getAccessToken: () => 'staff-ops-jwt' });
+
+  const calls = [];
+  let topup12Status = 'PENDING';
+
+  globalThis.fetch = async (url, init = {}) => {
+    const target = String(url);
+    const method = init.method || 'GET';
+    const headers = new Headers(init.headers || {});
+    const body = typeof init.body === 'string' && init.body ? JSON.parse(init.body) : null;
+    calls.push({
+      target,
+      method,
+      idem: headers.get('idempotency-key'),
+      auth: headers.get('authorization'),
+      body,
+    });
+
+    if (target.includes('/wallet-topup-requests?') && method === 'GET') {
+      return new Response(
+        JSON.stringify({
+          data: [
+            {
+              id: '12',
+              wallet_id: '5',
+              requested_by: '990001',
+              amount: '150000.00',
+              status: topup12Status,
+              payment_mode: 'DEMO',
+              created_at: '2026-11-25T10:30:00Z',
+            },
+          ],
+          meta: { page: 1, page_size: 20, total: 1 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+
+    if (target.endsWith('/wallet-topup-requests/12') && method === 'GET') {
+      return new Response(
+        JSON.stringify({
+          data: {
+            id: '12',
+            wallet_id: '5',
+            requested_by: '990001',
+            amount: '150000.00',
+            status: topup12Status,
+            payment_mode: 'DEMO',
+          },
+          meta: null,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+
+    if (target.endsWith('/wallet-topup-requests/12/approve') && method === 'POST') {
+      assert.deepEqual(body, {}, 'TopUpApproveRequest extra=forbid requires empty object body');
+      if (topup12Status !== 'PENDING') {
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: 'INVALID_STATE_TRANSITION',
+              message: 'Yêu cầu nạp tiền đã được xử lý trước đó.',
+            },
+          }),
+          { status: 409, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      topup12Status = 'APPROVED';
+      return new Response(
+        JSON.stringify({
+          data: {
+            id: '12',
+            wallet_id: '5',
+            requested_by: '990001',
+            amount: '150000.00',
+            status: 'APPROVED',
+            payment_mode: 'DEMO',
+            reviewed_by: '990006',
+            wallet_transaction_id: '88',
+            wallet_transaction: {
+              id: '88',
+              type: 'TOPUP',
+              amount: '150000.00',
+              balance_before: '50000.00',
+              balance_after: '200000.00',
+              status: 'SUCCESS',
+            },
+            wallet: {
+              id: '5',
+              user_id: '990001',
+              balance: '200000.00',
+              status: 'ACTIVE',
+            },
+          },
+          meta: null,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+
+    if (target.endsWith('/wallet-topup-requests/13/reject') && method === 'POST') {
+      assert.deepEqual(Object.keys(body), ['reason']);
+      return new Response(
+        JSON.stringify({
+          data: {
+            id: '13',
+            wallet_id: '5',
+            requested_by: '990001',
+            amount: '100000.00',
+            status: 'REJECTED',
+            payment_mode: 'DEMO',
+            reviewed_by: '990006',
+            rejection_reason: body.reason,
+            wallet_transaction_id: null,
+          },
+          meta: null,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+
+    if (target.includes('/users/990001/wallet/transactions') && method === 'GET') {
+      return new Response(
+        JSON.stringify({
+          data: [
+            {
+              id: '88',
+              wallet_id: '5',
+              amount: '150000.00',
+              type: 'TOPUP',
+              balance_before: '50000.00',
+              balance_after: '200000.00',
+              status: 'SUCCESS',
+              created_at: '2026-11-25T10:35:00Z',
+            },
+          ],
+          meta: { page: 1, page_size: 20, total: 1 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
+
+    throw new Error(`Unexpected request: ${method} ${target}`);
+  };
+
+  try {
+    const listRes = await listTopupRequests({
+      status: 'PENDING',
+      customer_id: '990001',
+      page: 1,
+      page_size: 20,
+    });
+    assert.equal(listRes.data.length, 1);
+    assert.match(
+      calls[0].target,
+      /\/wallet-topup-requests\?status=PENDING&customer_id=990001&page=1&page_size=20$/
+    );
+    assert.equal(calls[0].auth, 'Bearer staff-ops-jwt');
+
+    const detailRes = await getTopupRequest('12');
+    assert.equal(detailRes.data.id, '12');
+
+    const approvedRes = await approveTopupRequest('12', 'idem-staff-approve-12-0001');
+    assert.equal(approvedRes.data.status, 'APPROVED');
+    assert.equal(approvedRes.data.wallet.balance, '200000.00');
+    assert.equal(calls[2].idem, 'idem-staff-approve-12-0001');
+
+    // Second approve after state moved to APPROVED returns 409 INVALID_STATE_TRANSITION
+    await assert.rejects(
+      () => approveTopupRequest('12', 'idem-staff-approve-12-0002'),
+      (err) => err.status === 409 && err.code === 'INVALID_STATE_TRANSITION'
+    );
+
+    const rejectedRes = await rejectTopupRequest(
+      '13',
+      { reason: '  Chưa xác nhận được yêu cầu nạp demo  ' },
+      'idem-staff-reject-13-0001'
+    );
+    assert.equal(rejectedRes.data.status, 'REJECTED');
+    assert.equal(rejectedRes.data.rejection_reason, 'Chưa xác nhận được yêu cầu nạp demo');
+
+    const ledgerRes = await listUserWalletTransactions('990001', {
+      type: 'TOPUP',
+      status: 'SUCCESS',
+      page: 1,
+      page_size: 20,
+    });
+    assert.equal(ledgerRes.data.length, 1);
+    assert.equal(ledgerRes.data[0].balance_after, '200000.00');
+
+    // Invalid IDs are blocked client-side before hitting fetch
+    const callCountBeforeInvalid = calls.length;
+    assert.throws(() => approveTopupRequest('../12', 'idem-invalid'));
+    assert.throws(() => listUserWalletTransactions('0', {}));
+    assert.equal(calls.length, callCountBeforeInvalid);
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetPlatformApi();
+  }
 });

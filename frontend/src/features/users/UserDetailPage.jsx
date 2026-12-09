@@ -3,7 +3,9 @@ import { Link, useParams } from 'react-router-dom';
 import {
   Button,
   ConfirmDialog,
+  DataTable,
   ErrorState,
+  FilterBar,
   LoadingState,
   SelectField,
   StatusBadge,
@@ -11,11 +13,22 @@ import {
 } from '../../components/ui';
 import useApiQuery from '../../hooks/useApiQuery';
 import { useAuth } from '../../integrations/authBridge';
-import { getUser, getUserWallet, updateWalletStatus } from '../../services/accountsApi';
+import {
+  getUser,
+  getUserWallet,
+  listUserWalletTransactions,
+  updateWalletStatus,
+} from '../../services/accountsApi';
 import { getApiErrorMessage } from '../../utils/errorMessages';
 import { formatDateTimeVN, formatVnd } from '../../utils/format';
+import { STATUS_CONFIG } from '../../utils/statusConfig';
 import { isPositiveIdString } from '../../utils/validation';
 import UserEditModal from './UserEditModal';
+
+const WALLET_TX_TYPE_OPTIONS = Object.keys(STATUS_CONFIG.walletTransactionType).map((key) => ({
+  value: key,
+  label: STATUS_CONFIG.walletTransactionType[key].label,
+}));
 
 export default function UserDetailPage() {
   const { userId } = useParams();
@@ -27,21 +40,44 @@ export default function UserDetailPage() {
   const [nextWalletStatus, setNextWalletStatus] = useState('');
   const [confirmWalletOpen, setConfirmWalletOpen] = useState(false);
   const [walletSaving, setWalletSaving] = useState(false);
+  const [txType, setTxType] = useState('');
+  const [txStatus, setTxStatus] = useState('');
+  const [txPage, setTxPage] = useState(1);
+  const [txPageSize, setTxPageSize] = useState(20);
 
   useEffect(() => {
     setEditing(false);
     setNextWalletStatus('');
     setConfirmWalletOpen(false);
+    setTxType('');
+    setTxStatus('');
+    setTxPage(1);
   }, [userId]);
 
   const validUserId = isPositiveIdString(userId);
   const userQuery = useApiQuery(({ signal }) => getUser(userId, { signal }), [userId], {
     enabled: validUserId,
   });
+  const isCustomerTarget = userQuery.data?.role === 'CUSTOMER';
   const walletQuery = useApiQuery(
     ({ signal }) => getUserWallet(userId, { signal }),
     [userId],
-    { enabled: validUserId && isManager }
+    { enabled: Boolean(validUserId && isManager && isCustomerTarget) }
+  );
+  const walletTxQuery = useApiQuery(
+    ({ signal }) =>
+      listUserWalletTransactions(
+        userId,
+        {
+          type: txType || undefined,
+          status: txStatus || undefined,
+          page: txPage,
+          page_size: txPageSize,
+        },
+        { signal }
+      ),
+    [userId, txType, txStatus, txPage, txPageSize],
+    { enabled: Boolean(validUserId && isManager && isCustomerTarget) }
   );
 
   if (!validUserId) {
@@ -86,9 +122,14 @@ export default function UserDetailPage() {
         </div>
         <div className="page-header-actions">
           {targetUser.role === 'CUSTOMER' && (
-            <Link to={`/admin/rentals?customer_id=${targetUser.id}`} className="btn">
-              Xem chuyến thuê của khách
-            </Link>
+            <>
+              <Link to={`/admin/topups?customer_id=${targetUser.id}&status=`} className="btn">
+                Xem yêu cầu nạp ví
+              </Link>
+              <Link to={`/admin/rentals?customer_id=${targetUser.id}`} className="btn">
+                Xem chuyến thuê của khách
+              </Link>
+            </>
           )}
           {isManager && (
             <Button variant="primary" onClick={() => setEditing(true)}>
@@ -125,13 +166,19 @@ export default function UserDetailPage() {
 
       <div className="card stack-md">
         <div className="card-header">
-          <h3>Thông tin ví người dùng</h3>
+          <h3>Thông tin ví &amp; Lịch sử giao dịch ví</h3>
           {wallet && <StatusBadge domain="walletStatus" value={wallet.status} />}
         </div>
 
-        {!isManager ? (
+        {targetUser.role !== 'CUSTOMER' ? (
           <div className="alert alert-info">
-            Chỉ tài khoản <strong>Quản lý</strong> mới có quyền xem thông tin ví và thay đổi trạng thái ví khách hàng.
+            Tài khoản nhân sự vận hành không sử dụng ví thuê xe khách hàng.
+          </div>
+        ) : !isManager ? (
+          <div className="alert alert-info">
+            Chỉ tài khoản <strong>Quản lý</strong> mới có quyền xem số dư, lịch sử bút toán ví và thay đổi trạng thái ví khách hàng. Bạn vẫn có thể mở{' '}
+            <Link to={`/admin/topups?customer_id=${targetUser.id}&status=`}>yêu cầu nạp ví của khách</Link> hoặc{' '}
+            <Link to={`/admin/rentals?customer_id=${targetUser.id}`}>chuyến thuê của khách</Link>.
           </div>
         ) : walletQuery.loading ? (
           <LoadingState message="Đang tải thông tin ví..." />
@@ -145,7 +192,7 @@ export default function UserDetailPage() {
                 <dd>#{wallet.id}</dd>
               </div>
               <div className="detail-item">
-                <dt>Số dư hiện tại</dt>
+                <dt>Số dư hiện tại (Tiền mô phỏng)</dt>
                 <dd>
                   <strong>{formatVnd(wallet.balance)}</strong>
                 </dd>
@@ -176,9 +223,95 @@ export default function UserDetailPage() {
               </Button>
             </div>
 
-            <div className="alert alert-info">
-              Để đối chiếu các khoản thanh toán và hoàn cọc liên quan đến khách hàng này, bạn có thể mở trực tiếp{' '}
-              <Link to={`/admin/rentals?customer_id=${targetUser.id}`}>danh sách chuyến thuê của khách</Link>.
+            <div className="stack-md" style={{ marginTop: 8 }}>
+              <h4>Lịch sử bút toán ví khách hàng</h4>
+
+              <FilterBar
+                onReset={() => {
+                  setTxType('');
+                  setTxStatus('');
+                  setTxPage(1);
+                }}
+              >
+                <SelectField
+                  label="Loại giao dịch"
+                  value={txType}
+                  placeholder="Tất cả loại giao dịch"
+                  options={WALLET_TX_TYPE_OPTIONS}
+                  onChange={(e) => {
+                    setTxType(e.target.value);
+                    setTxPage(1);
+                  }}
+                />
+                <SelectField
+                  label="Trạng thái bút toán"
+                  value={txStatus}
+                  placeholder="Tất cả trạng thái"
+                  options={[
+                    { value: 'SUCCESS', label: 'Thành công' },
+                    { value: 'PENDING', label: 'Đang xử lý' },
+                    { value: 'FAILED', label: 'Thất bại' },
+                  ]}
+                  onChange={(e) => {
+                    setTxStatus(e.target.value);
+                    setTxPage(1);
+                  }}
+                />
+              </FilterBar>
+
+              <DataTable
+                columns={[
+                  { key: 'id', header: 'Mã bút toán', render: (tx) => `#${tx.id}` },
+                  {
+                    key: 'type',
+                    header: 'Loại giao dịch',
+                    render: (tx) => <StatusBadge domain="walletTransactionType" value={tx.type} />,
+                  },
+                  {
+                    key: 'amount',
+                    header: 'Số tiền',
+                    align: 'right',
+                    render: (tx) => <strong>{formatVnd(tx.amount)}</strong>,
+                  },
+                  {
+                    key: 'balances',
+                    header: 'Số dư trước → sau',
+                    render: (tx) => `${formatVnd(tx.balance_before)} → ${formatVnd(tx.balance_after)}`,
+                  },
+                  {
+                    key: 'rental_id',
+                    header: 'Chuyến liên quan',
+                    render: (tx) =>
+                      tx.rental_id ? (
+                        <Link to={`/admin/rentals/${tx.rental_id}`}>Chuyến #{tx.rental_id}</Link>
+                      ) : (
+                        '—'
+                      ),
+                  },
+                  {
+                    key: 'status',
+                    header: 'Trạng thái',
+                    render: (tx) => <StatusBadge domain="transactionStatus" value={tx.status} />,
+                  },
+                  {
+                    key: 'created_at',
+                    header: 'Thời điểm',
+                    render: (tx) => formatDateTimeVN(tx.created_at, { withSeconds: true }),
+                  },
+                ]}
+                rows={walletTxQuery.data || []}
+                loading={walletTxQuery.loading}
+                error={walletTxQuery.error}
+                onRetry={walletTxQuery.reload}
+                meta={walletTxQuery.meta}
+                onPageChange={setTxPage}
+                onPageSizeChange={(size) => {
+                  setTxPageSize(size);
+                  setTxPage(1);
+                }}
+                emptyTitle="Chưa có bút toán giao dịch ví phù hợp"
+                emptyHint="Các giao dịch nạp tiền đã duyệt, thu cọc, thanh toán thuê và hoàn cọc dư sẽ hiển thị tại đây."
+              />
             </div>
           </>
         ) : null}

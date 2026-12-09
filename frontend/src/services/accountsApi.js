@@ -78,10 +78,43 @@ export function getUserWallet(userId, { signal } = {}) {
   return apiRequest(`/users/${encodeEntityId(userId)}/wallet`, { signal });
 }
 
+export function listUserWalletTransactions(userId, params = {}, { signal } = {}) {
+  return apiRequest(`/users/${encodeEntityId(userId)}/wallet/transactions`, {
+    query: params,
+    signal,
+  });
+}
+
 export function updateWalletStatus(walletId, payload) {
   return apiRequest(`/wallets/${encodeEntityId(walletId)}/status`, {
     method: 'PATCH',
     body: payload,
+  });
+}
+
+export function listTopupRequests(params = {}, { signal } = {}) {
+  return apiRequest('/wallet-topup-requests', { query: params, signal });
+}
+
+export function getTopupRequest(requestId, { signal } = {}) {
+  return apiRequest(`/wallet-topup-requests/${encodeEntityId(requestId)}`, { signal });
+}
+
+export function approveTopupRequest(requestId, idempotencyKey) {
+  return apiRequest(`/wallet-topup-requests/${encodeEntityId(requestId)}/approve`, {
+    method: 'POST',
+    body: {},
+    idempotencyKey,
+  });
+}
+
+export function rejectTopupRequest(requestId, payload, idempotencyKey) {
+  return apiRequest(`/wallet-topup-requests/${encodeEntityId(requestId)}/reject`, {
+    method: 'POST',
+    body: {
+      reason: String(payload?.reason || '').trim(),
+    },
+    idempotencyKey,
   });
 }
 
