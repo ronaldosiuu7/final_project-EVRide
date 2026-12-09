@@ -36,7 +36,7 @@ Hệ thống chỉ dùng 3 vai trò theo API: `CUSTOMER`, `STAFF`, `MANAGER` (kh
 
 | Đường dẫn | Màn hình | Quyền tối thiểu | Trạng thái API |
 |---|---|---|---|
-| `/admin` | Tổng quan vận hành | `STAFF`, `MANAGER` | API thật (`/analytics/financial-summary`, `/admin/stations`, `/vehicles`, `/support-tickets`, `/rental-check-ins`) |
+| `/admin` | Tổng quan vận hành | `STAFF`, `MANAGER` | API thật (`/analytics/financial-summary`, `/admin/stations`, `/vehicles`, `/support-tickets`, `/rental-check-ins`, `/wallet-topup-requests`) |
 | `/admin/reports` | Báo cáo doanh thu & tổng hợp tài chính | `STAFF`, `MANAGER` | API thật (`/analytics/revenue`, `/analytics/financial-summary`, `/analytics/revenue-details`) |
 | `/admin/reports/operations` | Phân tích mở rộng (Tổng quan, Q3 Heatmap, Q8 Chờ, Q5 Top tuyến, Q6 Khách lâu không đi) | `STAFF`, `MANAGER` | Interface + Fixture chuẩn contract (Backend chưa triển khai) |
 | `/admin/vehicles` | Danh sách, tìm/lọc, tạo/sửa xe máy điện, cập nhật pin, điều chuyển, đổi trạng thái | `STAFF`, `MANAGER` *(tạo/sửa/mở lại từ MAINTENANCE chỉ `MANAGER`)* | API thật (`/vehicles/*`) |
@@ -52,7 +52,8 @@ Hệ thống chỉ dùng 3 vai trò theo API: `CUSTOMER`, `STAFF`, `MANAGER` (kh
 | `/admin/incidents` | Danh sách & tiếp nhận nghi mất/sự cố | `STAFF`, `MANAGER` | API thật (`/rental-incidents`, `/rentals/{id}/incident/intake`) |
 | `/admin/incidents/:incidentId` | Chi tiết sự cố: bằng chứng, xác minh, thu hồi, về trạm, bảo trì, giải phóng xe, quyết toán thuê, bồi thường ngoài hệ thống, hoàn cọc, đóng hồ sơ, audit log | `STAFF`, `MANAGER` *(verify, release-vehicle, settle-rent, compensation, refund, close chỉ `MANAGER`)* | API thật (`/rental-incidents/{id}/*`) |
 | `/admin/users` | Danh sách tài khoản, tạo `STAFF`/`MANAGER`, cập nhật/khóa tài khoản | `STAFF`, `MANAGER` *(tạo/sửa chỉ `MANAGER`)* | API thật (`/users/*`) |
-| `/admin/users/:userId` | Chi tiết tài khoản & quản lý trạng thái ví khách hàng | `STAFF`, `MANAGER` *(xem & đổi trạng thái ví chỉ `MANAGER`)* | API thật (`/users/{id}`, `/users/{id}/wallet`, `/wallets/{id}/status`) |
+| `/admin/users/:userId` | Chi tiết tài khoản, quản lý trạng thái ví & lịch sử bút toán ví khách hàng | `STAFF`, `MANAGER` *(xem ví, lịch sử bút toán & đổi trạng thái ví chỉ `MANAGER`)* | API thật (`/users/{id}`, `/users/{id}/wallet`, `/users/{id}/wallet/transactions`, `/wallets/{id}/status`) |
+| `/admin/topups` | Duyệt / từ chối yêu cầu nạp tiền ví mô phỏng của khách hàng | `STAFF`, `MANAGER` | API thật (`/wallet-topup-requests`, `/wallet-topup-requests/{id}`, `/approve`, `/reject`) |
 | `/admin/documents` | Tra cứu dữ liệu nhạy cảm theo ID giấy tờ & duyệt/từ chối eKYC | `STAFF`, `MANAGER` | API thật (`/user-documents/{id}/sensitive`, `/verification`) |
 | `/admin/promotions` | Tạo mã khuyến mãi & bật/tắt `ACTIVE ↔ DISABLED` | **`MANAGER` only** | API thật (`/promotions/*`) |
 
@@ -89,9 +90,8 @@ Nền tảng xác thực Rolling Session, API client và upload/download của #
 ## 6. Danh sách API Backend còn thiếu / ngoài phạm vi V1
 
 1. **Danh sách giấy tờ chờ duyệt (`GET /user-documents`)** và **Thu hồi giấy tờ đã duyệt (`POST /user-documents/{id}/revoke`)**: chưa triển khai ở backend — màn hình `/admin/documents` đang tra cứu trực tiếp theo `document_id` và ghi rõ giới hạn này.
-2. **Lịch sử ví khách hàng cho vận hành (`GET /users/{user_id}/wallet/transactions`)**: backend mới có `/wallets/me/transactions` cho khách — màn hình chi tiết người dùng liên kết sang giao dịch theo từng chuyến thuê của khách.
-3. **5 API báo cáo mở rộng** (`/analytics/overview`, `/analytics/peak-hours`, `/analytics/top-routes`, `/analytics/idle-time`, `/analytics/inactive-customers`): backend chưa triển khai (mới có 3 API doanh thu/tài chính); frontend đã chuẩn bị đầy đủ giao diện, bộ lọc, service interface và fixture chuẩn contract tại `/admin/reports/operations`.
-4. **Object storage presigned URL** (`/files/upload-intents`, `/files/{id}/complete`) và đính kèm ảnh qua API cho owner ngoài ticket/eKYC: chưa triển khai ở backend V1; hệ thống dùng `POST /files/upload` và `GET /files/{id}/download` cục bộ.
+2. **5 API báo cáo mở rộng** (`/analytics/overview`, `/analytics/peak-hours`, `/analytics/top-routes`, `/analytics/idle-time`, `/analytics/inactive-customers`): backend chưa triển khai (mới có 3 API doanh thu/tài chính); màn hình `/admin/reports/operations` thông báo trung thực trạng thái chưa kết nối dữ liệu trực tiếp và giữ nguyên service interface + fixture chuẩn contract cho unit test.
+3. **Object storage presigned URL** (`/files/upload-intents`, `/files/{id}/complete`) và đính kèm ảnh qua API cho owner ngoài ticket/eKYC: chưa triển khai ở backend V1; hệ thống dùng `POST /files/upload` và `GET /files/{id}/download` cục bộ.
 
 ---
 
@@ -113,7 +113,9 @@ Nền tảng xác thực Rolling Session, API client và upload/download của #
    - Ticket: chuyển trạng thái tuần tự, upload và tải lại ảnh bằng chứng (`PrivateImage`).
    - Bảo trì: tạo phiếu mở chặn thuê xe; hoàn tất phiếu không tự đặt xe `AVAILABLE`.
    - Sự cố: thử `FALSE_ALARM`, `LOSS_THEFT`, `ABANDONMENT`; thử thu hồi + về trạm + bảo trì `COMPLETED` + giải phóng xe khi khách cũ chưa quyết toán; thử quyết toán thuê, hoàn cọc dư, ghi bồi thường ngoài hệ thống (`0.00 + NOT_REQUIRED` và số dương + chứng từ), kiểm tra checklist đủ 3 điều kiện mới cho đóng hồ sơ (`CLOSED_INCIDENT`); thử thu hồi sau `CLOSED_INCIDENT` trên hồ sơ cũ.
-5. **Báo cáo Doanh thu & Tài chính:**
+5. **Duyệt nạp tiền ví & Lịch sử bút toán ví:**
+   - Khách gửi yêu cầu nạp tiền mô phỏng (`PENDING`) → `STAFF`/`MANAGER` mở `/admin/topups`, duyệt (`POST /wallet-topup-requests/{id}/approve` kèm `Idempotency-Key`) hoặc từ chối kèm lý do (`POST /wallet-topup-requests/{id}/reject`) → kiểm tra xử lý trùng `409 INVALID_STATE_TRANSITION` tự tải lại danh sách và `MANAGER` đối chiếu bút toán `TOPUP` tại `/admin/users/:userId`.
+6. **Báo cáo Doanh thu & Tài chính:**
    - Đối chiếu số liệu `GET /analytics/financial-summary`, `GET /analytics/revenue`, `GET /analytics/revenue-details` theo khoảng ngày, kiểm tra lỗi ngày đảo ngược (`INVALID_DATE_RANGE`), xử lý tổng bằng 0 và bảng số liệu đi kèm biểu đồ.
 
 ---

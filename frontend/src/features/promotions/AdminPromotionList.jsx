@@ -24,7 +24,8 @@ export default function AdminPromotionList() {
   const [togglingLoading, setTogglingLoading] = useState(false);
 
   const { data, meta, loading, error, reload } = useApiQuery(
-    () => listPromotions({ status: status || undefined, page, page_size: pageSize }),
+    ({ signal }) =>
+      listPromotions({ status: status || undefined, page, page_size: pageSize }, { signal }),
     [status, page, pageSize]
   );
 
@@ -106,15 +107,18 @@ export default function AdminPromotionList() {
     {
       key: 'actions',
       header: 'Thao tác',
-      render: (p) => (
-        <Button
-          size="sm"
-          variant={p.status === 'ACTIVE' ? 'danger' : 'primary'}
-          onClick={() => setTogglingPromo(p)}
-        >
-          {p.status === 'ACTIVE' ? 'Tạm tắt mã' : 'Bật lại mã'}
-        </Button>
-      ),
+      render: (p) =>
+        p.status === 'EXPIRED' ? (
+          <span className="muted">Đã hết hạn</span>
+        ) : (
+          <Button
+            size="sm"
+            variant={p.status === 'ACTIVE' ? 'danger' : 'primary'}
+            onClick={() => setTogglingPromo(p)}
+          >
+            {p.status === 'ACTIVE' ? 'Tạm tắt mã' : 'Bật lại mã'}
+          </Button>
+        ),
     },
   ];
 
@@ -145,6 +149,7 @@ export default function AdminPromotionList() {
           options={[
             { value: 'ACTIVE', label: 'Đang áp dụng' },
             { value: 'DISABLED', label: 'Đã tạm tắt' },
+            { value: 'EXPIRED', label: 'Đã hết hạn' },
           ]}
           onChange={(e) => {
             setStatus(e.target.value);

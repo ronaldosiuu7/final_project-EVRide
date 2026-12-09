@@ -15,6 +15,16 @@ import { recordServerTime } from '../utils/format.js';
 
 export const DEFAULT_BASE_URL = 'http://localhost:8000/api/v1';
 export const DEFAULT_TIMEOUT_MS = 15000;
+const POSITIVE_ENTITY_ID_PATTERN = /^[1-9][0-9]*$/;
+const CONTROL_CHAR_PATTERN = /[\u0000-\u001F\u007F]/;
+
+export function encodeEntityId(id) {
+  const raw = String(id ?? '').trim();
+  if (!POSITIVE_ENTITY_ID_PATTERN.test(raw)) {
+    throw new ApiError(400, 'INVALID_REQUEST', 'Mã định danh không hợp lệ.');
+  }
+  return encodeURIComponent(raw);
+}
 
 function readEnvValue(key) {
   if (typeof import.meta !== 'undefined' && import.meta.env && key in import.meta.env) {
@@ -232,14 +242,36 @@ export function resolveApiUrl(pathOrUrl, query, baseUrl = API_BASE_URL) {
     return base.includes('?') ? `${base}&${queryStr.slice(1)}` : `${base}${queryStr}`;
   };
 
-  const rawPath = String(pathOrUrl || '').trim();
+  const rawPath = String(pathOrUrl ?? '').trim();
+  if (!rawPath || CONTROL_CHAR_PATTERN.test(rawPath)) {
+    throw new ApiError(400, 'INVALID_REQUEST', 'Đường dẫn API không hợp lệ.');
+  }
+  if (rawPath.startsWith('//')) {
+    throw new ApiError(400, 'INVALID_REQUEST', 'Không cho phép URL thiếu giao thức hoặc khác nguồn.');
+  }
+  if (/(^|\/)\.\.(\/|$)/i.test(rawPath) || /%2e%2e/i.test(rawPath)) {
+    throw new ApiError(400, 'INVALID_REQUEST', 'Đường dẫn API chứa ký tự điều hướng không hợp lệ.');
+  }
+
   if (/^https?:\/\//i.test(rawPath)) {
-    const expectedOrigin = new URL(baseUrl || DEFAULT_BASE_URL, globalThis.location?.origin || DEFAULT_BASE_URL).origin;
-    const target = new URL(rawPath);
+    const expectedOrigin = new URL(
+      baseUrl || DEFAULT_BASE_URL,
+      globalThis.location?.origin || DEFAULT_BASE_URL
+    ).origin;
+    let target;
+    try {
+      target = new URL(rawPath);
+    } catch {
+      throw new ApiError(400, 'INVALID_REQUEST', 'URL API không hợp lệ.');
+    }
     if (target.origin !== expectedOrigin || target.username || target.password) {
       throw new ApiError(400, 'INVALID_REQUEST', 'Đường dẫn dữ liệu không thuộc dịch vụ EVRide.');
     }
     return appendQuery(rawPath);
+  }
+
+  if (/^[a-z][a-z0-9+.-]*:/i.test(rawPath)) {
+    throw new ApiError(400, 'INVALID_REQUEST', 'Giao thức đường dẫn không được phép.');
   }
 
   const normalizedBase = String(baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '');

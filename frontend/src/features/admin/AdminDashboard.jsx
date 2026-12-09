@@ -8,6 +8,7 @@ import {
   StatusBadge,
 } from '../../components/ui';
 import useApiQuery from '../../hooks/useApiQuery';
+import { listTopupRequests } from '../../services/accountsApi';
 import { getFinancialSummary } from '../../services/analyticsApi';
 import { listAdminStations, listVehicles } from '../../services/fleetApi';
 import { listTickets } from '../../services/operationsApi';
@@ -40,12 +41,18 @@ export default function AdminDashboard() {
     ({ signal }) => listDueCheckIns({ page: 1, page_size: 10 }, { signal }),
     []
   );
+  const pendingTopupsQuery = useApiQuery(
+    ({ signal }) => listTopupRequests({ status: 'PENDING', page: 1, page_size: 1 }, { signal }),
+    []
+  );
 
   const summary = summaryQuery.data;
   const stations = stationsQuery.data || [];
   const vehicles = vehiclesQuery.data || [];
   const tickets = ticketsQuery.data || [];
   const checkInsTotal = checkInsQuery.meta?.total ?? 0;
+  const pendingTopupsTotal =
+    pendingTopupsQuery.meta?.total ?? (pendingTopupsQuery.data?.length ?? 0);
 
   const activeStationsCount = stations.filter((s) => s.status === 'ACTIVE').length;
   const nearFullStations = stations
@@ -135,6 +142,10 @@ export default function AdminDashboard() {
           <strong>Kiểm tra chuyến 24 giờ ({checkInsQuery.loading ? '…' : checkInsTotal})</strong>
           <span>Liên hệ xác nhận tình trạng các chuyến thuê dài giờ</span>
         </Link>
+        <Link to="/admin/topups" className="ops-quick-card">
+          <strong>Duyệt nạp tiền ví ({pendingTopupsQuery.loading ? '…' : pendingTopupsTotal})</strong>
+          <span>Xác nhận hoặc từ chối yêu cầu nạp tiền mô phỏng của khách</span>
+        </Link>
         <Link to="/admin/documents" className="ops-quick-card">
           <strong>Xác minh giấy tờ khách hàng</strong>
           <span>Tra cứu và thẩm định hồ sơ CCCD theo mã giấy tờ</span>
@@ -190,6 +201,13 @@ export default function AdminDashboard() {
             <p>{checkInsQuery.loading ? '…' : checkInsTotal}</p>
             <small>
               <Link to="/admin/check-ins">Mở hàng chờ kiểm tra →</Link>
+            </small>
+          </div>
+          <div className="stat-card">
+            <h4>Yêu cầu nạp chờ duyệt</h4>
+            <p>{pendingTopupsQuery.loading ? '…' : pendingTopupsTotal}</p>
+            <small>
+              <Link to="/admin/topups">Mở duyệt nạp tiền ví →</Link>
             </small>
           </div>
         </div>

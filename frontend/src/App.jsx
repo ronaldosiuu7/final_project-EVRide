@@ -35,6 +35,7 @@ const AdminStationList = lazy(() => import('./features/stations/AdminStationList
 const AdminPriceList = lazy(() => import('./features/prices/AdminPriceList'));
 const AdminUserList = lazy(() => import('./features/users/AdminUserList'));
 const UserDetailPage = lazy(() => import('./features/users/UserDetailPage'));
+const AdminTopupList = lazy(() => import('./features/topups/AdminTopupList'));
 const AdminDocumentVerifyPage = lazy(() => import('./features/documents/AdminDocumentVerifyPage'));
 const AdminPromotionList = lazy(() => import('./features/promotions/AdminPromotionList'));
 const AdminRentalList = lazy(() => import('./features/rentals/AdminRentalList'));
@@ -185,6 +186,7 @@ export default function App() {
         <Route path="incidents/:incidentId" element={<LazyRoute><IncidentDetailPage /></LazyRoute>} />
         <Route path="users" element={<LazyRoute><AdminUserList /></LazyRoute>} />
         <Route path="users/:userId" element={<LazyRoute><UserDetailPage /></LazyRoute>} />
+        <Route path="topups" element={<LazyRoute><AdminTopupList /></LazyRoute>} />
         <Route path="documents" element={<LazyRoute><AdminDocumentVerifyPage /></LazyRoute>} />
         <Route
           path="promotions"

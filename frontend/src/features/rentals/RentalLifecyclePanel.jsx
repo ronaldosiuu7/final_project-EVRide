@@ -18,7 +18,12 @@ import {
 } from '../../services/rentalsApi';
 import { buildIdMap, getStationDisplayName } from '../../utils/entityDisplay';
 import { getApiErrorMessage } from '../../utils/errorMessages';
-import { formatDateTimeVN, formatDurationSeconds, formatVnd } from '../../utils/format';
+import {
+  computeRemainingSeconds,
+  formatDateTimeVN,
+  formatDurationSeconds,
+  formatVnd,
+} from '../../utils/format';
 
 const STALE_RENTAL_ERROR_CODES = new Set(['INVALID_RENTAL_STATE', 'CONCURRENT_STATE_CHANGED']);
 
@@ -389,7 +394,7 @@ export default function RentalLifecyclePanel({ rental, stations = [], onUpdated 
 
   if (rental.status === 'RETURN_PENDING') {
     const quoteRemainingSec = quote?.quote_expires_at
-      ? Math.max(0, Math.floor((new Date(quote.quote_expires_at).getTime() - nowMs) / 1000))
+      ? computeRemainingSeconds(quote.quote_expires_at, { clientNowMs: nowMs })
       : 0;
     const isQuoteExpired = Boolean(quote && quoteRemainingSec <= 0);
 
