@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api.js';
 import { useAsync } from '../../lib/useAsync.js';
+import { invalidateRentals, invalidateWallet, useRentals, useWallet } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
@@ -152,10 +153,7 @@ export default function RentalsPage() {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [returnOpen, setReturnOpen] = useState(false);
 
-  const rentalsQuery = useAsync(
-    ({ signal }) => api.getRentals({ page: 1, page_size: 20 }, { signal }),
-    [],
-  );
+  const rentalsQuery = useRentals();
   const rentalsList = rentalsQuery.data ?? [];
   // With ?vehicleId= the user is starting a new rental: a terminal rental must not block the hold form.
   const rental = selectActiveRental(rentalsList)
@@ -195,7 +193,7 @@ export default function RentalsPage() {
   );
   const stations = stationsQuery.data ?? [];
 
-  const walletQuery = useAsync(({ signal }) => api.getWallet({ signal }), [!rental], { enabled: !rental });
+  const walletQuery = useWallet({ enabled: !rental });
   const walletBalance = walletQuery.data?.balance ?? null;
 
   const stationVehiclesQuery = useAsync(
@@ -224,7 +222,8 @@ export default function RentalsPage() {
         { vehicle_id: String(targetVehicle), pickup_station_id: String(pickupStation) },
         { scope: `rental:${targetVehicle}` },
       );
-      rentalsQuery.reload();
+      invalidateRentals();
+      invalidateWallet();
       setMessage({ text: 'Đã giữ xe 30 phút. Vui lòng đến trạm nhận xe.', tone: 'success' });
     } catch (error) {
       const conflict = CONFLICT_MESSAGES[error?.code];
@@ -246,7 +245,8 @@ export default function RentalsPage() {
     try {
       await api.cancelRental(rental.id);
       setCancelOpen(false);
-      rentalsQuery.reload();
+      invalidateRentals();
+      invalidateWallet();
     } catch (error) {
       setMessage({ text: error?.message || 'Không hủy được lượt giữ.', tone: 'error' });
     } finally {
@@ -327,7 +327,7 @@ export default function RentalsPage() {
       {activeHold && (
         <section className="rent-card">
           <h2>Đang giữ xe</h2>
-          <HoldTimer rental={rental} onExpired={() => rentalsQuery.reload()} />
+          <HoldTimer rental={rental} onExpired={() => { invalidateRentals(); invalidateWallet(); }} />
           <p className="rent-muted">Mã chuyến: <strong>{rental.id}</strong> · Xe: {rental.vehicle_name || rental.vehicle_id}</p>
           <p className="rent-muted">Trạng thái: {labelForRentalStatus(status)}</p>
           {directionsUrl && (

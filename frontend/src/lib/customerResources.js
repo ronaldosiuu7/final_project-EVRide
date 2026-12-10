@@ -1,0 +1,179 @@
+import { useCallback, useEffect, useState } from 'react';
+import { api, getSnapshot, subscribe } from './api.js';
+import { useAsync } from './useAsync.js';
+
+// Read-side owner for the customer wallet / rentals / documents resources.
+// Sits above useAsync (whose contract is untouched): useAsync still owns
+// per-component loading/error/previous-data state, this module owns the
+// keyed cache, in-flight dedupe and explicit invalidation. Mutations stay
+// in pages (ADR-0001); pages call invalidate* after their own mutations.
+//
+// Cache keys are `${resource}|${ownerId}|${params}`. Including the owner
+// namespaces entries per account, and setOwner() additionally clears
+// everything (and aborts in-flight fetches) when the signed-in user
+// changes or signs out, so no entry can leak across accounts and a late
+// resolution from the previous owner cannot repopulate the cache.
+// Errors are not cached: a failed fetch evicts the entry so the next
+// subscriber retries, while already-mounted hooks keep previous data
+// via useAsync.
+
+function stableStringify(value) {
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const keys = Object.keys(value).filter((key) => value[key] !== undefined).sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+function abortError() {
+  const error = new Error('The operation was aborted');
+  error.name = 'AbortError';
+  return error;
+}
+
+export function createCustomerResourceStore(fetchers) {
+  const cache = new Map(); // key -> payload ({ data, meta } envelope from api)
+  const inflight = new Map(); // key -> { promise, controller }
+  const generations = new Map(); // key -> number, bumped on invalidation/owner change
+  const listeners = new Set();
+  let ownerId = null;
+
+  const keyFor = (resource, params) => `${resource}|${ownerId ?? 'anonymous'}|${stableStringify(params ?? {})}`;
+
+  function notify(keys) {
+    listeners.forEach((listener) => listener(keys));
+  }
+
+  function subscribe(listener) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  }
+
+  // Auth seam: called by the singleton wiring on every auth snapshot.
+  // Same-id emissions (token refresh, profile sync) keep the cache;
+  // any identity change clears it and aborts in-flight fetches.
+  function setOwner(nextId) {
+    const next = nextId != null ? String(nextId) : null;
+    if (next === ownerId) return;
+    ownerId = next;
+    cache.clear();
+    inflight.forEach(({ controller }) => controller.abort());
+    inflight.clear();
+    generations.clear();
+    notify(['*']);
+  }
+
+  function fetchEntry(resource, params) {
+    const key = keyFor(resource, params);
+    if (cache.has(key)) return Promise.resolve(cache.get(key));
+    const existing = inflight.get(key);
+    if (existing) return existing.promise;
+
+    const generation = generations.get(key) ?? 0;
+    const controller = new AbortController();
+    const entry = { controller, promise: null };
+    entry.promise = (async () => {
+      try {
+        // The store owns this signal: a subscriber unmounting must not
+        // cancel a fetch other subscribers (or the cache) still need.
+        const payload = await fetchers[resource](params ?? {}, { signal: controller.signal });
+        if ((generations.get(key) ?? 0) !== generation) throw abortError();
+        cache.set(key, payload);
+        return payload;
+      } catch (error) {
+        if ((generations.get(key) ?? 0) === generation) cache.delete(key);
+        throw error;
+      } finally {
+        if (inflight.get(key) === entry) inflight.delete(key);
+      }
+    })();
+    inflight.set(key, entry);
+    return entry.promise;
+  }
+
+  // params omitted -> every cached variant of the resource (all pages/filters).
+  function invalidate(resource, params) {
+    const exact = params !== undefined ? keyFor(resource, params) : null;
+    const affected = new Set();
+    [cache, inflight, generations].forEach((map) => {
+      map.forEach((_, key) => {
+        if (exact ? key === exact : key.startsWith(`${resource}|`)) affected.add(key);
+      });
+    });
+    if (exact) affected.add(exact);
+    affected.forEach((key) => {
+      generations.set(key, (generations.get(key) ?? 0) + 1);
+      cache.delete(key);
+      const pending = inflight.get(key);
+      if (pending) {
+        pending.controller.abort();
+        inflight.delete(key);
+      }
+    });
+    if (affected.size) notify([...affected]);
+  }
+
+  function useEntry(resource, params, { enabled = true } = {}) {
+    const paramsKey = stableStringify(params ?? {});
+    const [epoch, setEpoch] = useState(0);
+
+    useEffect(() => subscribe((keys) => {
+      const mine = `${resource}|`;
+      const suffix = `|${paramsKey}`;
+      if (keys.includes('*') || keys.some((key) => key.startsWith(mine) && key.endsWith(suffix))) {
+        setEpoch((value) => value + 1);
+      }
+    }), [resource, paramsKey]);
+
+    // Subscriber signal intentionally ignored: dedupe/abort are store-owned.
+    const loader = useCallback(
+      () => fetchEntry(resource, JSON.parse(paramsKey)),
+      [resource, paramsKey],
+    );
+    const query = useAsync(loader, [paramsKey, epoch], { enabled });
+
+    // Reload-through-resource: invalidating own key refetches every
+    // subscriber of it (layout included) with one deduped fetch.
+    const reload = useCallback(
+      () => invalidate(resource, JSON.parse(paramsKey)),
+      [resource, paramsKey],
+    );
+    return { ...query, reload };
+  }
+
+  const useWallet = ({ enabled = true } = {}) => useEntry('wallet', undefined, { enabled });
+  const useRentals = (params = { page: 1, page_size: 20 }, { enabled = true } = {}) => useEntry('rentals', params, { enabled });
+  const useDocuments = (params = { page: 1, page_size: 100 }, { enabled = true } = {}) => useEntry('documents', params, { enabled });
+
+  return {
+    useWallet,
+    useRentals,
+    useDocuments,
+    setOwner,
+    subscribe,
+    fetchEntry,
+    invalidate,
+    invalidateWallet: () => invalidate('wallet'),
+    invalidateRentals: () => invalidate('rentals'),
+    invalidateDocuments: () => invalidate('documents'),
+    clear: () => setOwner(null),
+  };
+}
+
+// Singleton wired to the real transport seam and auth snapshots.
+export const customerResources = createCustomerResourceStore({
+  wallet: (_params, { signal }) => api.getWallet({ signal }),
+  rentals: (params, { signal }) => api.getRentals(params, { signal }),
+  documents: (params, { signal }) => api.getDocuments(params, { signal }),
+});
+
+customerResources.setOwner(getSnapshot().user?.id ?? null);
+subscribe((snapshot) => customerResources.setOwner(snapshot.user?.id ?? null));
+
+export const useWallet = customerResources.useWallet;
+export const useRentals = customerResources.useRentals;
+export const useDocuments = customerResources.useDocuments;
+export const invalidateWallet = customerResources.invalidateWallet;
+export const invalidateRentals = customerResources.invalidateRentals;
+export const invalidateDocuments = customerResources.invalidateDocuments;

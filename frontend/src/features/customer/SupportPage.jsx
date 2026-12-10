@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../lib/api.js';
 import { useAsync } from '../../lib/useAsync.js';
+import { useRentals } from '../../lib/customerResources.js';
 import { formatDateTime } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
@@ -382,10 +383,7 @@ function IncidentTab({ rentals, onOpenTickets }) {
 export default function SupportPage() {
   const [tab, setTab] = useState('chat');
   // Rentals only feed the create-ticket forms; a failed load just leaves them empty.
-  const rentalsQuery = useAsync(
-    ({ signal }) => api.getRentals({ page: 1, page_size: 20 }, { signal }),
-    [],
-  );
+  const rentalsQuery = useRentals();
   const rentals = rentalsQuery.data ?? [];
 
   return (

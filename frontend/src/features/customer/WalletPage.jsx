@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { api } from '../../lib/api.js';
 import { useAsync } from '../../lib/useAsync.js';
+import { invalidateWallet, useWallet } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { EmptyState, ErrorState } from '../landing/ui.jsx';
@@ -24,7 +25,7 @@ export default function WalletPage() {
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
 
-  const walletQuery = useAsync(({ signal }) => api.getWallet({ signal }), []);
+  const walletQuery = useWallet();
   const wallet = walletQuery.data;
   const walletError = walletQuery.error;
 
@@ -51,7 +52,7 @@ export default function WalletPage() {
     setNotice(null);
     try {
       const data = await api.topUpWallet({ amount: value.toFixed(2) }, { scope: 'topup:me' });
-      walletQuery.reload();
+      invalidateWallet();
       setNotice({ tone: 'success', text: `Đã nạp demo ${formatMoney(data?.wallet_transaction?.amount || value.toFixed(2))}.` });
       if (page === 1) txQuery.reload();
       setPage(1);

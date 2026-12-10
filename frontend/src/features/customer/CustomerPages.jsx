@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../lib/api.js';
 import { useAsync } from '../../lib/useAsync.js';
+import { invalidateDocuments, invalidateRentals, invalidateWallet, useDocuments, useRentals, useWallet } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { directionsUrlForStation, fetchAllVehicles, fetchStationById, vehicleNameMap } from '../catalog/stationCatalog.js';
@@ -18,15 +19,9 @@ function promoDiscount(promo) {
 }
 
 export function CustomerOverview() {
-  const rentalsQuery = useAsync(
-    ({ signal }) => api.getRentals({ page: 1, page_size: 20 }, { signal }),
-    [],
-  );
-  const walletQuery = useAsync(({ signal }) => api.getWallet({ signal }), []);
-  const documentsQuery = useAsync(
-    ({ signal }) => api.getDocuments({ page: 1, page_size: 100 }, { signal }),
-    [],
-  );
+  const rentalsQuery = useRentals();
+  const walletQuery = useWallet();
+  const documentsQuery = useDocuments();
   const promotionsQuery = useAsync(
     ({ signal }) => api.promotions(undefined, { signal }),
     [],
@@ -50,9 +45,9 @@ export function CustomerOverview() {
     .some((query) => query.loading && query.data == null);
 
   const loadAll = () => {
-    rentalsQuery.reload();
-    walletQuery.reload();
-    documentsQuery.reload();
+    invalidateRentals();
+    invalidateWallet();
+    invalidateDocuments();
     promotionsQuery.reload();
     vehicleNamesQuery.reload();
   };

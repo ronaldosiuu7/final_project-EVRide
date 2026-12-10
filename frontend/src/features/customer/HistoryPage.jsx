@@ -2,6 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api.js';
 import { useAsync } from '../../lib/useAsync.js';
+import { useRentals } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
@@ -159,10 +160,7 @@ export default function HistoryPage() {
   const stationNames = stationNamesQuery.data ?? {};
   const vehicleNames = vehicleNamesQuery.data ?? {};
 
-  const rentalsQuery = useAsync(
-    ({ signal }) => api.getRentals({ status: status || undefined, page, page_size: 10 }, { signal }),
-    [status, page],
-  );
+  const rentalsQuery = useRentals({ status: status || undefined, page, page_size: 10 });
   const items = rentalsQuery.data ?? [];
   const meta = rentalsQuery.meta ?? {};
   const loading = rentalsQuery.loading;

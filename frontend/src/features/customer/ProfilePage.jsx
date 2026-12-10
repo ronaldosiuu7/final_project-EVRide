@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api.js';
-import { useAsync } from '../../lib/useAsync.js';
+import { invalidateDocuments, useDocuments } from '../../lib/customerResources.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
@@ -46,10 +46,7 @@ export default function ProfilePage() {
   const [profileFocus, setProfileFocus] = useState(null);
   const nameRef = useRef(null);
 
-  const docsQuery = useAsync(
-    ({ signal }) => api.getDocuments({ page: 1, page_size: 100 }, { signal }),
-    [],
-  );
+  const docsQuery = useDocuments();
   const documents = docsQuery.data ?? [];
   const docsLoading = docsQuery.loading;
   const docsError = docsQuery.error;
@@ -184,7 +181,7 @@ export default function ProfilePage() {
       setDocNumber(''); setBirthDate(''); setExpiresOn(''); setFrontFile(null); setBackFile(null);
       setUploadErrors({});
       showNotice('Đã nộp giấy tờ. Trạng thái sẽ chuyển sang Chờ duyệt.');
-      docsQuery.reload();
+      invalidateDocuments();
     } catch (error) {
       const fields = error?.fieldErrors ?? {};
       if (Object.keys(fields).length) setUploadErrors(fields);

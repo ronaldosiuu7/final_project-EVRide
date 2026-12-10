@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth.jsx';
-import { api } from '../../lib/api.js';
-import { useAsync } from '../../lib/useAsync.js';
+import { invalidateDocuments, invalidateRentals, invalidateWallet, useDocuments, useRentals, useWallet } from '../../lib/customerResources.js';
 import { formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { labelForRentalStatus, selectActiveRental, useHoldCountdown } from './rentalLifecycle.js';
@@ -27,33 +26,25 @@ export default function CustomerLayout() {
   const drawerRef = useRef(null);
 
   // Topbar snapshot: wallet + KYC + active trip. Failures are non-blocking —
-  // the destination page owns the full error/retry state. Refetched on every
-  // route change so top-up / KYC submission / cancel are reflected without F5.
-  const walletQuery = useAsync(
-    async ({ signal }) => (await api.getWallet({ signal })).data?.balance ?? null,
-    [location.pathname],
-  );
-  const documentsQuery = useAsync(
-    async ({ signal }) => {
-      const docs = (await api.getDocuments({ page: 1, page_size: 100 }, { signal })).data || [];
-      return docs.some((d) => d.verified_status === 'VERIFIED')
-        ? null
-        : (docs.some((d) => d.verified_status === 'PENDING') ? 'Chờ duyệt' : 'Chưa xác minh');
-    },
-    [location.pathname],
-  );
-  const rentalsQuery = useAsync(
-    async ({ signal }) => selectActiveRental((await api.getRentals({ page: 1, page_size: 20 }, { signal })).data || []),
-    [location.pathname],
-  );
-  const walletBalance = walletQuery.data ?? null;
-  const kycBadge = documentsQuery.data ?? null;
-  const activeRental = rentalsQuery.data ?? null;
+  // the destination page owns the full error/retry state. Shared resource
+  // cache: pages invalidate after their own mutations (top-up, KYC, cancel…),
+  // so the topbar converges without refetching on every route change.
+  const walletQuery = useWallet();
+  const documentsQuery = useDocuments();
+  const rentalsQuery = useRentals();
+  const walletBalance = walletQuery.data?.balance ?? null;
+  const documents = documentsQuery.data;
+  const kycBadge = documents == null
+    ? null
+    : (documents.some((d) => d.verified_status === 'VERIFIED')
+      ? null
+      : (documents.some((d) => d.verified_status === 'PENDING') ? 'Chờ duyệt' : 'Chưa xác minh'));
+  const activeRental = rentalsQuery.data ? selectActiveRental(rentalsQuery.data) : null;
   const loadSnapshot = useCallback(() => {
-    walletQuery.reload();
-    documentsQuery.reload();
-    rentalsQuery.reload();
-  }, [walletQuery.reload, documentsQuery.reload, rentalsQuery.reload]);
+    invalidateWallet();
+    invalidateDocuments();
+    invalidateRentals();
+  }, []);
 
   const holdCountdown = useHoldCountdown(
     activeRental?.status === 'RESERVED' ? activeRental.expires_at : null,
