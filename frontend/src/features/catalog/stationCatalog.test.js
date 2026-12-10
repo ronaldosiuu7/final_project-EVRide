@@ -181,9 +181,11 @@ describe('fetch intents', () => {
   });
 
   it('fetchAllStations returns items with the internal pageSize 100', async () => {
+    const before = calls.length;
     handler = () => ({ status: 200, body: { data: [{ id: '7' }], meta: { total: 1, page: 1, page_size: 100 } } });
     await expect(fetchAllStations()).resolves.toEqual([{ id: '7' }]);
     expect(calls.at(-1).url).toContain('page_size=100');
+    expect(calls.slice(before)).toHaveLength(1);
   });
 
   it('fetchStationById unwraps the station object', async () => {
@@ -195,12 +197,88 @@ describe('fetch intents', () => {
   });
 
   it('fetchAllVehicles returns the vehicle array with the internal pageSize 100', async () => {
+    const before = calls.length;
     handler = () => ({ status: 200, body: { data: [{ id: 'v7', name: 'Xe máy điện' }], meta: { total: 1, page: 1, page_size: 100 } } });
     await expect(fetchAllVehicles()).resolves.toEqual([{ id: 'v7', name: 'Xe máy điện' }]);
     expect(calls.at(-1).url).toContain('/vehicles');
     expect(calls.at(-1).url).toContain('page_size=100');
+    expect(calls.slice(before)).toHaveLength(1);
     expect(vehicleNameMap([{ id: 7, name: 'Xe máy điện' }])).toEqual({ 7: 'Xe máy điện' });
     expect(vehicleNameMap(undefined)).toEqual({});
+  });
+
+  it('fetchAllStations sweeps pages until meta.total is collected, forwarding signal on every page', async () => {
+    const before = calls.length;
+    const controller = new AbortController();
+    handler = (url) => {
+      const page = Number(new URL(url).searchParams.get('page'));
+      const all = Array.from({ length: 250 }, (_, i) => ({ id: String(i + 1) }));
+      return { status: 200, body: { data: all.slice((page - 1) * 100, page * 100), meta: { total: 250, page, page_size: 100 } } };
+    };
+    const result = await fetchAllStations({ signal: controller.signal });
+    expect(result).toHaveLength(250);
+    expect(result[0]).toEqual({ id: '1' });
+    expect(result.at(-1)).toEqual({ id: '250' });
+    const pageCalls = calls.slice(before);
+    expect(pageCalls.map((c) => new URL(c.url).searchParams.get('page'))).toEqual(['1', '2', '3']);
+    expect(pageCalls.every((c) => c.url.includes('page_size=100'))).toBe(true);
+    expect(pageCalls.every((c) => c.init.signal === controller.signal)).toBe(true);
+  });
+
+  it('fetchAllVehicles sweeps a second page when total exceeds the first', async () => {
+    const before = calls.length;
+    handler = (url) => {
+      const page = Number(new URL(url).searchParams.get('page'));
+      const all = Array.from({ length: 150 }, (_, i) => ({ id: `v${i + 1}` }));
+      return { status: 200, body: { data: all.slice((page - 1) * 100, page * 100), meta: { total: 150, page, page_size: 100 } } };
+    };
+    const result = await fetchAllVehicles();
+    expect(result).toHaveLength(150);
+    expect(result.at(-1)).toEqual({ id: 'v150' });
+    expect(calls.slice(before).map((c) => new URL(c.url).searchParams.get('page'))).toEqual(['1', '2']);
+  });
+
+  it('fetchAllStations falls back to a short page when meta.total is absent', async () => {
+    const before = calls.length;
+    handler = (url) => {
+      const page = Number(new URL(url).searchParams.get('page'));
+      const data = page === 1
+        ? Array.from({ length: 100 }, (_, i) => ({ id: String(i + 1) }))
+        : [{ id: '101' }, { id: '102' }];
+      return { status: 200, body: { data } };
+    };
+    const result = await fetchAllStations();
+    expect(result).toHaveLength(102);
+    expect(calls.slice(before).map((c) => new URL(c.url).searchParams.get('page'))).toEqual(['1', '2']);
+  });
+
+  it('fetchAllStations returns [] for an empty list in one request', async () => {
+    const before = calls.length;
+    handler = () => ({ status: 200, body: { data: [], meta: { total: 0, page: 1, page_size: 100 } } });
+    await expect(fetchAllStations()).resolves.toEqual([]);
+    expect(calls.slice(before)).toHaveLength(1);
+  });
+
+  it('fetchAllStations abort mid-loop rejects and makes no further page requests', async () => {
+    const before = calls.length;
+    const controller = new AbortController();
+    handler = (url) => {
+      const page = Number(new URL(url).searchParams.get('page'));
+      if (page === 1) controller.abort();
+      const data = Array.from({ length: 100 }, (_, i) => ({ id: String(i + 1) }));
+      return { status: 200, body: { data, meta: { total: 250, page, page_size: 100 } } };
+    };
+    await expect(fetchAllStations({ signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(calls.slice(before)).toHaveLength(1);
+  });
+
+  it('fetchAllVehicles with a pre-aborted signal makes no request', async () => {
+    const before = calls.length;
+    const controller = new AbortController();
+    controller.abort();
+    handler = () => ({ status: 200, body: { data: [], meta: { total: 0, page: 1, page_size: 100 } } });
+    await expect(fetchAllVehicles({ signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(calls.slice(before)).toHaveLength(0);
   });
 
   it('fetchVehiclesForStation returns items', async () => {
@@ -217,13 +295,62 @@ describe('fetch intents', () => {
   });
 
   it('resolveStationNames omits failed ids and never rejects for them', async () => {
+    const before = calls.length;
     handler = (url) => {
+      if (url.includes('/stations?')) {
+        return { status: 200, body: { data: [{ id: '1', name: 'One' }, { id: '3', name: 'Three' }], meta: { total: 2, page: 1, page_size: 100 } } };
+      }
+      if (url.includes('/stations/2')) return { status: 500, body: { error: { code: 'SERVER_ERROR', message: 'boom' } } };
+      return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'no' } } };
+    };
+    await expect(resolveStationNames(['1', '2', '3', '2', '1'])).resolves.toEqual({ 1: 'One', 3: 'Three' });
+    await expect(resolveStationNames([])).resolves.toEqual({});
+    const requests = calls.slice(before);
+    // Bulk sweep covered 1 and 3; only the deduped missing id 2 got a per-id GET.
+    expect(requests.filter((c) => c.url.includes('/stations?'))).toHaveLength(1);
+    expect(requests.filter((c) => /\/stations\/[^/?]+/.test(c.url))).toHaveLength(1);
+    expect(requests.at(-1).url).toContain('/stations/2');
+  });
+
+  it('resolveStationNames serves all ids from the bulk sweep with no per-id GETs', async () => {
+    const before = calls.length;
+    handler = (url) => {
+      if (url.includes('/stations?')) {
+        return { status: 200, body: { data: [{ id: '1', name: 'One' }, { id: '2', name: 'Two' }, { id: '3', name: 'Three' }], meta: { total: 3, page: 1, page_size: 100 } } };
+      }
+      return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'no' } } };
+    };
+    await expect(resolveStationNames(['1', '1', '2', '3', '3'])).resolves.toEqual({ 1: 'One', 2: 'Two', 3: 'Three' });
+    const requests = calls.slice(before);
+    expect(requests).toHaveLength(1);
+    expect(requests[0].url).toContain('/stations?');
+  });
+
+  it('resolveStationNames falls back to deduped per-id GETs when the bulk sweep fails', async () => {
+    const before = calls.length;
+    handler = (url) => {
+      if (url.includes('/stations?')) return { status: 500, body: { error: { code: 'SERVER_ERROR', message: 'boom' } } };
       if (url.includes('/stations/1')) return { status: 200, body: { data: { id: '1', name: 'One' } } };
       if (url.includes('/stations/2')) return { status: 500, body: { error: { code: 'SERVER_ERROR', message: 'boom' } } };
       if (url.includes('/stations/3')) return { status: 200, body: { data: { id: '3', name: 'Three' } } };
       return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'no' } } };
     };
-    await expect(resolveStationNames(['1', '2', '3'])).resolves.toEqual({ 1: 'One', 3: 'Three' });
-    await expect(resolveStationNames([])).resolves.toEqual({});
+    await expect(resolveStationNames(['1', '2', '3', '1', '2'])).resolves.toEqual({ 1: 'One', 3: 'Three' });
+    const requests = calls.slice(before);
+    expect(requests.filter((c) => c.url.includes('/stations?'))).toHaveLength(1);
+    expect(requests.filter((c) => /\/stations\/[^/?]+/.test(c.url))).toHaveLength(3);
+  });
+
+  it('resolveStationNames abort during the bulk sweep rejects with no per-id fallback', async () => {
+    const before = calls.length;
+    const controller = new AbortController();
+    handler = (url) => {
+      if (url.includes('/stations?')) controller.abort();
+      return { status: 200, body: { data: [{ id: '1', name: 'One' }], meta: { total: 1, page: 1, page_size: 100 } } };
+    };
+    await expect(resolveStationNames(['1', '2'], { signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    const requests = calls.slice(before);
+    expect(requests.filter((c) => c.url.includes('/stations?'))).toHaveLength(1);
+    expect(requests.filter((c) => /\/stations\/[^/?]+/.test(c.url))).toHaveLength(0);
   });
 });

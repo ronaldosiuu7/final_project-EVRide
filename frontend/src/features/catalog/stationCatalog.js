@@ -132,8 +132,46 @@ export async function fetchStationPage({
   };
 }
 
+const FETCH_ALL_PAGE_SIZE = 100;
+
+function abortError(signal) {
+  if (signal?.reason) return signal.reason;
+  const error = new Error('The operation was aborted');
+  error.name = 'AbortError';
+  return error;
+}
+
+function throwIfAborted(signal) {
+  if (signal?.aborted) throw abortError(signal);
+}
+
+// Paging policy owned here: sweep pages of FETCH_ALL_PAGE_SIZE until the
+// envelope says complete. Backend list meta is { page, page_size, total }
+// (make_list_response) — there is no total_pages field — so completion is
+// collected >= meta.total. Fallback when meta.total is absent (envelope
+// without meta): a short page (< page_size items) ends the sweep.
+// An empty page also breaks the loop so an inconsistent total cannot spin.
+async function fetchAllPages(listPage, { signal } = {}) {
+  const all = [];
+  for (let page = 1; ; page += 1) {
+    throwIfAborted(signal);
+    const result = await listPage({ page, pageSize: FETCH_ALL_PAGE_SIZE, signal });
+    throwIfAborted(signal);
+    const items = Array.isArray(result.data) ? result.data : [];
+    all.push(...items);
+    const meta = result.meta || {};
+    const hasTotal = meta.total !== undefined && meta.total !== null && Number.isFinite(Number(meta.total));
+    if (hasTotal) {
+      if (all.length >= Number(meta.total) || items.length === 0) break;
+    } else if (items.length < (Number(meta.page_size ?? meta.pageSize) || FETCH_ALL_PAGE_SIZE)) {
+      break;
+    }
+  }
+  return all;
+}
+
 export async function fetchAllStations({ signal } = {}) {
-  return (await api.listStations({ signal })).data;
+  return fetchAllPages((args) => api.listStations(args), { signal });
 }
 
 export async function fetchStationById(id, { signal } = {}) {
@@ -145,19 +183,49 @@ export async function fetchVehiclesForStation(id, { signal } = {}) {
 }
 
 export async function fetchAllVehicles({ signal } = {}) {
-  return (await api.listVehicles({ signal })).data;
+  return fetchAllPages((args) => api.listVehicles(args), { signal });
 }
 
-// Best-effort name lookup: an id that fails to load is simply omitted.
+// Best-effort name lookup: an id that fails to load is simply omitted
+// (an abort is not a failed id — it rejects instead of being swallowed).
+// No ids filter exists on /stations (only q/has_*/page/page_size, max 100),
+// so bulk means one full paged sweep via fetchAllStations; individual GETs
+// run only for ids the sweep did not cover (or all ids if the sweep fails).
+// Call-scoped only, no module cache: a cached name would go stale on rename
+// with no invalidation hook in this module.
 export async function resolveStationNames(ids, { signal } = {}) {
-  const results = await Promise.allSettled(
-    (ids ?? []).map((id) => fetchStationById(id, { signal })
-      .then((station) => [String(id), station?.name])
-      .catch(() => [String(id), null])),
-  );
-  return Object.fromEntries(
-    results.filter((r) => r.status === 'fulfilled' && r.value?.[1]).map((r) => r.value),
-  );
+  const wanted = [...new Set((ids ?? []).filter((id) => id !== null && id !== undefined && id !== '').map(String))];
+  if (!wanted.length) return {};
+  throwIfAborted(signal);
+  const names = {};
+  let missing = wanted;
+  try {
+    const byId = stationNameMap(await fetchAllStations({ signal }));
+    throwIfAborted(signal);
+    for (const id of wanted) {
+      if (byId[id]) names[id] = byId[id];
+    }
+    missing = wanted.filter((id) => !names[id]);
+  } catch (error) {
+    if (signal?.aborted || error?.name === 'AbortError') throw error;
+    missing = wanted;
+  }
+  if (!missing.length) return names;
+  throwIfAborted(signal);
+  const entries = await Promise.all(missing.map(async (id) => {
+    try {
+      const station = await fetchStationById(id, { signal });
+      return station?.name ? [id, station.name] : null;
+    } catch (error) {
+      if (signal?.aborted || error?.name === 'AbortError') throw error;
+      return null;
+    }
+  }));
+  throwIfAborted(signal);
+  for (const entry of entries) {
+    if (entry) names[entry[0]] = entry[1];
+  }
+  return names;
 }
 
 export function stationNameMap(stations) {
