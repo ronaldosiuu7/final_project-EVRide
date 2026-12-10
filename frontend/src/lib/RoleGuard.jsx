@@ -1,0 +1,64 @@
+import React, { useEffect } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from './auth.jsx';
+import { Icon } from './icons.jsx';
+
+/**
+ * Route guard shared by the customer (/app) and admin (/admin) surfaces.
+ * Owns the session skeleton, the anonymous redirect and the wrong-role
+ * notice + /403 redirect. The two policies are declared at the call site:
+ * `allow` predicate, `forbiddenMessage`, and `anonymousAction` —
+ * 'login' preserves returnTo (pathname+search under `returnToPrefix`),
+ * opens the auth modal with loginMessage/loginSuccess, then goes home;
+ * 'home' only navigates home.
+ */
+function SessionSkeleton() {
+  return (
+    <div className="customer-app">
+      <div className="customer-session-loading" role="status" aria-live="polite">
+        <span className="customer-session-spinner"><Icon name="refresh" size={24} /></span>
+        <p>Đang khôi phục phiên của bạn…</p>
+      </div>
+    </div>
+  );
+}
+
+export default function RoleGuard({
+  allow,
+  forbiddenMessage,
+  anonymousAction,
+  loginMessage,
+  loginSuccess,
+  returnToPrefix,
+  children,
+}) {
+  const { status, user, setReturnTo, openAuth, showNotice } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (status === 'anonymous') {
+      if (anonymousAction === 'login') {
+        const target = `${location.pathname}${location.search}`;
+        setReturnTo(target.startsWith(returnToPrefix) ? target : null);
+        openAuth({
+          mode: 'login',
+          context: {
+            message: loginMessage,
+            success: loginSuccess,
+          },
+        });
+      }
+      navigate('/', { replace: true });
+      return;
+    }
+    if (status === 'authenticated' && user?.role && !allow(user)) {
+      showNotice(forbiddenMessage);
+      navigate('/403', { replace: true });
+    }
+  }, [status, user?.role, location.pathname, location.search, allow, forbiddenMessage, anonymousAction, loginMessage, loginSuccess, returnToPrefix, setReturnTo, openAuth, showNotice, navigate]);
+
+  if (status === 'idle' || status === 'restoring') return <SessionSkeleton />;
+  if (status !== 'authenticated' || !allow(user)) return null;
+  return children;
+}

@@ -1,16 +1,22 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth, isCustomer } from '../../lib/auth.jsx';
-import { Icon } from '../../lib/icons.jsx';
+import { useAuth, isCustomer } from './auth.jsx';
+import { Icon } from './icons.jsx';
 
-export default function NotFoundPage() {
+/**
+ * Standalone status presenter for /403 and *. Both former pages carried the
+ * identical actions block (home link, plus the customer link when signed in
+ * as a customer), so actions stay owned here — only code/title/text vary
+ * per route, supplied by the caller.
+ */
+export default function StatusPage({ code, title, text }) {
   const { status, user } = useAuth();
   return (
     <div className="customer-app">
       <div className="customer-status-page">
-        <span className="customer-status-code">404</span>
-        <h1>Không tìm thấy trang</h1>
-        <p>Đường dẫn bạn truy cập không tồn tại hoặc đã được di chuyển.</p>
+        <span className="customer-status-code">{code}</span>
+        <h1>{title}</h1>
+        <p>{text}</p>
         <div className="customer-status-actions">
           <Link className="customer-primary-link" to="/"><Icon name="home" size={17} /> Về Landing Page</Link>
           {status === 'authenticated' && isCustomer(user) && (
