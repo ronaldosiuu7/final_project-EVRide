@@ -172,18 +172,134 @@ function TicketDetail({ ticketId, onClose }) {
   );
 }
 
+// One implementation of opening a ticket for a rental with optional evidence
+// (create, then upload + attach). Incident mode is the same action decorated
+// with a category-derived title and optional GPS text in the description; it
+// calls no other endpoint. Busy/notice/field-error policy stays local to this
+// form, per mode, exactly as the two tabs had it (ADR-0001: no mutation module).
+export function TicketForm({ mode, rentals, onCreated }) {
+  const incident = mode === 'incident';
+  const [rentalId, setRentalId] = useState(rentals[0]?.id || '');
+  const [title, setTitle] = useState('');
+  const [category, setCategory] = useState('Hỏng xe');
+  const [description, setDescription] = useState('');
+  const [file, setFile] = useState(null);
+  const [useGps, setUseGps] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState({});
+  const titleRef = useRef(null);
+  const descRef = useRef(null);
+
+  useEffect(() => {
+    if (!Object.keys(errors).length) return;
+    if (incident) {
+      descRef.current?.focus();
+      return;
+    }
+    if (busy) return;
+    const refs = { title: titleRef, description: descRef };
+    refs[Object.keys(errors)[0]]?.current?.focus();
+  }, [busy, errors, incident]);
+
+  const submit = async (event) => {
+    event.preventDefault();
+    if (busy || !rentalId) return;
+    if (incident && !description.trim()) {
+      setErrors({ description: 'Vui lòng mô tả sự cố để nhân viên tiếp nhận đúng.' });
+      return;
+    }
+    setBusy(true);
+    setErrors({});
+    setNotice('');
+    try {
+      let payload;
+      if (incident) {
+        let coordinates = '';
+        if (useGps && navigator.geolocation) {
+          coordinates = await new Promise((resolve) => navigator.geolocation.getCurrentPosition(
+            (position) => resolve(`Vị trí: ${position.coords.latitude}, ${position.coords.longitude}`),
+            () => resolve('Không lấy được vị trí.'),
+            { timeout: 6000 },
+          ));
+        }
+        payload = {
+          title: `[Sự cố] ${category}`,
+          description: `${description.trim()}\n${coordinates}`.trim(),
+        };
+      } else {
+        payload = { title: title.trim(), description: description.trim() };
+      }
+      const { data } = await api.createTicket(rentalId, payload);
+      if (file) {
+        const fileId = await uploadImage(file);
+        await api.attachTicketEvidence(fileId, { purpose: 'TICKET_EVIDENCE', support_ticket_id: String(data.id) });
+      }
+      if (incident) {
+        setNotice('Đã gửi báo cáo sự cố dưới dạng ticket. Nhân viên sẽ tiếp nhận.');
+        setDescription(''); setFile(null);
+      } else {
+        setTitle(''); setDescription(''); setFile(null);
+        setNotice('Đã gửi ticket hỗ trợ.');
+        onCreated?.();
+      }
+    } catch (err) {
+      const fields = err?.fieldErrors ?? {};
+      if (Object.keys(fields).length) setErrors(fields);
+      else setNotice(err?.message || (incident ? 'Không gửi được báo cáo.' : 'Không gửi được ticket.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pickFile = (event) => {
+    const picked = event.target.files?.[0];
+    const problem = picked ? validateImage(picked) : null;
+    setNotice(problem || '');
+    setFile(problem ? null : picked);
+  };
+
+  return (
+    <>
+      <form className="support-form" onSubmit={submit} noValidate={mode === 'ticket'}>
+        <label>{incident ? 'Chuyến liên quan' : 'Chuyến thuê'}
+          <select value={rentalId} onChange={(event) => setRentalId(event.target.value)}>
+            <option value="">{incident ? 'Chọn chuyến' : 'Chọn chuyến thuê'}</option>
+            {rentals.map((item) => <option value={item.id} key={item.id}>{item.id} · {item.vehicle_name || item.vehicle_id}</option>)}
+          </select>
+        </label>
+        {!incident && (
+          <label>Chủ đề
+            <input ref={titleRef} value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} aria-invalid={Boolean(errors.title)} />
+            {errors.title && <span className="customer-field-error">{errors.title}</span>}
+          </label>
+        )}
+        {incident && (
+          <label>Loại sự cố
+            <select value={category} onChange={(event) => setCategory(event.target.value)}>
+              {['Hỏng xe', 'Hết pin', 'Tai nạn', 'Lỗi khóa trạm', 'Khác'].map((item) => <option key={item}>{item}</option>)}
+            </select>
+          </label>
+        )}
+        <label>Mô tả
+          <textarea ref={descRef} value={description} maxLength={5000} aria-invalid={Boolean(errors.description)} onChange={(event) => { setDescription(event.target.value); if (incident) setErrors((c) => ({ ...c, description: undefined })); }} placeholder={incident ? 'Mô tả sự cố…' : undefined} />
+          {errors.description && <span className="customer-field-error">{errors.description}</span>}
+          {incident && errors.title && <span className="customer-field-error">{errors.title}</span>}
+        </label>
+        <label>{incident ? 'Ảnh hiện trường' : 'Ảnh minh họa (JPEG/PNG/WebP, ≤10 MB)'}
+          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={pickFile} />
+        </label>
+        {incident && <label className="customer-check"><input type="checkbox" checked={useGps} onChange={(event) => setUseGps(event.target.checked)} /> Gắn vị trí hiện tại (nếu cho phép)</label>}
+        <button type="submit" className="hist-primary" disabled={busy || !rentalId}>{busy ? 'Đang gửi…' : incident ? 'Gửi báo cáo' : 'Gửi ticket'}</button>
+      </form>
+      {notice && <p className="wal-alert" role="status">{notice}</p>}
+    </>
+  );
+}
+
 function TicketsTab({ rentals, onCreate }) {
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState(null);
-  const [rentalId, setRentalId] = useState(rentals[0]?.id || '');
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [errors, setErrors] = useState({});
-  const [busy, setBusy] = useState(false);
-  const [file, setFile] = useState(null);
-  const [notice, setNotice] = useState('');
-  const titleRef = useRef(null);
-  const descRef = useRef(null);
 
   const ticketsQuery = useAsync(
     ({ signal }) => api.getTickets({ page, page_size: 10 }, { signal }),
@@ -194,68 +310,12 @@ function TicketsTab({ rentals, onCreate }) {
   const loading = ticketsQuery.loading;
   const error = ticketsQuery.error;
 
-  useEffect(() => {
-    if (busy || !Object.keys(errors).length) return;
-    const refs = { title: titleRef, description: descRef };
-    refs[Object.keys(errors)[0]]?.current?.focus();
-  }, [busy, errors]);
-
-  const submit = async (event) => {
-    event.preventDefault();
-    if (busy || !rentalId) return;
-    setBusy(true);
-    setErrors({});
-    setNotice('');
-    try {
-      const { data } = await api.createTicket(rentalId, { title: title.trim(), description: description.trim() });
-      if (file) {
-        const fileId = await uploadImage(file);
-        await api.attachTicketEvidence(fileId, { purpose: 'TICKET_EVIDENCE', support_ticket_id: String(data.id) });
-      }
-      setTitle(''); setDescription(''); setFile(null);
-      setNotice('Đã gửi ticket hỗ trợ.');
-      ticketsQuery.reload();
-      onCreate?.();
-    } catch (err) {
-      const fields = err?.fieldErrors ?? {};
-      if (Object.keys(fields).length) setErrors(fields);
-      else setNotice(err?.message || 'Không gửi được ticket.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <div className="support-tickets">
       <section className="wal-card">
         <h2>Tạo ticket mới</h2>
         <p className="wal-hint">Backend không có trường danh mục; hãy ghi rõ chủ đề và mô tả. Ticket gắn với một chuyến thuê.</p>
-        <form className="support-form" onSubmit={submit} noValidate>
-          <label>Chuyến thuê
-            <select value={rentalId} onChange={(event) => setRentalId(event.target.value)}>
-              <option value="">Chọn chuyến thuê</option>
-              {rentals.map((item) => <option value={item.id} key={item.id}>{item.id} · {item.vehicle_name || item.vehicle_id}</option>)}
-            </select>
-          </label>
-          <label>Chủ đề
-            <input ref={titleRef} value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} aria-invalid={Boolean(errors.title)} />
-            {errors.title && <span className="customer-field-error">{errors.title}</span>}
-          </label>
-          <label>Mô tả
-            <textarea ref={descRef} value={description} maxLength={5000} onChange={(event) => setDescription(event.target.value)} aria-invalid={Boolean(errors.description)} />
-            {errors.description && <span className="customer-field-error">{errors.description}</span>}
-          </label>
-          <label>Ảnh minh họa (JPEG/PNG/WebP, ≤10 MB)
-            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => {
-              const picked = event.target.files?.[0];
-              const problem = picked ? validateImage(picked) : null;
-              setNotice(problem || '');
-              setFile(problem ? null : picked);
-            }} />
-          </label>
-          <button type="submit" className="hist-primary" disabled={busy || !rentalId}>{busy ? 'Đang gửi…' : 'Gửi ticket'}</button>
-        </form>
-        {notice && <p className="wal-alert" role="status">{notice}</p>}
+        <TicketForm mode="ticket" rentals={rentals} onCreated={() => { ticketsQuery.reload(); onCreate?.(); }} />
       </section>
 
       <section className="wal-card">
@@ -289,91 +349,11 @@ function TicketsTab({ rentals, onCreate }) {
 }
 
 function IncidentTab({ rentals, onOpenTickets }) {
-  const [rentalId, setRentalId] = useState(rentals[0]?.id || '');
-  const [category, setCategory] = useState('Hỏng xe');
-  const [description, setDescription] = useState('');
-  const [file, setFile] = useState(null);
-  const [useGps, setUseGps] = useState(false);
-  const [notice, setNotice] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [errors, setErrors] = useState({});
-  const descRef = useRef(null);
-
-  useEffect(() => {
-    if (Object.keys(errors).length) descRef.current?.focus();
-  }, [errors]);
-
-  const submit = async (event) => {
-    event.preventDefault();
-    if (!rentalId || busy) return;
-    if (!description.trim()) {
-      setErrors({ description: 'Vui lòng mô tả sự cố để nhân viên tiếp nhận đúng.' });
-      return;
-    }
-    setBusy(true);
-    setNotice('');
-    setErrors({});
-    try {
-      let coordinates = '';
-      if (useGps && navigator.geolocation) {
-        coordinates = await new Promise((resolve) => navigator.geolocation.getCurrentPosition(
-          (position) => resolve(`Vị trí: ${position.coords.latitude}, ${position.coords.longitude}`),
-          () => resolve('Không lấy được vị trí.'),
-          { timeout: 6000 },
-        ));
-      }
-      const { data } = await api.createTicket(rentalId, {
-        title: `[Sự cố] ${category}`,
-        description: `${description.trim()}\n${coordinates}`.trim(),
-      });
-      if (file) {
-        const fileId = await uploadImage(file);
-        await api.attachTicketEvidence(fileId, { purpose: 'TICKET_EVIDENCE', support_ticket_id: String(data.id) });
-      }
-      setNotice('Đã gửi báo cáo sự cố dưới dạng ticket. Nhân viên sẽ tiếp nhận.');
-      setDescription(''); setFile(null);
-    } catch (err) {
-      const fields = err?.fieldErrors ?? {};
-      if (Object.keys(fields).length) setErrors(fields);
-      else setNotice(err?.message || 'Không gửi được báo cáo.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <section className="wal-card">
       <h2>Báo cáo sự cố qua ticket</h2>
       <p className="wal-alert">Backend không có endpoint cho khách tạo hồ sơ sự cố trực tiếp. Báo cáo được gửi dưới dạng ticket kèm ảnh; nhân viên STAFF/MANAGER sẽ tiếp nhận.</p>
-      <form className="support-form" onSubmit={submit}>
-        <label>Chuyến liên quan
-          <select value={rentalId} onChange={(event) => setRentalId(event.target.value)}>
-            <option value="">Chọn chuyến</option>
-            {rentals.map((item) => <option value={item.id} key={item.id}>{item.id} · {item.vehicle_name || item.vehicle_id}</option>)}
-          </select>
-        </label>
-        <label>Loại sự cố
-          <select value={category} onChange={(event) => setCategory(event.target.value)}>
-            {['Hỏng xe', 'Hết pin', 'Tai nạn', 'Lỗi khóa trạm', 'Khác'].map((item) => <option key={item}>{item}</option>)}
-          </select>
-        </label>
-        <label>Mô tả
-          <textarea ref={descRef} value={description} maxLength={5000} aria-invalid={Boolean(errors.description)} onChange={(event) => { setDescription(event.target.value); setErrors((c) => ({ ...c, description: undefined })); }} placeholder="Mô tả sự cố…" />
-          {errors.description && <span className="customer-field-error">{errors.description}</span>}
-          {errors.title && <span className="customer-field-error">{errors.title}</span>}
-        </label>
-        <label>Ảnh hiện trường
-          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => {
-            const picked = event.target.files?.[0];
-            const problem = picked ? validateImage(picked) : null;
-            setNotice(problem || '');
-            setFile(problem ? null : picked);
-          }} />
-        </label>
-        <label className="customer-check"><input type="checkbox" checked={useGps} onChange={(event) => setUseGps(event.target.checked)} /> Gắn vị trí hiện tại (nếu cho phép)</label>
-        <button type="submit" className="hist-primary" disabled={busy || !rentalId}>{busy ? 'Đang gửi…' : 'Gửi báo cáo'}</button>
-      </form>
-      {notice && <p className="wal-alert" role="status">{notice}</p>}
+      <TicketForm mode="incident" rentals={rentals} />
       <button type="button" className="rent-secondary" onClick={onOpenTickets}>Xem ticket của tôi</button>
       {!rentals.length && <p className="wal-hint">Chưa có chuyến để báo cáo. <Link to="/app/history">Xem lịch sử chuyến</Link></p>}
     </section>
