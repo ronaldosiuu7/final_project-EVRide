@@ -5,6 +5,7 @@ import { invalidateDocuments, useDocuments } from '../../lib/customerResources.j
 import { useAuth } from '../../lib/auth.jsx';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
+import { uploadImage, validateImage } from './upload.js';
 
 const DOCUMENT_TYPES = [
   { value: 'CCCD', label: 'CCCD' },
@@ -18,18 +19,16 @@ const DOCUMENT_STATUS = {
   REJECTED: { label: 'Bị từ chối', tone: 'danger' },
 };
 
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
-const ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/webp'];
+export function uploadStageProgress(stage) {
+  const text = stage || '';
+  if (text.includes('lưu')) return 90;
+  if (text.includes('mặt sau')) return 65;
+  return 35;
+}
 
 function fileIdFromUrl(url) {
   const match = /\/files\/(\d+)\/download/.exec(String(url || ''));
   return match ? match[1] : null;
-}
-
-function makeForm(file) {
-  const form = new FormData();
-  form.append('file', file);
-  return form;
 }
 
 export default function ProfilePage() {
@@ -131,12 +130,9 @@ export default function ProfilePage() {
       if (key === 'front') setFrontFile(null); else setBackFile(null);
       return;
     }
-    if (!ALLOWED_MIME.includes(file.type)) {
-      setUploadErrors((current) => ({ ...current, [errorKey]: 'Chỉ nhận JPEG, PNG hoặc WebP.' }));
-      return;
-    }
-    if (file.size > MAX_FILE_SIZE || file.size === 0) {
-      setUploadErrors((current) => ({ ...current, [errorKey]: 'Tệp phải từ 1 byte đến 10 MB.' }));
+    const problem = validateImage(file);
+    if (problem) {
+      setUploadErrors((current) => ({ ...current, [errorKey]: problem }));
       return;
     }
     if (key === 'front') setFrontFile(file); else setBackFile(file);
@@ -158,14 +154,12 @@ export default function ProfilePage() {
       let back = uploaded.back;
       if (!front) {
         setUploadStage('Đang tải ảnh mặt trước…');
-        const result = await api.uploadFile(makeForm(frontFile));
-        front = String(result.data.file_id);
+        front = await uploadImage(frontFile);
         setUploaded((current) => ({ ...current, front }));
       }
       if (!back) {
         setUploadStage('Đang tải ảnh mặt sau…');
-        const result = await api.uploadFile(makeForm(backFile));
-        back = String(result.data.file_id);
+        back = await uploadImage(backFile);
         setUploaded((current) => ({ ...current, back }));
       }
       setUploadStage('Đang lưu giấy tờ…');
@@ -251,6 +245,8 @@ export default function ProfilePage() {
       setPassBusy(false);
     }
   };
+
+  const uploadProgress = uploadStageProgress(uploadStage);
 
   return (
     <div className="customer-page">
@@ -381,10 +377,10 @@ export default function ProfilePage() {
                     role="progressbar"
                     aria-valuemin={0}
                     aria-valuemax={100}
-                    aria-valuenow={uploadStage.includes('lưu') ? 90 : uploadStage.includes('mặt sau') ? 65 : 35}
+                    aria-valuenow={uploadProgress}
                     aria-label={uploadStage}
                   >
-                    <span style={{ transform: `scaleX(${(uploadStage.includes('lưu') ? 90 : uploadStage.includes('mặt sau') ? 65 : 35) / 100})` }} />
+                    <span style={{ transform: `scaleX(${uploadProgress / 100})` }} />
                   </div>
                   <p className="customer-muted" role="status">{uploadStage}</p>
                 </div>
