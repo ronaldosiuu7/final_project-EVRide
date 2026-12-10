@@ -6,7 +6,7 @@ import { invalidateDocuments, invalidateRentals, invalidateWallet, useDocuments,
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { directionsUrlForStation, fetchAllVehicles, fetchStationById, vehicleNameMap } from '../catalog/stationCatalog.js';
-import { ErrorState } from '../landing/ui.jsx';
+import { ErrorState } from '../../lib/primitives.jsx';
 import { HoldCountdown, StatusBadge } from './shared.jsx';
 import { isActiveRentalStatus, isIncidentRentalStatus, selectActiveRental } from './rentalLifecycle.js';
 import { cardPointerFx } from '../../lib/pointerFx.js';

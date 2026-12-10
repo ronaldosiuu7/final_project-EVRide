@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '../../lib/icons.jsx';
-import { Photo, RollingText } from './ui.jsx';
+import { Photo } from '../../lib/primitives.jsx';
+import { RollingText } from './ui.jsx';
 import { cardPointerFx, magneticPointerFx } from '../../lib/pointerFx.js';
 
 const HERO_IMAGE = '/images/hero-evride.jpg';

@@ -6,7 +6,7 @@ import { useRentals } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
-import { EmptyState, ErrorState } from '../landing/ui.jsx';
+import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
 import { fetchAllStations, fetchAllVehicles, stationNameMap, vehicleNameMap } from '../catalog/stationCatalog.js';
 import { Pagination, StatusBadge } from './shared.jsx';
 import { labelForRentalStatus } from './rentalLifecycle.js';

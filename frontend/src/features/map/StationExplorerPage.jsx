@@ -10,7 +10,7 @@ import {
 } from '../catalog/stationCatalog.js';
 import { formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
-import { useVehicleGate } from '../landing/gate.js';
+import { useVehicleGate } from '../../lib/vehicleGate.js';
 import MapSearchBar from './MapSearchBar.jsx';
 import StationMap from './StationMap.jsx';
 import { formatDistance, haversine, toLatLng } from './mapUtils.js';

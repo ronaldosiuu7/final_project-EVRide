@@ -6,7 +6,7 @@ import { useRentals } from '../../lib/customerResources.js';
 import { formatDateTime } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
-import { EmptyState, ErrorState } from '../landing/ui.jsx';
+import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
 import { Pagination } from './shared.jsx';
 import { uploadImage, validateImage } from './upload.js';
 

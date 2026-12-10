@@ -4,7 +4,8 @@ import { useAsync } from '../../lib/useAsync.js';
 import { formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { useAuth } from '../../lib/auth.jsx';
-import { EmptyState, ErrorState, RollingText, SectionHeading, Skeleton } from './ui.jsx';
+import { EmptyState, ErrorState, Skeleton } from '../../lib/primitives.jsx';
+import { RollingText, SectionHeading } from './ui.jsx';
 import { ExpandToggle, useExpandableList } from './expandable.jsx';
 
 // Sample receipt maths for the walkthrough mock only. Real settlement is

@@ -2,8 +2,9 @@ import React from 'react';
 import { formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { labelForVehicleStatus, photoForVehicle, VEHICLE_FALLBACK_PHOTO } from '../catalog/stationCatalog.js';
-import { EmptyState, ErrorState, Photo, SectionHeading, Skeleton, StatusBadge } from './ui.jsx';
-import { useVehicleGate } from './gate.js';
+import { EmptyState, ErrorState, Photo, Skeleton, ToneBadge } from '../../lib/primitives.jsx';
+import { SectionHeading } from './ui.jsx';
+import { useVehicleGate } from '../../lib/vehicleGate.js';
 import { cardPointerFx } from '../../lib/pointerFx.js';
 import { useMarqueeEdgeFade } from './marqueeFade.js';
 
@@ -16,10 +17,10 @@ function VehicleCard({ vehicle, stationNames, onChoose, isClone = false }) {
       <div className="card-media">
         <Photo src={photoForVehicle(vehicle)} fallbackSrc={VEHICLE_FALLBACK_PHOTO} alt="" />
         <div className="card-badges">
-          <StatusBadge tone={available ? 'success' : 'warning'}>
+          <ToneBadge tone={available ? 'success' : 'warning'}>
             {labelForVehicleStatus(vehicle.status)}
-          </StatusBadge>
-          <StatusBadge tone={lowBattery ? 'warning' : 'success'}>PIN {vehicle.battery_percent}%</StatusBadge>
+          </ToneBadge>
+          <ToneBadge tone={lowBattery ? 'warning' : 'success'}>PIN {vehicle.battery_percent}%</ToneBadge>
         </div>
       </div>
       <div className="card-body">

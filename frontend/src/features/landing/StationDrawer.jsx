@@ -5,8 +5,8 @@ import { Overlay } from '../../lib/overlay.jsx';
 import { Icon } from '../../lib/icons.jsx';
 import StationMap from '../map/StationMap.jsx';
 import { toLatLng } from '../map/mapUtils.js';
-import { EmptyState, ErrorState, Photo, Skeleton, StatusBadge } from './ui.jsx';
-import { useVehicleGate } from './gate.js';
+import { EmptyState, ErrorState, Photo, Skeleton, ToneBadge } from '../../lib/primitives.jsx';
+import { useVehicleGate } from '../../lib/vehicleGate.js';
 
 export default function StationDrawer({ stationId, onClose }) {
   const detail = useAsync(
@@ -46,12 +46,12 @@ export default function StationDrawer({ stationId, onClose }) {
           <>
             <Photo src={photoForStation(station)} fallbackSrc={STATION_FALLBACK_PHOTO} alt="" className="flat" />
             <div className="card-badges" style={{ position: 'static', marginBottom: 12 }}>
-              <StatusBadge tone={station.available_vehicle_count > 0 ? 'success' : 'warning'}>
+              <ToneBadge tone={station.available_vehicle_count > 0 ? 'success' : 'warning'}>
                 {station.available_vehicle_count > 0 ? `Còn ${station.available_vehicle_count} xe` : 'Tạm hết xe'}
-              </StatusBadge>
-              <StatusBadge tone={station.available_spaces > 0 ? 'success' : 'warning'}>
+              </ToneBadge>
+              <ToneBadge tone={station.available_spaces > 0 ? 'success' : 'warning'}>
                 {station.available_spaces > 0 ? `Có ${station.available_spaces} chỗ trả` : 'Đầy chỗ trả'}
-              </StatusBadge>
+              </ToneBadge>
             </div>
             <div className="detail-grid">
               <div className="detail-row"><small>Địa chỉ</small><span>{station.address || '—'}</span></div>

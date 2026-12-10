@@ -4,7 +4,7 @@ import { useAsync } from '../../lib/useAsync.js';
 import { invalidateWallet, useWallet } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
-import { EmptyState, ErrorState } from '../landing/ui.jsx';
+import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
 import { Pagination } from './shared.jsx';
 
 const QUICK_AMOUNTS = [50000, 100000, 200000, 500000];

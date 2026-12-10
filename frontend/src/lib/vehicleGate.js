@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth, isCustomer } from '../../lib/auth.jsx';
+import { useAuth, isCustomer } from './auth.jsx';
 
 // Auth gate: never navigates away for a guest (opens the in-page modal instead),
 // but a signed-in CUSTOMER continues into the customer shell.
