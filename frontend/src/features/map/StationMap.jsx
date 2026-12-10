@@ -15,9 +15,6 @@ export default function StationMap({
   focusPosition = null,
   userPosition = null,
   destination = null,
-  originStation = null,
-  currentPosition = null,
-  routePoints = [],
   className = '',
   height,
   viewMode = null,
@@ -25,7 +22,6 @@ export default function StationMap({
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const markerLayerRef = useRef(null);
-  const trackingLayerRef = useRef(null);
   const userMarkerRef = useRef(null);
   const destinationMarkerRef = useRef(null);
   const fittedRef = useRef(false);
@@ -44,7 +40,6 @@ export default function StationMap({
       attribution: '&copy; OpenStreetMap contributors',
     }).addTo(map);
     markerLayerRef.current = L.layerGroup().addTo(map);
-    trackingLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
     const observer = new ResizeObserver(() => map.invalidateSize());
@@ -58,7 +53,6 @@ export default function StationMap({
       map.remove();
       mapRef.current = null;
       markerLayerRef.current = null;
-      trackingLayerRef.current = null;
       userMarkerRef.current = null;
       destinationMarkerRef.current = null;
       fittedRef.current = false;
@@ -116,29 +110,6 @@ export default function StationMap({
     });
     return () => { cancelAnimationFrame(frame); if (timer) clearTimeout(timer); };
   }, [viewMode]);
-
-  useEffect(() => {
-    const layer = trackingLayerRef.current;
-    if (!layer) return;
-    layer.clearLayers();
-    if (mode !== 'tracking') return;
-
-    const origin = originStation ? toLatLng(originStation) : null;
-    if (origin) {
-      L.marker(origin, {
-        icon: L.divIcon({ className: 'ev-pin-wrap', html: '<div class="ev-origin-pin">A</div>', iconSize: [34, 34], iconAnchor: [17, 17] }),
-        zIndexOffset: 700,
-      }).addTo(layer);
-    }
-    if (currentPosition) {
-      L.marker(currentPosition, {
-        icon: L.divIcon({ className: 'ev-pin-wrap', html: '<div class="ev-moving-dot"></div>', iconSize: [24, 24], iconAnchor: [12, 12] }),
-        zIndexOffset: 1000,
-      }).addTo(layer);
-    }
-    const points = (routePoints || []).filter(Boolean);
-    if (points.length > 1) L.polyline(points, { color: '#0F766E', weight: 4, opacity: 0.85 }).addTo(layer);
-  }, [mode, originStation, currentPosition, routePoints]);
 
   useEffect(() => {
     const map = mapRef.current;

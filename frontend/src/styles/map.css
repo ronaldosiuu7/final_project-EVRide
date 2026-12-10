@@ -170,11 +170,6 @@
 .ev-user-dot { width: 22px; height: 22px; border-radius: 50%; background: #14B8A6; border: 3px solid #fff; box-shadow: 0 0 0 0 rgba(20,184,166,.5); animation: ev-pulse 1.8s infinite; }
 @keyframes ev-pulse { 70% { box-shadow: 0 0 0 14px rgba(20,184,166,0); } 100% { box-shadow: 0 0 0 0 rgba(20,184,166,0); } }
 .ev-destination-dot { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #C2410C; color: #fff; font-size: .875rem; border: 2px solid #fff; }
-.ev-origin-pin { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50% 50% 50% 4px; transform: rotate(-45deg); background: #0F766E; color: #fff; font-weight: 800; font-size: .875rem; border: 2px solid #fff; }
-.ev-origin-pin::first-letter { transform: rotate(45deg); }
-.ev-moving-dot { width: 24px; height: 24px; border-radius: 50%; background: #0F766E; border: 3px solid #fff; box-shadow: 0 0 0 0 rgba(15,118,110,.5); animation: ev-moving-pulse 1.5s infinite; }
-@keyframes ev-moving-pulse { 70% { box-shadow: 0 0 0 14px rgba(15,118,110,0); } 100% { box-shadow: 0 0 0 0 rgba(15,118,110,0); } }
-
 .drawer-map { height: 220px; border-radius: 16px; overflow: hidden; border: 1px solid var(--ev-line); }
 .drawer-map .ev-map-controls { top: 8px; right: 8px; }
 .drawer-map .ev-map-controls button { min-height: 44px; min-width: 44px; font-size: .75rem; padding: 0 8px; }
