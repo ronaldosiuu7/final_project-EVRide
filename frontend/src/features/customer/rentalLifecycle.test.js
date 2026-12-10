@@ -13,6 +13,8 @@ import {
   isActiveRentalStatus,
   isIncidentRentalStatus,
   labelForRentalStatus,
+  messageForRentalError,
+  RENTAL_CONFLICT_MESSAGES,
   selectActiveRental,
   stepIndexForStatus,
   toneForRentalStatus,
@@ -273,6 +275,38 @@ describe('shared hold clock', () => {
     const remounted = mount(expiresAt);
     expect(remounted.result.current.isExpired).toBe(true);
     expect(remounted.onExpired).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('messageForRentalError', () => {
+  it('maps every booking conflict code to its exact message and follow-up href', () => {
+    expect(messageForRentalError({ code: 'VEHICLE_UNAVAILABLE' })).toEqual({ message: 'Xe vừa được người khác giữ. Chọn xe khác.', href: '/app/map' });
+    expect(messageForRentalError({ code: 'ACTIVE_RENTAL_EXISTS' })).toEqual({ message: 'Bạn đang có chuyến chưa giải quyết.', href: null });
+    expect(messageForRentalError({ code: 'VERIFIED_CCCD_REQUIRED' })).toEqual({ message: 'Cần giấy tờ đã xác minh để thuê xe.', href: '/app/profile' });
+    expect(messageForRentalError({ code: 'INSUFFICIENT_BALANCE' })).toEqual({ message: 'Số dư ví không đủ để giữ xe.', href: '/app/wallet' });
+    expect(messageForRentalError({ code: 'WALLET_UNAVAILABLE' })).toEqual({ message: 'Ví của bạn không khả dụng.', href: '/app/wallet' });
+    expect(messageForRentalError({ code: 'STATION_UNAVAILABLE' })).toEqual({ message: 'Trạm nhận xe hiện không hoạt động.', href: '/app/map' });
+    expect(messageForRentalError({ code: 'STATION_FULL' })).toEqual({ message: 'Trạm nhận xe đã đầy.', href: '/app/map' });
+    expect(Object.keys(RENTAL_CONFLICT_MESSAGES).sort()).toEqual([
+      'ACTIVE_RENTAL_EXISTS', 'INSUFFICIENT_BALANCE', 'STATION_FULL', 'STATION_UNAVAILABLE',
+      'VEHICLE_UNAVAILABLE', 'VERIFIED_CCCD_REQUIRED', 'WALLET_UNAVAILABLE',
+    ]);
+  });
+
+  it('prefers the conflict message over field errors and keeps null-link codes linkless', () => {
+    const result = messageForRentalError({ code: 'ACTIVE_RENTAL_EXISTS', fieldErrors: { x: 'Trường lỗi.' }, message: 'Lỗi khác.' });
+    expect(result).toEqual({ message: 'Bạn đang có chuyến chưa giải quyết.', href: null });
+  });
+
+  it('falls back to joined field errors, then the error message, then the default', () => {
+    expect(messageForRentalError({ code: 'UNKNOWN', fieldErrors: { a: 'Lỗi A.', b: 'Lỗi B.' }, message: 'Tin chung.' }))
+      .toEqual({ message: 'Lỗi A. Lỗi B.', href: null });
+    expect(messageForRentalError({ code: 'UNKNOWN', message: 'Tin chung.' }))
+      .toEqual({ message: 'Tin chung.', href: null });
+    expect(messageForRentalError({ code: 'UNKNOWN' })).toEqual({ message: 'Không giữ được xe.', href: null });
+    expect(messageForRentalError({})).toEqual({ message: 'Không giữ được xe.', href: null });
+    expect(messageForRentalError(null)).toEqual({ message: 'Không giữ được xe.', href: null });
+    expect(messageForRentalError(undefined)).toEqual({ message: 'Không giữ được xe.', href: null });
   });
 });
 

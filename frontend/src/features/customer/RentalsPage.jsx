@@ -9,30 +9,8 @@ import { Overlay } from '../../lib/overlay.jsx';
 import StationMap from '../map/StationMap.jsx';
 import { directionsUrlForStation, fetchAllStations, fetchStationById, fetchStationPage, fetchVehiclesForStation } from '../catalog/stationCatalog.js';
 import { toLatLng } from '../map/mapUtils.js';
-import { StatusBadge } from './shared.jsx';
-import { buildQuoteBreakdown, isIncidentRentalStatus, labelForRentalStatus, selectActiveRental, stepIndexForStatus, useHoldCountdown } from './rentalLifecycle.js';
-
-const CONFLICT_MESSAGES = {
-  VEHICLE_UNAVAILABLE: ['Xe vừa được người khác giữ. Chọn xe khác.', '/app/map'],
-  ACTIVE_RENTAL_EXISTS: ['Bạn đang có chuyến chưa giải quyết.', null],
-  VERIFIED_CCCD_REQUIRED: ['Cần giấy tờ đã xác minh để thuê xe.', '/app/profile'],
-  INSUFFICIENT_BALANCE: ['Số dư ví không đủ để giữ xe.', '/app/wallet'],
-  WALLET_UNAVAILABLE: ['Ví của bạn không khả dụng.', '/app/wallet'],
-  STATION_UNAVAILABLE: ['Trạm nhận xe hiện không hoạt động.', '/app/map'],
-  STATION_FULL: ['Trạm nhận xe đã đầy.', '/app/map'],
-};
-
-function HoldTimer({ rental, onExpired }) {
-  // onExpired re-syncs real status from server, never guesses.
-  const { label, isUrgent } = useHoldCountdown(rental.expires_at, { onExpired });
-
-  return (
-    <div className={`rent-hold-timer ${isUrgent ? 'is-urgent' : ''}`}>
-      <span>Thời gian giữ xe còn lại</span>
-      <strong role="timer" aria-live="polite">{label ?? '—'}</strong>
-    </div>
-  );
-}
+import { HoldCountdown, InvoiceSummary, StatusBadge } from './shared.jsx';
+import { buildQuoteBreakdown, isIncidentRentalStatus, labelForRentalStatus, messageForRentalError, selectActiveRental, stepIndexForStatus } from './rentalLifecycle.js';
 
 function ReturnFlow({ rental, onQuote }) {
   const [selected, setSelected] = useState(null);
@@ -125,21 +103,12 @@ function InvoiceView({ rental }) {
   const invoice = invoiceQuery.data ?? null;
 
   return (
-    <div className="rent-invoice">
-      <h3>Hóa đơn hoàn tất</h3>
-      {invoice ? (
-        <>
-          <p>Mã hóa đơn: <strong>{invoice.id}</strong></p>
-          <p>Tổng thanh toán: <strong>{formatMoney(invoice.total_amount)}</strong></p>
-          <p>Trạng thái: {invoice.status}</p>
-          <p className="rent-muted">Ngày lập: {formatDateTime(invoice.created_at)}</p>
-        </>
-      ) : <p className="rent-muted">Hóa đơn chưa được phát hành. Vui lòng thử lại sau khi nhân viên quyết toán.</p>}
+    <InvoiceSummary invoice={invoice}>
       <div className="rent-inline-actions">
         <Link className="rent-primary" to={`/app/history?rentalId=${encodeURIComponent(String(rental.id))}`}>Đánh giá chuyến đi</Link>
         <Link className="rent-secondary" to="/app">Về tổng quan</Link>
       </div>
-    </div>
+    </InvoiceSummary>
   );
 }
 
@@ -226,12 +195,10 @@ export default function RentalsPage() {
       invalidateWallet();
       setMessage({ text: 'Đã giữ xe 30 phút. Vui lòng đến trạm nhận xe.', tone: 'success' });
     } catch (error) {
-      const conflict = CONFLICT_MESSAGES[error?.code];
-      const fields = error?.fieldErrors || {};
-      const fieldText = Object.values(fields).join(' ');
+      const conflict = messageForRentalError(error);
       setMessage({
-        text: conflict ? `${conflict[0]}${conflict[1] ? ' ' : ''}` : (fieldText || error?.message || 'Không giữ được xe.'),
-        link: conflict?.[1] || null,
+        text: `${conflict.message}${conflict.href ? ' ' : ''}`,
+        link: conflict.href || null,
         tone: 'error',
       });
     } finally {
@@ -327,7 +294,7 @@ export default function RentalsPage() {
       {activeHold && (
         <section className="rent-card">
           <h2>Đang giữ xe</h2>
-          <HoldTimer rental={rental} onExpired={() => { invalidateRentals(); invalidateWallet(); }} />
+          <HoldCountdown variant="timer" expiresAt={rental.expires_at} onExpired={() => { invalidateRentals(); invalidateWallet(); }} />
           <p className="rent-muted">Mã chuyến: <strong>{rental.id}</strong> · Xe: {rental.vehicle_name || rental.vehicle_id}</p>
           <p className="rent-muted">Trạng thái: {labelForRentalStatus(status)}</p>
           {directionsUrl && (

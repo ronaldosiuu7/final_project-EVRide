@@ -1,7 +1,19 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EmptyState, ErrorState, Photo, Skeleton, ToneBadge } from './primitives.jsx';
+import {
+  BatteryMeter,
+  EmptyState,
+  ErrorState,
+  formatStationOperatingHours,
+  isLowBattery,
+  LOW_BATTERY_PERCENT,
+  Photo,
+  Skeleton,
+  StationSpacesBadge,
+  StationVehicleBadge,
+  ToneBadge,
+} from './primitives.jsx';
 
 describe('primitives (shared UI kit)', () => {
   afterEach(() => cleanup());
@@ -41,6 +53,68 @@ describe('primitives (shared UI kit)', () => {
     const { container } = render(<Skeleton count={2} />);
 
     expect(container.querySelectorAll('.skeleton-card')).toHaveLength(2);
+  });
+
+  it('isLowBattery is strict below 40 (39 low, 40 and above not)', () => {
+    expect(LOW_BATTERY_PERCENT).toBe(40);
+    expect(isLowBattery(39)).toBe(true);
+    expect(isLowBattery(40)).toBe(false);
+    expect(isLowBattery(41)).toBe(false);
+    expect(isLowBattery(100)).toBe(false);
+    expect(isLowBattery(undefined)).toBe(false);
+  });
+
+  it('BatteryMeter marks the fill low below 40 and clamps the fill to 0-100%', () => {
+    const { container, rerender } = render(<BatteryMeter batteryPercent={39} />);
+    expect(container.querySelector('.battery-fill.low')).toBeTruthy();
+    expect(container.querySelector('.battery-num').textContent).toBe('39%');
+
+    rerender(<BatteryMeter batteryPercent={40} />);
+    expect(container.querySelector('.battery-fill.low')).toBeNull();
+    expect(container.querySelector('.battery-num').textContent).toBe('40%');
+
+    rerender(<BatteryMeter batteryPercent={150} />);
+    expect(container.querySelector('.battery-fill').style.getPropertyValue('--pct')).toBe('1');
+
+    rerender(<BatteryMeter batteryPercent={0} label="—" />);
+    expect(container.querySelector('.battery-fill.low')).toBeTruthy();
+    expect(container.querySelector('.battery-num').textContent).toBe('—%');
+  });
+
+  it('formatStationOperatingHours slices to HH:MM, honours the separator, else 24/7', () => {
+    const station = { opens_at: '06:00:00', closes_at: '22:30:00' };
+    expect(formatStationOperatingHours(station)).toBe('06:00–22:30');
+    expect(formatStationOperatingHours(station, ' – ')).toBe('06:00 – 22:30');
+    expect(formatStationOperatingHours({ opens_at: '6:00', closes_at: '7:00' })).toBe('6:00–7:00');
+    expect(formatStationOperatingHours({ opens_at: '06:00:00' })).toBe('24/7');
+    expect(formatStationOperatingHours({ closes_at: '22:00:00' })).toBe('24/7');
+    expect(formatStationOperatingHours({ opens_at: '', closes_at: '' })).toBe('24/7');
+    expect(formatStationOperatingHours({})).toBe('24/7');
+  });
+
+  it('StationVehicleBadge shows remaining count above zero, else sold out', () => {
+    const { container, rerender } = render(<StationVehicleBadge station={{ available_vehicle_count: 3 }} />);
+    expect(container.querySelector('.badge-success').textContent).toBe('Còn 3 xe');
+
+    rerender(<StationVehicleBadge station={{ available_vehicle_count: 0 }} />);
+    expect(container.querySelector('.badge-warning').textContent).toBe('Tạm hết xe');
+
+    rerender(<StationVehicleBadge station={{}} />);
+    expect(container.querySelector('.badge-warning').textContent).toBe('Tạm hết xe');
+  });
+
+  it('StationSpacesBadge card variant only appears with space; detail variant always renders', () => {
+    const { container, rerender } = render(<StationSpacesBadge station={{ available_spaces: 2 }} />);
+    expect(container.querySelector('.badge-accent').textContent).toBe('Có chỗ trả');
+
+    rerender(<StationSpacesBadge station={{ available_spaces: 0 }} />);
+    expect(container.querySelector('.badge')).toBeNull();
+
+    rerender(<StationSpacesBadge station={{ available_spaces: 2 }} variant="detail" />);
+    expect(container.querySelector('.badge-success').textContent).toBe('Có 2 chỗ trả');
+
+    rerender(<StationSpacesBadge station={{ available_spaces: 0 }} variant="detail" />);
+    expect(container.querySelector('.badge-warning').textContent).toBe('Đầy chỗ trả');
   });
 
   it('Photo falls back to fallbackSrc when the primary image fails', () => {

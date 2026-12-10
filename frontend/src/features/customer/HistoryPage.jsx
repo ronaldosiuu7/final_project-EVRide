@@ -8,7 +8,7 @@ import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
 import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
 import { fetchAllStations, fetchAllVehicles, stationNameMap, vehicleNameMap } from '../catalog/stationCatalog.js';
-import { Pagination, StatusBadge } from './shared.jsx';
+import { InvoiceSummary, Pagination, StatusBadge } from './shared.jsx';
 import { labelForRentalStatus } from './rentalLifecycle.js';
 
 const FILTERS = [
@@ -128,14 +128,7 @@ function RentalDetail({ rentalId, onClose, stationNames = {}, vehicleNames = {} 
             </dl>
           </>
         )}
-        {invoice && (
-          <div className="hist-card">
-            <h3>Hóa đơn</h3>
-            <p>Mã: <strong>{invoice.id}</strong> · {invoice.status}</p>
-            <p>Tổng thanh toán: <strong>{formatMoney(invoice.total_amount)}</strong></p>
-            <p className="wal-hint">Lập lúc {formatDateTime(invoice.created_at)}</p>
-          </div>
-        )}
+        <InvoiceSummary invoice={invoice} variant="history" />
         {rental?.status === 'COMPLETED' && <ReviewBlock rentalId={rentalId} />}
       </div>
     </Overlay>

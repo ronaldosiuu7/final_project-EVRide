@@ -4,7 +4,7 @@ import { useAsync } from '../../lib/useAsync.js';
 import { formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { useAuth } from '../../lib/auth.jsx';
-import { EmptyState, ErrorState, Skeleton } from '../../lib/primitives.jsx';
+import { BatteryMeter, EmptyState, ErrorState, LOW_BATTERY_PERCENT, Skeleton } from '../../lib/primitives.jsx';
 import { RollingText, SectionHeading } from './ui.jsx';
 import { ExpandToggle, useExpandableList } from './expandable.jsx';
 
@@ -47,13 +47,7 @@ export function HowSection({ stations = [], vehicles = [], stationNames = {} } =
   const panelBattery = Math.min(100, Math.max(0, Number(panelVehicle?.battery_percent) || 0));
 
   const batteryBar = (
-    <span className={`battery ${panelBattery < 40 ? 'low' : ''}`}>
-      <Icon name="battery" size={16} />
-      <span className="battery-track">
-        <span className={`battery-fill ${panelBattery < 40 ? 'low' : ''}`} style={{ '--pct': `${panelBattery / 100}` }} />
-      </span>
-      <span className="battery-num">{panelVehicle?.battery_percent ?? '—'}%</span>
-    </span>
+    <BatteryMeter batteryPercent={panelBattery} label={panelVehicle?.battery_percent ?? '—'} />
   );
 
   const panels = [
@@ -151,7 +145,7 @@ export function HowSection({ stations = [], vehicles = [], stationNames = {} } =
 }
 
 const VALUES = [
-  { icon: 'battery', title: 'Không lo sạc pin', text: 'Phần trăm pin hiện trên từng xe trước khi giữ. Xe pin dưới 40% được đánh dấu cảnh báo rõ ràng.' },
+  { icon: 'battery', title: 'Không lo sạc pin', text: `Phần trăm pin hiện trên từng xe trước khi giữ. Xe pin dưới ${LOW_BATTERY_PERCENT}% được đánh dấu cảnh báo rõ ràng.` },
   { icon: 'receipt', title: 'Minh bạch từng phút', text: 'Giá 30 phút đầu, giá mỗi phút thêm và tiền cọc ghi trên từng xe. Trả muộn, cước chỉ tính thêm theo số phút phát sinh.' },
   { icon: 'route', title: 'Trả xe linh hoạt', text: 'Trả tại bất kỳ trạm nào còn chỗ trống, không cần quay lại đúng trạm đã lấy xe.' },
 ];

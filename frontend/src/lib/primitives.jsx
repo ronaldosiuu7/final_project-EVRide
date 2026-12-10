@@ -70,3 +70,44 @@ export function EmptyState({ title = 'Chưa có dữ liệu', text }) {
 export function ToneBadge({ tone = 'success', children }) {
   return <span className={`badge badge-${tone}`}>{children}</span>;
 }
+
+// Below this charge a vehicle is presented as low-battery (strictly <).
+export const LOW_BATTERY_PERCENT = 40;
+
+export function isLowBattery(batteryPercent) {
+  return Number(batteryPercent) < LOW_BATTERY_PERCENT;
+}
+
+// charge is clamped for the fill; the numeric reading still drives the low
+// class, so callers that pre-clamp (walkthrough panel) pass that value.
+export function BatteryMeter({ batteryPercent, label = batteryPercent }) {
+  const lowBattery = isLowBattery(batteryPercent);
+  return (
+    <span className={`battery ${lowBattery ? 'low' : ''}`}>
+      <Icon name="battery" size={16} />
+      <span className="battery-track"><span className={`battery-fill ${lowBattery ? 'low' : ''}`} style={{ '--pct': `${Math.min(100, Math.max(0, Number(batteryPercent) || 0)) / 100}` }} /></span>
+      <span className="battery-num">{label}%</span>
+    </span>
+  );
+}
+
+// Operating hours as shown on station surfaces: "HH:MM" slices, "24/7" when
+// either bound is missing. The separator differs per surface, so it is a param.
+export function formatStationOperatingHours(station, separator = '–') {
+  if (!station?.opens_at || !station?.closes_at) return '24/7';
+  return `${station.opens_at.slice(0, 5)}${separator}${station.closes_at.slice(0, 5)}`;
+}
+
+export function StationVehicleBadge({ station }) {
+  const hasVehicles = station?.available_vehicle_count > 0;
+  return <ToneBadge tone={hasVehicles ? 'success' : 'warning'}>{hasVehicles ? `Còn ${station.available_vehicle_count} xe` : 'Tạm hết xe'}</ToneBadge>;
+}
+
+export function StationSpacesBadge({ station, variant = 'card' }) {
+  if (variant === 'detail') {
+    const hasSpaces = station?.available_spaces > 0;
+    return <ToneBadge tone={hasSpaces ? 'success' : 'warning'}>{hasSpaces ? `Có ${station.available_spaces} chỗ trả` : 'Đầy chỗ trả'}</ToneBadge>;
+  }
+  if (!(station?.available_spaces > 0)) return null;
+  return <ToneBadge tone="accent">Có chỗ trả</ToneBadge>;
+}

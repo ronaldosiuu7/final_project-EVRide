@@ -10,6 +10,7 @@ import {
 } from '../catalog/stationCatalog.js';
 import { formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
+import { isLowBattery } from '../../lib/primitives.jsx';
 import { useVehicleGate } from '../../lib/vehicleGate.js';
 import MapSearchBar from './MapSearchBar.jsx';
 import StationMap from './StationMap.jsx';
@@ -117,7 +118,7 @@ export default function StationExplorerPage() {
             <div className="ev-vehicle-list">
               {vehicles.map((vehicle) => {
                 const available = vehicle.status === 'AVAILABLE';
-                const lowBattery = Number(vehicle.battery_percent) < 40;
+                const lowBattery = isLowBattery(vehicle.battery_percent);
                 return (
                   <div className="ev-vehicle" key={vehicle.id}>
                     <div className="ev-vehicle-info">

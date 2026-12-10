@@ -198,3 +198,23 @@ export function buildQuoteBreakdown(quote) {
   if (!quote) return [];
   return QUOTE_LINE_ITEMS.map(([key, label, kind]) => ({ key, label, amount: quote[key], kind }));
 }
+
+// Booking-conflict vocabulary: error code -> message + follow-up destination.
+// The rentals page owns display (alert + "Xử lý tại đây" link) and whether to
+// append the separating space before that link.
+export const RENTAL_CONFLICT_MESSAGES = {
+  VEHICLE_UNAVAILABLE: { message: 'Xe vừa được người khác giữ. Chọn xe khác.', href: '/app/map' },
+  ACTIVE_RENTAL_EXISTS: { message: 'Bạn đang có chuyến chưa giải quyết.', href: null },
+  VERIFIED_CCCD_REQUIRED: { message: 'Cần giấy tờ đã xác minh để thuê xe.', href: '/app/profile' },
+  INSUFFICIENT_BALANCE: { message: 'Số dư ví không đủ để giữ xe.', href: '/app/wallet' },
+  WALLET_UNAVAILABLE: { message: 'Ví của bạn không khả dụng.', href: '/app/wallet' },
+  STATION_UNAVAILABLE: { message: 'Trạm nhận xe hiện không hoạt động.', href: '/app/map' },
+  STATION_FULL: { message: 'Trạm nhận xe đã đầy.', href: '/app/map' },
+};
+
+export function messageForRentalError(error) {
+  const conflict = RENTAL_CONFLICT_MESSAGES[error?.code];
+  if (conflict) return conflict;
+  const fieldText = Object.values(error?.fieldErrors || {}).join(' ');
+  return { message: fieldText || error?.message || 'Không giữ được xe.', href: null };
+}

@@ -2,14 +2,14 @@ import React from 'react';
 import { formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { labelForVehicleStatus, photoForVehicle, VEHICLE_FALLBACK_PHOTO } from '../catalog/stationCatalog.js';
-import { EmptyState, ErrorState, Photo, Skeleton, ToneBadge } from '../../lib/primitives.jsx';
+import { BatteryMeter, EmptyState, ErrorState, isLowBattery, Photo, Skeleton, ToneBadge } from '../../lib/primitives.jsx';
 import { SectionHeading } from './ui.jsx';
 import { useVehicleGate } from '../../lib/vehicleGate.js';
 import { cardPointerFx } from '../../lib/pointerFx.js';
 import Marquee from './Marquee.jsx';
 
 function VehicleCard({ vehicle, stationNames, onChoose, isClone = false }) {
-  const lowBattery = Number(vehicle.battery_percent) < 40;
+  const lowBattery = isLowBattery(vehicle.battery_percent);
   const available = vehicle.status === 'AVAILABLE';
 
   return (
@@ -26,11 +26,7 @@ function VehicleCard({ vehicle, stationNames, onChoose, isClone = false }) {
       <div className="card-body">
         <h3 className="card-title">{vehicle.name}</h3>
         <div className="card-meta-row">
-          <span className={`battery ${lowBattery ? 'low' : ''}`}>
-            <Icon name="battery" size={16} />
-            <span className="battery-track"><span className={`battery-fill ${lowBattery ? 'low' : ''}`} style={{ '--pct': `${Math.min(100, Math.max(0, Number(vehicle.battery_percent) || 0)) / 100}` }} /></span>
-            <span className="battery-num">{vehicle.battery_percent}%</span>
-          </span>
+          <BatteryMeter batteryPercent={vehicle.battery_percent} />
           <span><Icon name="route" size={15} /> {vehicle.model}</span>
         </div>
         <div className="card-meta">

@@ -5,7 +5,7 @@ import { Overlay } from '../../lib/overlay.jsx';
 import { Icon } from '../../lib/icons.jsx';
 import StationMap from '../map/StationMap.jsx';
 import { toLatLng } from '../map/mapUtils.js';
-import { EmptyState, ErrorState, Photo, Skeleton, ToneBadge } from '../../lib/primitives.jsx';
+import { EmptyState, ErrorState, formatStationOperatingHours, Photo, Skeleton, StationSpacesBadge, StationVehicleBadge } from '../../lib/primitives.jsx';
 import { useVehicleGate } from '../../lib/vehicleGate.js';
 
 export default function StationDrawer({ stationId, onClose }) {
@@ -46,16 +46,12 @@ export default function StationDrawer({ stationId, onClose }) {
           <>
             <Photo src={photoForStation(station)} fallbackSrc={STATION_FALLBACK_PHOTO} alt="" className="flat" />
             <div className="card-badges" style={{ position: 'static', marginBottom: 12 }}>
-              <ToneBadge tone={station.available_vehicle_count > 0 ? 'success' : 'warning'}>
-                {station.available_vehicle_count > 0 ? `Còn ${station.available_vehicle_count} xe` : 'Tạm hết xe'}
-              </ToneBadge>
-              <ToneBadge tone={station.available_spaces > 0 ? 'success' : 'warning'}>
-                {station.available_spaces > 0 ? `Có ${station.available_spaces} chỗ trả` : 'Đầy chỗ trả'}
-              </ToneBadge>
+              <StationVehicleBadge station={station} />
+              <StationSpacesBadge station={station} variant="detail" />
             </div>
             <div className="detail-grid">
               <div className="detail-row"><small>Địa chỉ</small><span>{station.address || '—'}</span></div>
-              <div className="detail-row"><small>Giờ hoạt động</small><span>{station.opens_at && station.closes_at ? `${station.opens_at.slice(0, 5)} – ${station.closes_at.slice(0, 5)}` : '24/7'}</span></div>
+              <div className="detail-row"><small>Giờ hoạt động</small><span>{formatStationOperatingHours(station, ' – ')}</span></div>
               <div className="detail-row"><small>Sức chứa</small><span>{station.capacity ?? '—'} chỗ</span></div>
               <div className="detail-row"><small>Xe có thể thuê</small><span>{station.rentable_vehicles ?? '—'} xe</span></div>
             </div>

@@ -4,7 +4,8 @@ import { useAuth } from '../../lib/auth.jsx';
 import { invalidateDocuments, invalidateRentals, invalidateWallet, useDocuments, useRentals, useWallet } from '../../lib/customerResources.js';
 import { formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
-import { labelForRentalStatus, selectActiveRental, useHoldCountdown } from './rentalLifecycle.js';
+import { labelForRentalStatus, selectActiveRental } from './rentalLifecycle.js';
+import { HoldCountdown } from './shared.jsx';
 
 const navItems = [
   { to: '/app', label: 'Tổng quan', icon: 'grid', end: true, group: 'Chính' },
@@ -45,11 +46,6 @@ export default function CustomerLayout() {
     invalidateDocuments();
     invalidateRentals();
   }, []);
-
-  const holdCountdown = useHoldCountdown(
-    activeRental?.status === 'RESERVED' ? activeRental.expires_at : null,
-    { onExpired: loadSnapshot },
-  );
 
   useEffect(() => {
     if (!drawerOpen) return undefined;
@@ -145,9 +141,11 @@ export default function CustomerLayout() {
               <Link className="customer-active-chip" to="/app/rentals">
                 <span className="customer-active-dot" aria-hidden="true" />
                 {labelForRentalStatus(activeRental.status)}
-                {activeRental.status === 'RESERVED' && holdCountdown.label && (
-                  <strong role="timer">{holdCountdown.label}</strong>
-                )}
+                <HoldCountdown
+                  variant="chip"
+                  expiresAt={activeRental.status === 'RESERVED' ? activeRental.expires_at : null}
+                  onExpired={loadSnapshot}
+                />
               </Link>
             )}
             {kycBadge && (
