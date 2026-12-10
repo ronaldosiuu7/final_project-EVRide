@@ -5,7 +5,7 @@ import { photoForStation, STATION_FALLBACK_PHOTO } from '../catalog/stationCatal
 import { EmptyState, ErrorState, Photo, Skeleton, ToneBadge } from '../../lib/primitives.jsx';
 import { SectionHeading } from './ui.jsx';
 import { cardPointerFx } from '../../lib/pointerFx.js';
-import { useMarqueeEdgeFade } from './marqueeFade.js';
+import Marquee from './Marquee.jsx';
 
 function StationCard({ station, onOpen, isClone = false }) {
   return (
@@ -44,16 +44,7 @@ function StationCard({ station, onOpen, isClone = false }) {
 }
 
 export default function StationsSection({ state, onOpen, onRetry, total }) {
-  const marqueeRef = useMarqueeEdgeFade();
   const stations = Array.isArray(state.data) ? state.data : [];
-
-  // Seamless loop: two identical halves ([...stations, ...stations]). Tiny
-  // lists repeat so a single half still wider than the viewport — otherwise
-  // the -50% loop would reveal blank space.
-  const repeats = stations.length > 0 ? Math.max(1, Math.ceil(4 / stations.length)) : 0;
-  const halfStations = Array.from({ length: repeats }, () => stations).flat();
-  // Calm, roughly constant glide speed: longer lists get a longer cycle.
-  const marqueeDuration = Math.min(90, Math.max(38, halfStations.length * 7));
 
   return (
     <section className="section stations-section" aria-label="Trạm xe gần bạn">
@@ -75,33 +66,16 @@ export default function StationsSection({ state, onOpen, onRetry, total }) {
           <EmptyState title="Không tìm thấy trạm phù hợp" text="Thử bỏ bớt bộ lọc hoặc đổi từ khóa tìm kiếm." />
         )}
         {!state.loading && !state.error && stations.length > 0 && (
-          <div className="stations-marquee" ref={marqueeRef}>
-            <div className="stations-marquee-track" style={{ '--marquee-duration': `${marqueeDuration}s` }}>
-              {halfStations.length > 0 && (
-                <div className="stations-marquee-group">
-                  {halfStations.map((station, index) => (
-                    <StationCard
-                      key={`${station.id}-base-${index}`}
-                      station={station}
-                      onOpen={onOpen}
-                    />
-                  ))}
-                </div>
-              )}
-              {halfStations.length > 0 && (
-                <div className="stations-marquee-group" aria-hidden="true">
-                  {halfStations.map((station, index) => (
-                    <StationCard
-                      key={`${station.id}-clone-${index}`}
-                      station={station}
-                      onOpen={onOpen}
-                      isClone
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+          <Marquee
+            items={stations}
+            viewportClassName="stations-marquee"
+            trackClassName="stations-marquee-track"
+            groupClassName="stations-marquee-group"
+            cardSelector=".stations-marquee-card"
+            renderCard={(station, isClone) => (
+              <StationCard station={station} onOpen={onOpen} isClone={isClone} />
+            )}
+          />
         )}
       </div>
     </section>

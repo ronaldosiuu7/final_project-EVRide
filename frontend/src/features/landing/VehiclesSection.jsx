@@ -6,7 +6,7 @@ import { EmptyState, ErrorState, Photo, Skeleton, ToneBadge } from '../../lib/pr
 import { SectionHeading } from './ui.jsx';
 import { useVehicleGate } from '../../lib/vehicleGate.js';
 import { cardPointerFx } from '../../lib/pointerFx.js';
-import { useMarqueeEdgeFade } from './marqueeFade.js';
+import Marquee from './Marquee.jsx';
 
 function VehicleCard({ vehicle, stationNames, onChoose, isClone = false }) {
   const lowBattery = Number(vehicle.battery_percent) < 40;
@@ -61,17 +61,8 @@ function VehicleCard({ vehicle, stationNames, onChoose, isClone = false }) {
 }
 
 export default function VehiclesSection({ state, stationNames, onRetry }) {
-  const marqueeRef = useMarqueeEdgeFade();
   const chooseVehicle = useVehicleGate();
   const vehicles = Array.isArray(state.data) ? state.data : [];
-
-  // Seamless loop: two identical halves ([...vehicles, ...vehicles]). Tiny
-  // fleets repeat so a single half still wider than the viewport — otherwise
-  // the -50% loop would reveal blank space.
-  const repeats = vehicles.length > 0 ? Math.max(1, Math.ceil(4 / vehicles.length)) : 0;
-  const halfVehicles = Array.from({ length: repeats }, () => vehicles).flat();
-  // Calm, roughly constant glide speed: longer fleets get a longer cycle.
-  const marqueeDuration = Math.min(90, Math.max(38, halfVehicles.length * 7));
 
   return (
     <section className="section section-tint vehicles-section" aria-label="Dàn xe điện sẵn sàng">
@@ -87,35 +78,16 @@ export default function VehiclesSection({ state, stationNames, onRetry }) {
           <EmptyState title="Chưa có xe để hiển thị" text="Vui lòng quay lại sau hoặc chọn trạm xe khác." />
         )}
         {!state.loading && !state.error && vehicles.length > 0 && (
-          <div className="vehicles-marquee" ref={marqueeRef}>
-            <div className="vehicles-marquee-track" style={{ '--marquee-duration': `${marqueeDuration}s` }}>
-              {halfVehicles.length > 0 && (
-                <div className="vehicles-marquee-group">
-                  {halfVehicles.map((vehicle, index) => (
-                    <VehicleCard
-                      key={`${vehicle.id}-base-${index}`}
-                      vehicle={vehicle}
-                      stationNames={stationNames}
-                      onChoose={chooseVehicle}
-                    />
-                  ))}
-                </div>
-              )}
-              {halfVehicles.length > 0 && (
-                <div className="vehicles-marquee-group" aria-hidden="true">
-                  {halfVehicles.map((vehicle, index) => (
-                    <VehicleCard
-                      key={`${vehicle.id}-clone-${index}`}
-                      vehicle={vehicle}
-                      stationNames={stationNames}
-                      onChoose={chooseVehicle}
-                      isClone
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+          <Marquee
+            items={vehicles}
+            viewportClassName="vehicles-marquee"
+            trackClassName="vehicles-marquee-track"
+            groupClassName="vehicles-marquee-group"
+            cardSelector=".vehicles-marquee-card"
+            renderCard={(vehicle, isClone) => (
+              <VehicleCard vehicle={vehicle} stationNames={stationNames} onChoose={chooseVehicle} isClone={isClone} />
+            )}
+          />
         )}
       </div>
     </section>
