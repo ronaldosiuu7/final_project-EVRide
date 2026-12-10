@@ -1,14 +1,25 @@
 import React from 'react';
-import {
-  mockAnalyticsOverviewResponse,
-  mockVehicles,
-  mockStations,
-  formatVndCurrency
-} from '../../utils/mockData';
+import { formatMoney } from '../../lib/format.js';
+import { useAsync } from '../../lib/useAsync.js';
+import { adminData } from './adminData.js';
 
 const AdminDashboard = () => {
-  const overview = mockAnalyticsOverviewResponse.data;
-  const activeStationCount = mockStations.filter((s) => s.status === 'ACTIVE').length;
+  const overviewState = useAsync(({ signal }) => adminData.overview({ signal }), []);
+  const stationsState = useAsync(({ signal }) => adminData.listStations({ signal }), []);
+  const vehiclesState = useAsync(({ signal }) => adminData.listVehicles({ signal }), []);
+  const overview = overviewState.data;
+  const stations = stationsState.data ?? [];
+  const vehicles = vehiclesState.data ?? [];
+
+  if (!overview || !stationsState.data || !vehiclesState.data) {
+    return (
+      <div>
+        <h2>Tổng quan hệ thống</h2>
+      </div>
+    );
+  }
+
+  const activeStationCount = stations.filter((s) => s.status === 'ACTIVE').length;
 
   return (
     <div>
@@ -17,11 +28,11 @@ const AdminDashboard = () => {
       <div className="stats-grid">
         <div className="stat-card">
           <h4>Tổng số xe</h4>
-          <p>{mockVehicles.length}</p>
+          <p>{vehicles.length}</p>
         </div>
         <div className="stat-card">
           <h4>Tổng số trạm (Đang hoạt động)</h4>
-          <p>{mockStations.length} ({activeStationCount})</p>
+          <p>{stations.length} ({activeStationCount})</p>
         </div>
         <div className="stat-card">
           <h4>Số chuyến đã bắt đầu</h4>
@@ -29,7 +40,7 @@ const AdminDashboard = () => {
         </div>
         <div className="stat-card">
           <h4>Doanh thu</h4>
-          <p>{formatVndCurrency(overview.revenue)}</p>
+          <p>{formatMoney(overview.revenue)}</p>
         </div>
         <div className="stat-card">
           <h4>Thời lượng chuyến trung bình</h4>

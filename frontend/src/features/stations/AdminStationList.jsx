@@ -1,5 +1,6 @@
 import React from 'react';
-import { mockStations } from '../../utils/mockData';
+import { useAsync } from '../../lib/useAsync.js';
+import { adminData } from '../admin/adminData.js';
 
 const formatOperatingHours = (opensAt, closesAt) => {
   if (!opensAt && !closesAt) return '24/7';
@@ -7,6 +8,9 @@ const formatOperatingHours = (opensAt, closesAt) => {
 };
 
 const AdminStationList = () => {
+  const stationsState = useAsync(({ signal }) => adminData.listStations({ signal }), []);
+  const stations = stationsState.data ?? [];
+
   return (
     <div>
       <h2>Danh sách trạm</h2>
@@ -26,7 +30,7 @@ const AdminStationList = () => {
             </tr>
           </thead>
           <tbody>
-            {mockStations.map((station) => (
+            {stations.map((station) => (
               <tr key={station.id}>
                 <td>#{station.id}</td>
                 <td>{station.name}</td>

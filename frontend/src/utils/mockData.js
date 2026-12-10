@@ -147,9 +147,3 @@ export const mockAnalyticsOverviewResponse = {
     server_time: "2026-10-21T03:00:00Z"
   }
 };
-
-export const formatVndCurrency = (decimalString) => {
-  if (decimalString === null || decimalString === undefined) return "—";
-  const numericValue = Number(decimalString);
-  return `${numericValue.toLocaleString("vi-VN")} ₫`;
-};
