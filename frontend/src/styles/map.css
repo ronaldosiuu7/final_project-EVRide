@@ -54,6 +54,7 @@
 }
 .ev-search-input .icon { color: var(--ev-muted); flex: 0 0 auto; }
 .ev-search-input input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: .9375rem; }
+.ev-search-input:focus-within { border-color: #14B8A6; box-shadow: 0 0 0 3px rgba(20, 184, 166, .16); }
 .ev-search-input button { min-width: 44px; min-height: 44px; border: 0; background: transparent; cursor: pointer; color: var(--ev-muted); }
 .ev-search-dropdown {
   position: absolute; top: 54px; left: 0; right: 0; z-index: 900;
@@ -78,7 +79,7 @@
 .ev-search-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .ev-search-chips button {
   display: inline-flex; align-items: center; gap: 6px;
-  min-height: 38px; padding: 7px 11px; border: 1px solid var(--ev-line);
+  min-height: 44px; padding: 7px 11px; border: 1px solid var(--ev-line);
   border-radius: 999px; background: #fff; color: var(--ev-muted);
   font-size: .75rem; font-weight: 700; cursor: pointer;
 }
@@ -95,7 +96,10 @@
   background: #fff; text-align: left; cursor: pointer;
   transition: border-color 180ms var(--ev-ease), transform 180ms var(--ev-ease);
 }
-.ev-station-item:hover { border-color: var(--ev-primary); transform: translateY(-2px); }
+.ev-station-item:hover { border-color: var(--ev-primary); }
+@media (hover: hover) and (pointer: fine) {
+  .ev-station-item:hover { transform: translateY(-2px); }
+}
 .ev-station-item.is-active { border-color: var(--ev-primary); background: var(--ev-primary-soft); }
 .ev-station-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: var(--ev-primary-soft); color: var(--ev-primary); flex: 0 0 auto; }
 .ev-station-main { display: grid; gap: 2px; min-width: 0; flex: 1; }
@@ -108,15 +112,15 @@
 .ev-detail-head h2 { font-size: 1.0625rem; font-weight: 800; }
 .ev-detail-head p { margin-top: 4px; display: flex; align-items: center; gap: 5px; font-size: .75rem; color: var(--ev-muted); }
 .ev-detail-head .ev-distance { color: var(--ev-primary); font-weight: 700; }
-.ev-detail-head button { min-width: 40px; min-height: 40px; border: 0; border-radius: 10px; background: rgba(255,255,255,.7); cursor: pointer; }
+.ev-detail-head button { min-width: 44px; min-height: 44px; border: 0; border-radius: 10px; background: rgba(255,255,255,.7); cursor: pointer; }
 .ev-detail-stats { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: .75rem; color: var(--ev-muted); }
 .ev-detail-stats strong { font-size: 1rem; color: var(--ev-ink); font-variant-numeric: tabular-nums; }
 .ev-detail h3 { font-size: .9375rem; font-weight: 800; }
 .ev-detail-actions { display: flex; }
 .ev-direction {
-  display: inline-flex; align-items: center; gap: 8px; min-height: 42px;
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px;
   padding: 9px 14px; border-radius: 10px; text-decoration: none;
-  background: var(--ev-accent); color: #fff; font-size: .8125rem; font-weight: 700;
+  background: var(--ev-primary); color: #fff; font-size: .8125rem; font-weight: 700;
 }
 .ev-vehicle-list { display: grid; gap: 8px; }
 .ev-vehicle { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px; border-radius: 10px; background: #fff; }
@@ -124,7 +128,7 @@
 .ev-vehicle-info strong { font-size: .8125rem; }
 .ev-vehicle-info span { font-size: .6875rem; color: var(--ev-muted); font-variant-numeric: tabular-nums; }
 .ev-vehicle-info .ev-low { color: var(--ev-accent); font-weight: 700; }
-.ev-vehicle button { min-height: 38px; padding: 7px 11px; border: 0; border-radius: 9px; background: var(--ev-primary); color: #fff; font-size: .75rem; font-weight: 700; cursor: pointer; }
+.ev-vehicle button { min-height: 44px; padding: 7px 11px; border: 0; border-radius: 9px; background: var(--ev-primary); color: #fff; font-size: .75rem; font-weight: 700; cursor: pointer; }
 .ev-vehicle button:disabled { opacity: .5; cursor: not-allowed; }
 
 /* Opacity only — a transform here would offset Leaflet pin coordinates. */
@@ -151,7 +155,7 @@
 
 .ev-pin-wrap { background: transparent; border: 0; }
 .ev-pin {
-  width: 40px; height: 40px; border-radius: 50% 50% 50% 4px;
+  width: 44px; height: 44px; border-radius: 50% 50% 50% 4px;
   transform: rotate(-45deg); display: grid; place-items: center;
   color: #fff; font-weight: 800; font-size: .875rem; font-variant-numeric: tabular-nums;
   box-shadow: 0 6px 16px -6px rgba(15, 23, 42, .5);

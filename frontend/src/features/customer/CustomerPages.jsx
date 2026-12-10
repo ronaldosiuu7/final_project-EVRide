@@ -1,12 +1,14 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../lib/api.js';
+import { useAsync } from '../../lib/useAsync.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
-import { toLatLng } from '../map/mapUtils.js';
+import { directionsUrlForStation, fetchAllVehicles, fetchStationById, vehicleNameMap } from '../catalog/stationCatalog.js';
 import { ErrorState } from '../landing/ui.jsx';
-import { ACTIVE_RENTAL_STATUSES as ACTIVE_STATUSES, HoldCountdown, StatusBadge } from './shared.jsx';
-const INCIDENT_STATUSES = ['STOLEN', 'INCIDENT_PENDING'];
+import { HoldCountdown, StatusBadge } from './shared.jsx';
+import { isActiveRentalStatus, isIncidentRentalStatus, selectActiveRental } from './rentalLifecycle.js';
+import { cardPointerFx } from '../../lib/pointerFx.js';
 
 function promoDiscount(promo) {
   if (!promo) return '';
@@ -16,71 +18,59 @@ function promoDiscount(promo) {
 }
 
 export function CustomerOverview() {
-  const [rentals, setRentals] = useState([]);
-  const [meta, setMeta] = useState({});
-  const [wallet, setWallet] = useState(null);
-  const [walletOk, setWalletOk] = useState(false);
-  const [documents, setDocuments] = useState(null);
-  const [promotions, setPromotions] = useState([]);
-  const [vehicleNames, setVehicleNames] = useState({});
-  const [promosOk, setPromosOk] = useState(false);
-  const [rentalsOk, setRentalsOk] = useState(false);
-  const [rentalsError, setRentalsError] = useState(null);
-  const [origin, setOrigin] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const rentalsQuery = useAsync(
+    ({ signal }) => api.getRentals({ page: 1, page_size: 20 }, { signal }),
+    [],
+  );
+  const walletQuery = useAsync(({ signal }) => api.getWallet({ signal }), []);
+  const documentsQuery = useAsync(
+    ({ signal }) => api.getDocuments({ page: 1, page_size: 100 }, { signal }),
+    [],
+  );
+  const promotionsQuery = useAsync(
+    ({ signal }) => api.promotions(undefined, { signal }),
+    [],
+  );
+  const vehicleNamesQuery = useAsync(
+    async ({ signal }) => vehicleNameMap(await fetchAllVehicles({ signal })),
+    [],
+  );
 
-  const loadAll = useCallback((silent = false) => {
-    if (!silent) setLoading(true);
-    Promise.allSettled([
-      api.getRentals({ page: 1, page_size: 20 }),
-      api.getWallet(),
-      api.getDocuments({ page: 1, page_size: 100 }),
-      api.promotions(undefined),
-      api.vehicles({ page: 1, page_size: 100 }),
-    ]).then(([rentalsRes, walletRes, docsRes, promosRes, vehiclesRes]) => {
-      if (rentalsRes.status === 'fulfilled') {
-        setRentals(rentalsRes.value.data || []);
-        setMeta(rentalsRes.value.meta || {});
-        setRentalsOk(true);
-        setRentalsError(null);
-      } else {
-        setRentalsOk(false);
-        setRentalsError(rentalsRes.reason || new Error('Không tải được chuyến xe.'));
-      }
-      if (walletRes.status === 'fulfilled') {
-        setWallet(walletRes.value.data || null);
-        setWalletOk(true);
-      } else setWalletOk(false);
-      if (docsRes.status === 'fulfilled') setDocuments(docsRes.value.data || []);
-      if (promosRes.status === 'fulfilled') {
-        setPromotions(promosRes.value.data || []);
-        setPromosOk(true);
-      } else setPromosOk(false);
-      if (vehiclesRes.status === 'fulfilled') {
-        setVehicleNames(Object.fromEntries((vehiclesRes.value.data || []).map((v) => [String(v.id), v.name])));
-      }
-      setLoading(false);
-    });
-  }, []);
+  const rentals = rentalsQuery.data ?? [];
+  const meta = rentalsQuery.meta ?? {};
+  const wallet = walletQuery.data ?? null;
+  const walletOk = walletQuery.data != null && !walletQuery.error;
+  const documents = documentsQuery.data ?? null;
+  const promotions = promotionsQuery.data ?? [];
+  const promosOk = promotionsQuery.data != null && !promotionsQuery.error;
+  const vehicleNames = vehicleNamesQuery.data ?? {};
+  const rentalsOk = rentalsQuery.data != null && !rentalsQuery.error;
+  const rentalsError = rentalsQuery.error;
+  const loading = [rentalsQuery, walletQuery, documentsQuery, promotionsQuery, vehicleNamesQuery]
+    .some((query) => query.loading && query.data == null);
 
-  useEffect(() => { loadAll(); }, [loadAll]);
+  const loadAll = () => {
+    rentalsQuery.reload();
+    walletQuery.reload();
+    documentsQuery.reload();
+    promotionsQuery.reload();
+    vehicleNamesQuery.reload();
+  };
 
-  const activeRental = rentals.find((item) => ACTIVE_STATUSES.includes(item.status)) || null;
+  const activeRental = selectActiveRental(rentals);
+  const activeIncident = isIncidentRentalStatus(activeRental?.status);
 
-  useEffect(() => {
-    setOrigin(null);
-    if (!activeRental?.pickup_station_id) return undefined;
-    let alive = true;
-    api.station(activeRental.pickup_station_id)
-      .then(({ data }) => { if (alive) setOrigin(data); })
-      .catch(() => { if (alive) setOrigin(null); });
-    return () => { alive = false; };
-  }, [activeRental?.id, activeRental?.pickup_station_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const originQuery = useAsync(
+    ({ signal }) => fetchStationById(activeRental.pickup_station_id, { signal }),
+    [activeRental?.id, activeRental?.pickup_station_id],
+    { enabled: Boolean(activeRental?.pickup_station_id) },
+  );
+  const origin = originQuery.loading ? null : originQuery.data ?? null;
 
-  const recentTrips = rentals.filter((item) => !ACTIVE_STATUSES.includes(item.status)).slice(0, 5);
+  const recentTrips = rentals.filter((item) => !isActiveRentalStatus(item.status)).slice(0, 5);
   const verified = documents?.some((doc) => doc.verified_status === 'VERIFIED');
   const pendingKyc = documents?.some((doc) => doc.verified_status === 'PENDING');
-  const coords = toLatLng(origin);
+  const directionsUrl = directionsUrlForStation(origin);
   const totalTrips = meta?.total != null ? Number(meta.total) : null;
 
   return (
@@ -113,7 +103,7 @@ export function CustomerOverview() {
       )}
 
       {!loading && rentalsOk && activeRental && (
-        <section className={`dash-hero${INCIDENT_STATUSES.includes(activeRental.status) ? ' is-incident' : ''}`} aria-label="Chuyến xe đang hoạt động">
+        <section className={`dash-hero${activeIncident ? ' is-incident' : ''}`} aria-label="Chuyến xe đang hoạt động">
           <div className="dash-hero-main">
             <StatusBadge status={activeRental.status} />
             <h2>{activeRental.vehicle_name || 'Xe của bạn'} · Mã chuyến {activeRental.id}</h2>
@@ -122,23 +112,23 @@ export function CustomerOverview() {
               {activeRental.actual_start_time ? ` · Bắt đầu ${formatDateTime(activeRental.actual_start_time)}` : ''}
               {activeRental.elapsed_seconds != null && activeRental.status !== 'RESERVED' ? ` · Đã đi ${Math.round(activeRental.elapsed_seconds / 60)} phút` : ''}
             </p>
-            {INCIDENT_STATUSES.includes(activeRental.status) && (
+            {activeIncident && (
               <p className="dash-hero-sub">
                 Chuyến này đang bị chặn thuê mới cho đến khi hồ sơ sự cố được giải quyết. Nghĩa vụ bồi thường (nếu có) được nhân viên chốt theo quy trình. Liên hệ Hỗ trợ để biết chi tiết hồ sơ của bạn.
               </p>
             )}
             <div className="dash-hero-actions">
-              {INCIDENT_STATUSES.includes(activeRental.status) ? (
+              {activeIncident ? (
                 <Link className="customer-primary-link" to="/app/support"><Icon name="messageCircle" size={16} /> Liên hệ Hỗ trợ về sự cố</Link>
               ) : (
                 <Link className="customer-primary-link" to="/app/rentals">
                   {activeRental.status === 'IN_RENT' ? 'Xem chuyến đi / Trả xe' : 'Xem chuyến đi'} <Icon name="arrowRight" size={16} />
                 </Link>
               )}
-              {activeRental.status === 'RESERVED' && coords && (
+              {activeRental.status === 'RESERVED' && directionsUrl && (
                 <a
                   className="customer-secondary-link"
-                  href={`https://www.google.com/maps/dir/?api=1&destination=${coords.join(',')}`}
+                  href={directionsUrl}
                   target="_blank" rel="noopener noreferrer"
                 >
                   <Icon name="route" size={16} /> Chỉ đường tới trạm nhận
@@ -147,7 +137,7 @@ export function CustomerOverview() {
             </div>
           </div>
           {activeRental.status === 'RESERVED' && (
-            <HoldCountdown expiresAt={activeRental.expires_at} rentalId={activeRental.id} onExpired={() => loadAll(true)} />
+            <HoldCountdown expiresAt={activeRental.expires_at} onExpired={() => loadAll()} />
           )}
         </section>
       )}
@@ -172,17 +162,17 @@ export function CustomerOverview() {
       {!loading && (
         <>
           <div className="dash-kpis ev-stagger" aria-label="Chỉ số cá nhân">
-            <Link className="dash-kpi" to="/app/wallet">
+            <Link className="dash-kpi ev-spotlight" to="/app/wallet" {...cardPointerFx}>
               <span className="dash-kpi-label">Số dư ví</span>
               <strong>{walletOk && wallet ? formatMoney(wallet.balance) : '—'}</strong>
               <small>{walletOk ? (wallet?.status || 'Khả dụng') : 'Xem tại Ví'}</small>
             </Link>
-            <Link className="dash-kpi" to="/app/profile?tab=documents">
+            <Link className="dash-kpi ev-spotlight" to="/app/profile?tab=documents" {...cardPointerFx}>
               <span className="dash-kpi-label">Giấy tờ KYC</span>
               <strong>{documents == null ? '—' : verified ? 'Đã xác minh' : pendingKyc ? 'Chờ duyệt' : 'Chưa có'}</strong>
               <small>{verified ? 'Đủ điều kiện thuê xe' : 'Hoàn thiện để thuê xe'}</small>
             </Link>
-            <Link className="dash-kpi" to="/app/history">
+            <Link className="dash-kpi ev-spotlight" to="/app/history" {...cardPointerFx}>
               <span className="dash-kpi-label">Chuyến đã thuê</span>
               <strong>{!rentalsOk ? '—' : (totalTrips != null && Number.isFinite(totalTrips) ? totalTrips : rentals.length)}</strong>
               <small>{rentalsOk ? 'Lịch sử & hóa đơn' : 'Chưa tải được'}</small>
@@ -201,7 +191,27 @@ export function CustomerOverview() {
                 <Link className="dash-panel-link" to="/app/history">Tất cả <Icon name="arrowRight" size={14} /></Link>
               </div>
               {recentTrips.length === 0 ? (
-                <p className="customer-muted">Chưa có chuyến hoàn tất nào. Chuyến đầu tiên của bạn sẽ hiện tại đây.</p>
+                <div className="dash-empty">
+                  <p className="customer-muted">Chưa có chuyến hoàn tất nào. Chuyến đầu tiên của bạn sẽ hiện tại đây.</p>
+                  <ul className="dash-next-steps">
+                    <li className={verified ? 'is-done' : ''}>
+                      <Icon name={verified ? 'checkCircle' : 'idCard'} size={18} />
+                      <span>
+                        <strong>Giấy tờ xác minh</strong>
+                        <small>{verified ? 'Đã xác minh — đủ điều kiện thuê xe' : pendingKyc ? 'Đang chờ duyệt' : 'Cần hoàn thiện trước lần thuê đầu tiên'}</small>
+                      </span>
+                      {!verified && <Link to="/app/profile?tab=documents">Hoàn thiện</Link>}
+                    </li>
+                    <li className={walletOk && wallet && Number(wallet.balance) > 0 ? 'is-done' : ''}>
+                      <Icon name="wallet" size={18} />
+                      <span>
+                        <strong>Số dư ví</strong>
+                        <small>{walletOk && wallet ? `Hiện có ${formatMoney(wallet.balance)}` : 'Chưa tải được số dư'}</small>
+                      </span>
+                      <Link to="/app/wallet">Xem ví</Link>
+                    </li>
+                  </ul>
+                </div>
               ) : (
                 <ul className="dash-recent">
                   {recentTrips.map((item) => (
@@ -246,19 +256,3 @@ export function CustomerOverview() {
   );
 }
 
-export function PhasePlaceholder({ title, description, phase, icon = 'grid' }) {
-  return (
-    <div className="customer-page">
-      <header className="customer-page-head">
-        <h1>{title}</h1>
-        <p>{description}</p>
-      </header>
-      <section className="customer-placeholder">
-        <span className="customer-card-icon"><Icon name={icon} size={26} /></span>
-        <h2>Đang chuẩn bị</h2>
-        <p>Nội dung này sẽ được triển khai ở <strong>{phase}</strong> của Issue #15.</p>
-        <Link className="customer-secondary-link" to="/app">Quay về Tổng quan</Link>
-      </section>
-    </div>
-  );
-}

@@ -1,73 +1,56 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { api } from '../../lib/api.js';
+import React, { useMemo, useState } from 'react';
+import { useAsync } from '../../lib/useAsync.js';
+import {
+  directionsUrlForStation,
+  fetchAllStations,
+  fetchVehiclesForStation,
+  filterStationsByQuickFilter,
+  labelForVehicleStatus,
+  sortStationsByDistance,
+} from '../catalog/stationCatalog.js';
 import { formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
-import AuthModal from '../landing/AuthModal.jsx';
 import { useVehicleGate } from '../landing/gate.js';
 import MapSearchBar from './MapSearchBar.jsx';
 import StationMap from './StationMap.jsx';
 import { formatDistance, haversine, toLatLng } from './mapUtils.js';
 
-const STATUS_LABELS = {
-  AVAILABLE: 'Sẵn sàng',
-  RESERVED: 'Đã giữ xe',
-  IN_RENT: 'Đang thuê',
-  MAINTENANCE: 'Đang bảo trì',
-};
-
 export default function StationExplorerPage() {
-  const [stations, setStations] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
   const [filters, setFilters] = useState({ quick: 'all', sortNearest: false });
   const [selectedId, setSelectedId] = useState(null);
-  const [vehicles, setVehicles] = useState([]);
-  const [vehiclesLoading, setVehiclesLoading] = useState(false);
+  const stationsQuery = useAsync(
+    ({ signal }) => fetchAllStations({ signal }),
+    [],
+  );
+  const stations = stationsQuery.data ?? [];
+  const loading = stationsQuery.loading;
+  const error = stationsQuery.error;
+  const vehiclesQuery = useAsync(
+    ({ signal }) => fetchVehiclesForStation(selectedId, { signal }),
+    [selectedId],
+    { enabled: Boolean(selectedId) },
+  );
+  const vehicles = vehiclesQuery.loading ? [] : vehiclesQuery.data ?? [];
+  const vehiclesLoading = vehiclesQuery.loading;
   const [userPosition, setUserPosition] = useState(null);
   const [destination, setDestination] = useState(null);
   const [focusPosition, setFocusPosition] = useState(null);
   const [mobileView, setMobileView] = useState('map');
   const chooseVehicle = useVehicleGate();
 
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    api.stations({ page: 1, page_size: 100 }, { signal: controller.signal })
-      .then(({ data }) => { setStations(data || []); setLoading(false); })
-      .catch((err) => { if (err?.name !== 'AbortError') { setError(err); setLoading(false); } });
-    return () => controller.abort();
-  }, []);
-
   const reference = destination || userPosition;
 
   const visibleStations = useMemo(() => {
-    let list = stations.filter((station) => {
-      if (filters.quick === 'available') return Number(station.available_vehicle_count) > 0;
-      if (filters.quick === 'return') return Number(station.available_spaces) > 0;
-      return true;
-    });
+    let list = filterStationsByQuickFilter(stations, filters.quick);
     if (filters.sortNearest && reference) {
-      list = [...list].sort((a, b) => {
-        const da = haversine(reference, toLatLng(a));
-        const db = haversine(reference, toLatLng(b));
-        return (da ?? Infinity) - (db ?? Infinity);
-      });
+      list = sortStationsByDistance(list, reference);
     }
     return list;
   }, [stations, filters, reference]);
 
   const selectedStation = stations.find((station) => String(station.id) === String(selectedId)) || null;
+  const directionsUrl = directionsUrlForStation(selectedStation);
   const selectedDistance = selectedStation && reference ? haversine(reference, toLatLng(selectedStation)) : null;
-
-  useEffect(() => {
-    if (!selectedId) { setVehicles([]); return undefined; }
-    const controller = new AbortController();
-    setVehiclesLoading(true);
-    api.stationVehicles(selectedId, undefined, { signal: controller.signal })
-      .then(({ data }) => { setVehicles(data || []); setVehiclesLoading(false); })
-      .catch((err) => { if (err?.name !== 'AbortError') setVehiclesLoading(false); });
-    return () => controller.abort();
-  }, [selectedId]);
 
   const selectStation = (station) => {
     setSelectedId(station.id);
@@ -117,14 +100,16 @@ export default function StationExplorerPage() {
               <span><strong>{selectedStation.available_spaces ?? 0}</strong> chỗ trả trống</span>
             </div>
             <div className="ev-detail-actions">
-              <a
-                className="ev-direction"
-                href={`https://www.google.com/maps/dir/?api=1&destination=${toLatLng(selectedStation)?.join(',')}`}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <Icon name="route" size={16} /> Chỉ đường
-              </a>
+              {directionsUrl && (
+                <a
+                  className="ev-direction"
+                  href={directionsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <Icon name="route" size={16} /> Chỉ đường
+                </a>
+              )}
             </div>
             <h3>Xe tại trạm</h3>
             {vehiclesLoading && <p className="ev-muted">Đang tải xe…</p>}
@@ -137,7 +122,7 @@ export default function StationExplorerPage() {
                   <div className="ev-vehicle" key={vehicle.id}>
                     <div className="ev-vehicle-info">
                       <strong>{vehicle.name}</strong>
-                      <span className={lowBattery ? 'ev-low' : ''}>PIN {vehicle.battery_percent}% · {STATUS_LABELS[vehicle.status] || vehicle.status}</span>
+                      <span className={lowBattery ? 'ev-low' : ''}>PIN {vehicle.battery_percent}% · {labelForVehicleStatus(vehicle.status)}</span>
                       <span>{formatMoney(vehicle.first_30_minutes_price)} / 30 phút</span>
                     </div>
                     <button type="button" disabled={!available} onClick={() => chooseVehicle(vehicle)}>
@@ -197,8 +182,6 @@ export default function StationExplorerPage() {
           viewMode={mobileView}
         />
       </section>
-
-      <AuthModal />
     </div>
   );
 }

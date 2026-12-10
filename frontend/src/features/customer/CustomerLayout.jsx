@@ -2,9 +2,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth.jsx';
 import { api } from '../../lib/api.js';
+import { useAsync } from '../../lib/useAsync.js';
 import { formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
-import { ACTIVE_RENTAL_STATUSES, RENTAL_STATUS_LABELS, formatHoldCountdown as holdCountdown } from './shared.jsx';
+import { labelForRentalStatus, selectActiveRental, useHoldCountdown } from './rentalLifecycle.js';
 
 const navItems = [
   { to: '/app', label: 'Tổng quan', icon: 'grid', end: true, group: 'Chính' },
@@ -22,52 +23,42 @@ export default function CustomerLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [walletBalance, setWalletBalance] = useState(null);
-  const [kycBadge, setKycBadge] = useState(null);
-  const [activeRental, setActiveRental] = useState(null);
-  const [now, setNow] = useState(Date.now());
   const toggleRef = useRef(null);
   const drawerRef = useRef(null);
 
   // Topbar snapshot: wallet + KYC + active trip. Failures are non-blocking —
   // the destination page owns the full error/retry state. Refetched on every
   // route change so top-up / KYC submission / cancel are reflected without F5.
-  const expiredRef = useRef(null);
+  const walletQuery = useAsync(
+    async ({ signal }) => (await api.getWallet({ signal })).data?.balance ?? null,
+    [location.pathname],
+  );
+  const documentsQuery = useAsync(
+    async ({ signal }) => {
+      const docs = (await api.getDocuments({ page: 1, page_size: 100 }, { signal })).data || [];
+      return docs.some((d) => d.verified_status === 'VERIFIED')
+        ? null
+        : (docs.some((d) => d.verified_status === 'PENDING') ? 'Chờ duyệt' : 'Chưa xác minh');
+    },
+    [location.pathname],
+  );
+  const rentalsQuery = useAsync(
+    async ({ signal }) => selectActiveRental((await api.getRentals({ page: 1, page_size: 20 }, { signal })).data || []),
+    [location.pathname],
+  );
+  const walletBalance = walletQuery.data ?? null;
+  const kycBadge = documentsQuery.data ?? null;
+  const activeRental = rentalsQuery.data ?? null;
   const loadSnapshot = useCallback(() => {
-    Promise.allSettled([
-      api.getWallet(),
-      api.getDocuments({ page: 1, page_size: 100 }),
-      api.getRentals({ page: 1, page_size: 20 }),
-    ]).then(([walletRes, docsRes, rentalsRes]) => {
-      if (walletRes.status === 'fulfilled') setWalletBalance(walletRes.value.data?.balance ?? null);
-      if (docsRes.status === 'fulfilled') {
-        const docs = docsRes.value.data || [];
-        setKycBadge(docs.some((d) => d.verified_status === 'VERIFIED')
-          ? null
-          : (docs.some((d) => d.verified_status === 'PENDING') ? 'Chờ duyệt' : 'Chưa xác minh'));
-      }
-      if (rentalsRes.status === 'fulfilled') {
-        setActiveRental((rentalsRes.value.data || []).find((r) => ACTIVE_RENTAL_STATUSES.includes(r.status)) || null);
-      }
-    });
-  }, []);
+    walletQuery.reload();
+    documentsQuery.reload();
+    rentalsQuery.reload();
+  }, [walletQuery.reload, documentsQuery.reload, rentalsQuery.reload]);
 
-  useEffect(() => { loadSnapshot(); }, [loadSnapshot, location.pathname]);
-
-  useEffect(() => {
-    if (activeRental?.status !== 'RESERVED') return undefined;
-    setNow(Date.now());
-    const timer = setInterval(() => {
-      const nowMs = Date.now();
-      setNow(nowMs);
-      const expires = Date.parse(activeRental.expires_at || '');
-      if (Number.isFinite(expires) && nowMs >= expires && expiredRef.current !== activeRental.id) {
-        expiredRef.current = activeRental.id;
-        loadSnapshot();
-      }
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [activeRental?.status, activeRental?.id, activeRental?.expires_at, loadSnapshot]);
+  const holdCountdown = useHoldCountdown(
+    activeRental?.status === 'RESERVED' ? activeRental.expires_at : null,
+    { onExpired: loadSnapshot },
+  );
 
   useEffect(() => {
     if (!drawerOpen) return undefined;
@@ -105,7 +96,7 @@ export default function CustomerLayout() {
             <Icon name={item.icon} size={18} />
             <span className="customer-nav-label">{item.label}</span>
             {item.to === '/app/rentals' && activeRental && (
-              <span className="customer-nav-dot" role="img" aria-label={`Đang có chuyến: ${RENTAL_STATUS_LABELS[activeRental.status] || ''}`} />
+              <span className="customer-nav-dot" role="img" aria-label={`Đang có chuyến: ${labelForRentalStatus(activeRental.status)}`} />
             )}
           </NavLink>
         </React.Fragment>
@@ -140,7 +131,6 @@ export default function CustomerLayout() {
               <small>{kycBadge || 'Khách hàng EVRide'}</small>
             </span>
           </div>
-          <Link className="customer-back-link" to="/"><Icon name="arrowRight" size={16} /> <span className="customer-nav-label">Về Landing Page</span></Link>
           <button className="customer-logout" type="button" onClick={handleLogout}><Icon name="logout" size={17} /> <span className="customer-nav-label">Đăng xuất</span></button>
         </div>
       </aside>
@@ -163,9 +153,9 @@ export default function CustomerLayout() {
             {activeRental && (
               <Link className="customer-active-chip" to="/app/rentals">
                 <span className="customer-active-dot" aria-hidden="true" />
-                {RENTAL_STATUS_LABELS[activeRental.status] || activeRental.status}
-                {activeRental.status === 'RESERVED' && holdCountdown(activeRental.expires_at, now) && (
-                  <strong role="timer">{holdCountdown(activeRental.expires_at, now)}</strong>
+                {labelForRentalStatus(activeRental.status)}
+                {activeRental.status === 'RESERVED' && holdCountdown.label && (
+                  <strong role="timer">{holdCountdown.label}</strong>
                 )}
               </Link>
             )}
@@ -242,7 +232,6 @@ export default function CustomerLayout() {
         </div>
         <nav className="customer-nav" aria-label="Điều hướng khách hàng di động">{navLinks(true)}</nav>
         <div className="customer-sidebar-foot">
-          <Link className="customer-back-link" to="/" onClick={() => setDrawerOpen(false)}><Icon name="home" size={16} /> Về Landing Page</Link>
           <button className="customer-logout" type="button" onClick={handleLogout}><Icon name="logout" size={17} /> Đăng xuất</button>
         </div>
       </div>

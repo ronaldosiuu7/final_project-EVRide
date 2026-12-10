@@ -1,0 +1,310 @@
+// @vitest-environment jsdom
+import { act, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  ACTIVE_RENTAL_STATUSES,
+  HOLD_URGENT_THRESHOLD_MS,
+  INCIDENT_RENTAL_STATUSES,
+  RENTAL_STATUS_LABELS,
+  RENTAL_STATUS_TONE,
+  buildQuoteBreakdown,
+  formatHoldCountdown,
+  holdRemainingMs,
+  isActiveRentalStatus,
+  isIncidentRentalStatus,
+  labelForRentalStatus,
+  selectActiveRental,
+  stepIndexForStatus,
+  toneForRentalStatus,
+  useHoldCountdown,
+} from './rentalLifecycle.js';
+
+// Backend rental vocabulary (backend/app/models.py RentalStatus).
+const BACKEND_STATUSES = [
+  'RESERVED', 'IN_RENT', 'RETURN_PENDING', 'STOLEN', 'INCIDENT_PENDING',
+  'CLOSED_INCIDENT', 'COMPLETED', 'CANCELLED', 'EXPIRED',
+];
+
+describe('rental status vocabulary', () => {
+  it('labels and tones every backend status exactly once', () => {
+    expect(Object.keys(RENTAL_STATUS_LABELS).sort()).toEqual([...BACKEND_STATUSES].sort());
+    expect(Object.keys(RENTAL_STATUS_TONE).sort()).toEqual([...BACKEND_STATUSES].sort());
+    for (const status of BACKEND_STATUSES) {
+      expect(RENTAL_STATUS_LABELS[status]).toBeTruthy();
+      expect(RENTAL_STATUS_TONE[status]).toBeTruthy();
+    }
+  });
+
+  it('uses the single canonical RETURN_PENDING wording', () => {
+    expect(RENTAL_STATUS_LABELS.RETURN_PENDING).toBe('Chờ nhân viên tiếp nhận');
+    expect(labelForRentalStatus('RETURN_PENDING')).toBe('Chờ nhân viên tiếp nhận');
+  });
+
+  it('falls back to the raw status for unknown labels and neutral for tones', () => {
+    expect(labelForRentalStatus('WHATEVER')).toBe('WHATEVER');
+    expect(toneForRentalStatus('WHATEVER')).toBe('neutral');
+    expect(toneForRentalStatus('STOLEN')).toBe('danger');
+  });
+});
+
+describe('active/incident selection', () => {
+  it('matches the active set and incident subset', () => {
+    expect(ACTIVE_RENTAL_STATUSES).toEqual(['RESERVED', 'IN_RENT', 'RETURN_PENDING', 'STOLEN', 'INCIDENT_PENDING']);
+    expect(INCIDENT_RENTAL_STATUSES).toEqual(['STOLEN', 'INCIDENT_PENDING']);
+    expect(isActiveRentalStatus('IN_RENT')).toBe(true);
+    expect(isActiveRentalStatus('COMPLETED')).toBe(false);
+    expect(isIncidentRentalStatus('STOLEN')).toBe(true);
+    expect(isIncidentRentalStatus('RESERVED')).toBe(false);
+  });
+
+  it('selects the first active rental in list order, else null', () => {
+    const rentals = [
+      { id: 1, status: 'COMPLETED' },
+      { id: 2, status: 'IN_RENT' },
+      { id: 3, status: 'RESERVED' },
+    ];
+    expect(selectActiveRental(rentals)).toBe(rentals[1]);
+    expect(selectActiveRental([{ id: 4, status: 'CANCELLED' }])).toBeNull();
+    expect(selectActiveRental([])).toBeNull();
+    expect(selectActiveRental(undefined)).toBeNull();
+  });
+});
+
+describe('stepIndexForStatus', () => {
+  it('maps each status to the rentals stepper position', () => {
+    expect(stepIndexForStatus('RESERVED')).toBe(0);
+    expect(stepIndexForStatus('IN_RENT')).toBe(1);
+    expect(stepIndexForStatus('STOLEN')).toBe(1);
+    expect(stepIndexForStatus('INCIDENT_PENDING')).toBe(1);
+    expect(stepIndexForStatus('RETURN_PENDING')).toBe(2);
+    expect(stepIndexForStatus('COMPLETED')).toBe(3);
+  });
+
+  it('keeps terminal and unknown statuses at -1', () => {
+    for (const status of ['CANCELLED', 'EXPIRED', 'CLOSED_INCIDENT', 'NOPE', undefined, null]) {
+      expect(stepIndexForStatus(status)).toBe(-1);
+    }
+  });
+});
+
+describe('hold countdown pure helpers', () => {
+  const expiresAt = '2026-12-10T10:00:00.000Z';
+  const expiresMs = Date.parse(expiresAt);
+
+  it('computes remaining ms clamped at zero, null for invalid input', () => {
+    expect(holdRemainingMs(expiresAt, expiresMs - 61000)).toBe(61000);
+    expect(holdRemainingMs(expiresAt, expiresMs)).toBe(0);
+    expect(holdRemainingMs(expiresAt, expiresMs + 5000)).toBe(0);
+    expect(holdRemainingMs('not-a-date', expiresMs)).toBeNull();
+    expect(holdRemainingMs('', expiresMs)).toBeNull();
+    expect(holdRemainingMs(undefined, expiresMs)).toBeNull();
+    expect(holdRemainingMs(null, expiresMs)).toBeNull();
+  });
+
+  it('formats mm:ss with padded minutes and seconds, null when invalid', () => {
+    expect(formatHoldCountdown(expiresAt, expiresMs - 61000)).toBe('01:01');
+    expect(formatHoldCountdown(expiresAt, expiresMs - 9000)).toBe('00:09');
+    expect(formatHoldCountdown(expiresAt, expiresMs - 3600000)).toBe('60:00');
+    expect(formatHoldCountdown(expiresAt, expiresMs + 1000)).toBe('00:00');
+    expect(formatHoldCountdown('junk', expiresMs)).toBeNull();
+  });
+
+  it('exposes the urgent threshold both countdowns used', () => {
+    expect(HOLD_URGENT_THRESHOLD_MS).toBe(300000);
+  });
+});
+
+describe('useHoldCountdown', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('ticks every second, flips urgent below the threshold, and expires once', () => {
+    vi.useFakeTimers();
+    const base = Date.parse('2026-12-10T10:00:00.000Z');
+    vi.setSystemTime(base);
+    const onExpired = vi.fn();
+    const expiresAt = new Date(base + 301000).toISOString();
+    const { result, unmount } = renderHook(() => useHoldCountdown(expiresAt, { onExpired }));
+
+    expect(result.current.label).toBe('05:01');
+    expect(result.current.isUrgent).toBe(false);
+    expect(result.current.isExpired).toBe(false);
+
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(result.current.label).toBe('04:59');
+    expect(result.current.isUrgent).toBe(true);
+    expect(onExpired).not.toHaveBeenCalled();
+
+    act(() => { vi.advanceTimersByTime(299000); });
+    expect(result.current.label).toBe('00:00');
+    expect(result.current.isExpired).toBe(true);
+    expect(onExpired).toHaveBeenCalledTimes(1);
+
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(onExpired).toHaveBeenCalledTimes(1);
+
+    unmount();
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(onExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it('resets expiry when expiresAt changes and stays null for invalid input', () => {
+    vi.useFakeTimers();
+    const base = Date.parse('2026-12-10T10:00:00.000Z');
+    vi.setSystemTime(base);
+    const onExpired = vi.fn();
+    const first = new Date(base + 1000).toISOString();
+    const second = new Date(base + 60000).toISOString();
+    const { result, rerender, unmount } = renderHook(
+      ({ expiresAt }) => useHoldCountdown(expiresAt, { onExpired }),
+      { initialProps: { expiresAt: first } },
+    );
+
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(onExpired).toHaveBeenCalledTimes(1);
+
+    rerender({ expiresAt: second });
+    expect(result.current.isExpired).toBe(false);
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(onExpired).toHaveBeenCalledTimes(1);
+
+    rerender({ expiresAt: 'junk' });
+    expect(result.current.remainingMs).toBeNull();
+    expect(result.current.label).toBeNull();
+    expect(result.current.isUrgent).toBe(false);
+    expect(result.current.isExpired).toBe(false);
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(onExpired).toHaveBeenCalledTimes(1);
+
+    unmount();
+  });
+});
+
+describe('shared hold clock', () => {
+  const base = Date.parse('2026-12-10T10:00:00.000Z');
+  const mounted = [];
+
+  const mount = (expiresAt, onExpired = vi.fn()) => {
+    const hook = renderHook(() => useHoldCountdown(expiresAt, { onExpired }));
+    mounted.push(hook);
+    return { ...hook, onExpired };
+  };
+
+  afterEach(() => {
+    while (mounted.length) mounted.pop().unmount();
+    vi.useRealTimers();
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(base);
+  });
+
+  it('runs exactly one interval behind three simultaneous adapters', () => {
+    const expiresAt = new Date(base + 600000).toISOString();
+    mount(expiresAt);
+    mount(expiresAt);
+    mount(expiresAt);
+
+    expect(vi.getTimerCount()).toBe(1);
+  });
+
+  it('runs no timer for a null target', () => {
+    const hook = mount(null);
+
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => { vi.advanceTimersByTime(60000); });
+    expect(hook.result.current.label).toBeNull();
+    expect(hook.onExpired).not.toHaveBeenCalled();
+  });
+
+  it('shows the correct remaining at mount time', () => {
+    const hook = mount(new Date(base + 90000).toISOString());
+
+    expect(hook.result.current.remainingMs).toBe(90000);
+    expect(hook.result.current.label).toBe('01:30');
+  });
+
+  it('broadcasts expiry once per adapter and never refires', () => {
+    const expiresAt = new Date(base + 5000).toISOString();
+    const first = mount(expiresAt);
+    const second = mount(expiresAt);
+
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(first.onExpired).toHaveBeenCalledTimes(1);
+    expect(second.onExpired).toHaveBeenCalledTimes(1);
+    expect(first.result.current.isExpired).toBe(true);
+
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(first.onExpired).toHaveBeenCalledTimes(1);
+    expect(second.onExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not refire for a late subscriber while others remain', () => {
+    const expiresAt = new Date(base + 5000).toISOString();
+    const first = mount(expiresAt);
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(first.onExpired).toHaveBeenCalledTimes(1);
+
+    const late = mount(expiresAt);
+    expect(late.result.current.isExpired).toBe(true);
+    expect(late.onExpired).not.toHaveBeenCalled();
+
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(late.onExpired).not.toHaveBeenCalled();
+  });
+
+  it('keeps the interval until the last adapter leaves, then forgets the fired target', () => {
+    const expiresAt = new Date(base + 5000).toISOString();
+    const first = mount(expiresAt);
+    const second = mount(expiresAt);
+    expect(vi.getTimerCount()).toBe(1);
+
+    act(() => { first.unmount(); });
+    expect(vi.getTimerCount()).toBe(1);
+
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(first.onExpired).not.toHaveBeenCalled();
+    expect(second.onExpired).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+
+    act(() => { second.unmount(); });
+    const remounted = mount(expiresAt);
+    expect(remounted.result.current.isExpired).toBe(true);
+    expect(remounted.onExpired).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('buildQuoteBreakdown', () => {
+  it('returns the seven line items in render order with raw amounts', () => {
+    const quote = {
+      rental_fee: 50000,
+      discount_amount: 5000,
+      deposit_held: 200000,
+      deposit_applied: 0,
+      additional_payment: 45000,
+      deposit_refund: 200000,
+      total_amount: 45000,
+      elapsed_seconds: 3661,
+      quote_expires_at: '2026-12-10T10:05:00.000Z',
+    };
+    expect(buildQuoteBreakdown(quote)).toEqual([
+      { key: 'rental_fee', label: 'Phí thuê', amount: 50000, kind: 'charge' },
+      { key: 'discount_amount', label: 'Giảm giá', amount: 5000, kind: 'discount' },
+      { key: 'deposit_held', label: 'Tiền cọc đã giữ', amount: 200000, kind: 'deposit' },
+      { key: 'deposit_applied', label: 'Cọc cấn trừ', amount: 0, kind: 'deposit' },
+      { key: 'additional_payment', label: 'Tiền thu thêm', amount: 45000, kind: 'payment' },
+      { key: 'deposit_refund', label: 'Hoàn cọc', amount: 200000, kind: 'refund' },
+      { key: 'total_amount', label: 'Tổng cần thanh toán', amount: 45000, kind: 'total' },
+    ]);
+  });
+
+  it('keeps all seven items when fields are missing, and returns [] without a quote', () => {
+    const items = buildQuoteBreakdown({ total_amount: 1 });
+    expect(items).toHaveLength(7);
+    expect(items[0].amount).toBeUndefined();
+    expect(buildQuoteBreakdown(null)).toEqual([]);
+    expect(buildQuoteBreakdown(undefined)).toEqual([]);
+  });
+});

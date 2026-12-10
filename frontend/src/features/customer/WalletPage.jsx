@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { api } from '../../lib/api.js';
+import { useAsync } from '../../lib/useAsync.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
-import { getIdempotencyKey, nextIdempotencyKey } from '../../lib/idempotency.js';
 import { EmptyState, ErrorState } from '../landing/ui.jsx';
 import { Pagination } from './shared.jsx';
 
@@ -17,40 +17,28 @@ const TYPE_LABELS = {
 const STATUS_LABELS = { PENDING: 'Đang xử lý', SUCCESS: 'Thành công', FAILED: 'Thất bại' };
 
 export default function WalletPage() {
-  const [wallet, setWallet] = useState(null);
-  const [walletError, setWalletError] = useState(null);
   const [amount, setAmount] = useState('50000');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
   const [type, setType] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
-  const [tx, setTx] = useState([]);
-  const [meta, setMeta] = useState({});
-  const [txLoading, setTxLoading] = useState(true);
-  const [txError, setTxError] = useState(null);
-  const [reloadKey, setReloadKey] = useState(0);
 
-  const loadWallet = useCallback(() => {
-    api.getWallet()
-      .then(({ data }) => { setWallet(data); setWalletError(null); })
-      .catch((error) => setWalletError(error));
-  }, []);
+  const walletQuery = useAsync(({ signal }) => api.getWallet({ signal }), []);
+  const wallet = walletQuery.data;
+  const walletError = walletQuery.error;
 
-  useEffect(() => { loadWallet(); }, [loadWallet]);
-
-  useEffect(() => {
-    let active = true;
-    setTxLoading(true);
-    setTxError(null);
-    api.getWalletTransactions({ type: type || undefined, status: status || undefined, page, page_size: 10 })
-      .then(({ data, meta: responseMeta }) => {
-        if (!active) return;
-        setTx(data || []); setMeta(responseMeta || {}); setTxLoading(false);
-      })
-      .catch((error) => { if (active) { setTxError(error); setTxLoading(false); } });
-    return () => { active = false; };
-  }, [type, status, page, reloadKey]);
+  const txQuery = useAsync(
+    ({ signal }) => api.getWalletTransactions(
+      { type: type || undefined, status: status || undefined, page, page_size: 10 },
+      { signal },
+    ),
+    [type, status, page],
+  );
+  const tx = txQuery.data ?? [];
+  const meta = txQuery.meta ?? {};
+  const txLoading = txQuery.loading;
+  const txError = txQuery.error;
 
   const topUp = async () => {
     if (busy) return;
@@ -61,15 +49,12 @@ export default function WalletPage() {
     }
     setBusy(true);
     setNotice(null);
-    const key = getIdempotencyKey('topup', 'me');
     try {
-      const { data } = await api.topUpWallet({ amount: value.toFixed(2) }, key);
-      nextIdempotencyKey('topup', 'me'); // next top-up starts with a fresh key
-      if (data?.wallet) setWallet(data.wallet);
-      else loadWallet();
+      const data = await api.topUpWallet({ amount: value.toFixed(2) }, { scope: 'topup:me' });
+      walletQuery.reload();
       setNotice({ tone: 'success', text: `Đã nạp demo ${formatMoney(data?.wallet_transaction?.amount || value.toFixed(2))}.` });
+      if (page === 1) txQuery.reload();
       setPage(1);
-      setReloadKey((n) => n + 1);
     } catch (error) {
       const text = error?.code === 'FEATURE_NOT_ENABLED'
         ? 'Nạp tiền demo đang bị tắt ở máy chủ. Liên hệ quản trị để bật DEMO_PAYMENTS_ENABLED.'
@@ -91,7 +76,7 @@ export default function WalletPage() {
 
       <section className="wal-card is-featured">
         <h2>Số dư khả dụng</h2>
-        {walletError && <ErrorState error={walletError} onRetry={loadWallet} />}
+        {walletError && <ErrorState error={walletError} onRetry={() => walletQuery.reload()} />}
         {wallet && (
           <>
             <div className="wal-balance">
@@ -137,7 +122,7 @@ export default function WalletPage() {
           </select>
         </div>
         {txLoading && <div role="status" aria-label="Đang tải giao dịch"><span className="skeleton-line" /><span className="skeleton-line" /><span className="skeleton-line short" /></div>}
-        {txError && <ErrorState error={txError} onRetry={() => setReloadKey((n) => n + 1)} />}
+        {txError && <ErrorState error={txError} onRetry={() => txQuery.reload()} />}
         {!txLoading && !txError && tx.length === 0 && <EmptyState title="Chưa có giao dịch" text="Các giao dịch nạp tiền/thanh toán sẽ hiển thị tại đây." />}
         <div className="wal-list cust-list ev-stagger">
           {tx.map((item) => (

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { api, extractFieldErrors } from '../../lib/api.js';
+import { api } from '../../lib/api.js';
+import { useAsync } from '../../lib/useAsync.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
@@ -45,9 +46,13 @@ export default function ProfilePage() {
   const [profileFocus, setProfileFocus] = useState(null);
   const nameRef = useRef(null);
 
-  const [documents, setDocuments] = useState([]);
-  const [docsLoading, setDocsLoading] = useState(true);
-  const [docsError, setDocsError] = useState(null);
+  const docsQuery = useAsync(
+    ({ signal }) => api.getDocuments({ page: 1, page_size: 100 }, { signal }),
+    [],
+  );
+  const documents = docsQuery.data ?? [];
+  const docsLoading = docsQuery.loading;
+  const docsError = docsQuery.error;
   const [docType, setDocType] = useState('CCCD');
   const [docNumber, setDocNumber] = useState('');
   const [birthDate, setBirthDate] = useState('');
@@ -90,15 +95,6 @@ export default function ProfilePage() {
     }
   }, [passBusy, passFocus]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    setDocsLoading(true);
-    api.getDocuments({ page: 1, page_size: 100 }, { signal: controller.signal })
-      .then(({ data }) => { setDocuments(data || []); setDocsError(null); setDocsLoading(false); })
-      .catch((error) => { if (error?.name !== 'AbortError') { setDocsError(error); setDocsLoading(false); } });
-    return () => controller.abort();
-  }, []);
-
   useEffect(() => () => { if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current); }, []);
 
   const saveProfile = async (event) => {
@@ -118,7 +114,7 @@ export default function ProfilePage() {
       setName(data?.name || trimmed);
       showNotice('Đã cập nhật hồ sơ.');
     } catch (error) {
-      const fields = extractFieldErrors(error);
+      const fields = error?.fieldErrors ?? {};
       if (Object.keys(fields).length) {
         setProfileErrors(fields);
         if (fields.name) setProfileFocus('name');
@@ -188,10 +184,9 @@ export default function ProfilePage() {
       setDocNumber(''); setBirthDate(''); setExpiresOn(''); setFrontFile(null); setBackFile(null);
       setUploadErrors({});
       showNotice('Đã nộp giấy tờ. Trạng thái sẽ chuyển sang Chờ duyệt.');
-      const { data } = await api.getDocuments({ page: 1, page_size: 100 });
-      setDocuments(data || []);
+      docsQuery.reload();
     } catch (error) {
-      const fields = extractFieldErrors(error);
+      const fields = error?.fieldErrors ?? {};
       if (Object.keys(fields).length) setUploadErrors(fields);
       else showNotice(error?.message || 'Không thể nộp giấy tờ. Ảnh đã tải sẽ được giữ để thử lại.');
     } finally {
@@ -246,7 +241,7 @@ export default function ProfilePage() {
       openAuth({ mode: 'login', context: { message: 'Mật khẩu đã được thay đổi. Vui lòng đăng nhập lại để tiếp tục.' } });
       navigate('/');
     } catch (error) {
-      const fields = extractFieldErrors(error);
+      const fields = error?.fieldErrors ?? {};
       const visible = {};
       ['current_password', 'new_password'].forEach((key) => { if (fields[key]) visible[key] = fields[key]; });
       if (Object.keys(visible).length) {
@@ -392,7 +387,7 @@ export default function ProfilePage() {
                     aria-valuenow={uploadStage.includes('lưu') ? 90 : uploadStage.includes('mặt sau') ? 65 : 35}
                     aria-label={uploadStage}
                   >
-                    <span style={{ width: `${uploadStage.includes('lưu') ? 90 : uploadStage.includes('mặt sau') ? 65 : 35}%` }} />
+                    <span style={{ transform: `scaleX(${(uploadStage.includes('lưu') ? 90 : uploadStage.includes('mặt sau') ? 65 : 35) / 100})` }} />
                   </div>
                   <p className="customer-muted" role="status">{uploadStage}</p>
                 </div>

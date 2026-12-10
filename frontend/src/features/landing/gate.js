@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../../lib/auth.jsx';
+import { useAuth, isCustomer } from '../../lib/auth.jsx';
 
 // Auth gate: never navigates away for a guest (opens the in-page modal instead),
 // but a signed-in CUSTOMER continues into the customer shell.
@@ -19,12 +19,12 @@ export function useVehicleGate(options = {}) {
     const target = `/app/rentals${id ? `?vehicleId=${encodeURIComponent(String(id))}` : ''}`;
     const name = vehicle?.name || 'xe này';
     const context = {
-      message: `Vui lòng đăng nhập hoặc đăng ký tài khoản để tiếp tục chọn xe ${name}.`,
-      success: `Đã đăng nhập. Bạn có thể tiếp tục chọn xe ${name}.`,
+      message: `Tạo tài khoản miễn phí để giữ xe ${name} trong 30 phút. Đã có tài khoản? Chuyển sang tab Đăng nhập.`,
+      success: `Đã xong. Tiếp tục giữ xe ${name}.`,
     };
 
     if (status === 'authenticated') {
-      if (user?.role !== 'CUSTOMER') {
+      if (!isCustomer(user)) {
         showNotice('Tài khoản của bạn không đủ quyền thuê xe.');
         navigate('/403');
         return;
@@ -36,6 +36,6 @@ export function useVehicleGate(options = {}) {
 
     setReturnTo(target);
     onBeforeOpenAuth?.();
-    openAuth({ mode: 'login', context });
+    openAuth({ mode: 'register', context });
   }, [status, user?.role, openAuth, showNotice, setReturnTo, navigate, onBeforeOpenAuth]);
 }

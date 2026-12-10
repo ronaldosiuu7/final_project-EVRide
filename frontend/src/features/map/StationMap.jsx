@@ -77,8 +77,8 @@ export default function StationMap({
       const icon = L.divIcon({
         className: 'ev-pin-wrap',
         html: `<div class="ev-pin ev-pin--${pinTone(station, mode)}${active ? ' is-active' : ''}"><span>${count}</span></div>`,
-        iconSize: [40, 40],
-        iconAnchor: [20, 20],
+        iconSize: [44, 44],
+        iconAnchor: [22, 22],
       });
       const marker = L.marker(latlng, { icon, zIndexOffset: active ? 1000 : 0 });
       const tooltip = document.createElement('div');

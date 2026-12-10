@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, extractFieldErrors } from '../../lib/api.js';
+import { api } from '../../lib/api.js';
+import { useAsync } from '../../lib/useAsync.js';
 import { formatDateTime } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
-import { getIdempotencyKey } from '../../lib/idempotency.js';
 import { EmptyState, ErrorState } from '../landing/ui.jsx';
 import { Pagination } from './shared.jsx';
 import { uploadImage, validateImage } from './upload.js';
@@ -131,18 +131,18 @@ function ChatTab({ onOpenTickets }) {
 }
 
 function TicketDetail({ ticketId, onClose }) {
-  const [ticket, setTicket] = useState(null);
-  const [attachments, setAttachments] = useState([]);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    let alive = true;
-    api.getTicket(ticketId).then(({ data }) => { if (alive) setTicket(data); }).catch((err) => { if (alive) setError(err); });
-    api.getTicketAttachments({ owner_type: 'SUPPORT_TICKET', owner_id: ticketId })
-      .then(({ data }) => { if (alive) setAttachments(data || []); })
-      .catch(() => { if (alive) setAttachments([]); });
-    return () => { alive = false; };
-  }, [ticketId]);
+  const ticketQuery = useAsync(
+    ({ signal }) => api.getTicket(ticketId, { signal }),
+    [ticketId],
+  );
+  // Attachments are supplementary: a failed load just shows the empty list.
+  const attachmentsQuery = useAsync(
+    ({ signal }) => api.getTicketAttachments({ owner_type: 'SUPPORT_TICKET', owner_id: ticketId }, { signal }),
+    [ticketId],
+  );
+  const ticket = ticketQuery.data ?? null;
+  const attachments = attachmentsQuery.data ?? [];
+  const error = ticketQuery.error;
 
   return (
     <Overlay open onClose={onClose} label="Chi tiết ticket">
@@ -172,12 +172,7 @@ function TicketDetail({ ticketId, onClose }) {
 }
 
 function TicketsTab({ rentals, onCreate }) {
-  const [tickets, setTickets] = useState([]);
-  const [meta, setMeta] = useState({});
   const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [reload, setReload] = useState(0);
   const [openId, setOpenId] = useState(null);
   const [rentalId, setRentalId] = useState(rentals[0]?.id || '');
   const [title, setTitle] = useState('');
@@ -189,14 +184,14 @@ function TicketsTab({ rentals, onCreate }) {
   const titleRef = useRef(null);
   const descRef = useRef(null);
 
-  useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    api.getTickets({ page, page_size: 10 })
-      .then(({ data, meta: responseMeta }) => { if (alive) { setTickets(data || []); setMeta(responseMeta || {}); setLoading(false); } })
-      .catch((err) => { if (alive) { setError(err); setLoading(false); } });
-    return () => { alive = false; };
-  }, [page, reload]);
+  const ticketsQuery = useAsync(
+    ({ signal }) => api.getTickets({ page, page_size: 10 }, { signal }),
+    [page],
+  );
+  const tickets = ticketsQuery.data ?? [];
+  const meta = ticketsQuery.meta ?? {};
+  const loading = ticketsQuery.loading;
+  const error = ticketsQuery.error;
 
   useEffect(() => {
     if (busy || !Object.keys(errors).length) return;
@@ -214,14 +209,14 @@ function TicketsTab({ rentals, onCreate }) {
       const { data } = await api.createTicket(rentalId, { title: title.trim(), description: description.trim() });
       if (file) {
         const fileId = await uploadImage(file);
-        await api.attachTicketEvidence(fileId, { purpose: 'TICKET_EVIDENCE', support_ticket_id: String(data.id) }, getIdempotencyKey('ticket-evidence', String(data.id)));
+        await api.attachTicketEvidence(fileId, { purpose: 'TICKET_EVIDENCE', support_ticket_id: String(data.id) });
       }
       setTitle(''); setDescription(''); setFile(null);
       setNotice('Đã gửi ticket hỗ trợ.');
-      setReload((n) => n + 1);
+      ticketsQuery.reload();
       onCreate?.();
     } catch (err) {
-      const fields = extractFieldErrors(err);
+      const fields = err?.fieldErrors ?? {};
       if (Object.keys(fields).length) setErrors(fields);
       else setNotice(err?.message || 'Không gửi được ticket.');
     } finally {
@@ -265,7 +260,7 @@ function TicketsTab({ rentals, onCreate }) {
       <section className="wal-card">
         <h2>Ticket của tôi</h2>
         {loading && <p className="wal-hint">Đang tải ticket…</p>}
-        {error && <ErrorState error={error} onRetry={() => setReload((n) => n + 1)} />}
+        {error && <ErrorState error={error} onRetry={() => ticketsQuery.reload()} />}
         {!loading && !error && tickets.length === 0 && <EmptyState title="Chưa có ticket" text="Các yêu cầu hỗ trợ của bạn sẽ xuất hiện tại đây." />}
         <div className="wal-list ev-stagger">
           {tickets.map((item) => (
@@ -332,12 +327,12 @@ function IncidentTab({ rentals, onOpenTickets }) {
       });
       if (file) {
         const fileId = await uploadImage(file);
-        await api.attachTicketEvidence(fileId, { purpose: 'TICKET_EVIDENCE', support_ticket_id: String(data.id) }, getIdempotencyKey('ticket-evidence', String(data.id)));
+        await api.attachTicketEvidence(fileId, { purpose: 'TICKET_EVIDENCE', support_ticket_id: String(data.id) });
       }
       setNotice('Đã gửi báo cáo sự cố dưới dạng ticket. Nhân viên sẽ tiếp nhận.');
       setDescription(''); setFile(null);
     } catch (err) {
-      const fields = extractFieldErrors(err);
+      const fields = err?.fieldErrors ?? {};
       if (Object.keys(fields).length) setErrors(fields);
       else setNotice(err?.message || 'Không gửi được báo cáo.');
     } finally {
@@ -386,15 +381,12 @@ function IncidentTab({ rentals, onOpenTickets }) {
 
 export default function SupportPage() {
   const [tab, setTab] = useState('chat');
-  const [rentals, setRentals] = useState([]);
-
-  useEffect(() => {
-    let alive = true;
-    api.getRentals({ page: 1, page_size: 20 })
-      .then(({ data }) => { if (alive) setRentals(data || []); })
-      .catch(() => { if (alive) setRentals([]); });
-    return () => { alive = false; };
-  }, []);
+  // Rentals only feed the create-ticket forms; a failed load just leaves them empty.
+  const rentalsQuery = useAsync(
+    ({ signal }) => api.getRentals({ page: 1, page_size: 20 }, { signal }),
+    [],
+  );
+  const rentals = rentalsQuery.data ?? [];
 
   return (
     <div className="customer-page wal-grid ev-stagger">

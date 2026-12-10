@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../../lib/auth.jsx';
+import { useAuth, isCustomer } from '../../lib/auth.jsx';
 import { Icon } from '../../lib/icons.jsx';
 
 export default function NotFoundPage() {
@@ -13,7 +13,7 @@ export default function NotFoundPage() {
         <p>Đường dẫn bạn truy cập không tồn tại hoặc đã được di chuyển.</p>
         <div className="customer-status-actions">
           <Link className="customer-primary-link" to="/"><Icon name="home" size={17} /> Về Landing Page</Link>
-          {status === 'authenticated' && user?.role === 'CUSTOMER' && (
+          {status === 'authenticated' && isCustomer(user) && (
             <Link className="customer-secondary-link" to="/app">Vào Tài khoản của tôi</Link>
           )}
         </div>

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../../lib/icons.jsx';
-import { useAuth } from '../../lib/auth.jsx';
+import { useAuth, isCustomer } from '../../lib/auth.jsx';
+import { RollingText } from './ui.jsx';
 
 const links = [
   { href: '#stations', label: 'Trạm xe' },
@@ -18,8 +19,7 @@ function shortName(name) {
 }
 
 function AccountChip({ user }) {
-  const isCustomer = user?.role === 'CUSTOMER';
-  if (isCustomer) {
+  if (isCustomer(user)) {
     return (
       <Link className="nav-user" to="/app">
         <Icon name="user" size={16} />
@@ -56,8 +56,8 @@ export default function Navbar() {
       <button className={`btn btn-ghost ${mobile ? 'btn-block' : 'btn-sm'}`} type="button" onClick={() => { setDrawer(false); setReturnTo(null); openAuth({ mode: 'login' }); }}>
         Đăng nhập
       </button>
-      <button className={`btn btn-primary ${mobile ? 'btn-block' : 'btn-sm'}`} type="button" onClick={() => { setDrawer(false); setReturnTo(null); openAuth({ mode: 'register' }); }}>
-        Đăng ký
+      <button className={`btn btn-primary ${mobile ? 'btn-block' : 'btn-sm'}`} type="button" aria-label="Đăng ký" onClick={() => { setDrawer(false); setReturnTo(null); openAuth({ mode: 'register' }); }}>
+        <RollingText text="Đăng ký" />
       </button>
     </>
   ));

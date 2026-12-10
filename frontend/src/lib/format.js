@@ -38,31 +38,6 @@ export function isStale(recordedAt, thresholdSeconds = 60, serverTime) {
   return base - new Date(recordedAt).getTime() > thresholdSeconds * 1000;
 }
 
-export const STATUS_LABELS = {
-  RESERVED: 'Đã giữ xe', IN_RENT: 'Đang thuê', RETURN_PENDING: 'Chờ trả xe',
-  COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy', EXPIRED: 'Hết hạn giữ',
-  STOLEN: 'Mất/trộm', INCIDENT_PENDING: 'Sự cố chờ xử lý', CLOSED_INCIDENT: 'Đóng sự cố',
-  OPEN: 'Mở', IN_PROGRESS: 'Đang xử lý', RESOLVED: 'Đã giải quyết', CLOSED: 'Đã đóng',
-  PENDING: 'Chờ duyệt', VERIFIED: 'Đã xác minh', REJECTED: 'Từ chối',
-  ACTIVE: 'Hoạt động', READY: 'Sẵn sàng',
-};
-
-export const STATUS_TONES = {
-  RESERVED: 'info', IN_RENT: 'warning', RETURN_PENDING: 'info', COMPLETED: 'success',
-  CANCELLED: 'default', EXPIRED: 'danger', STOLEN: 'danger', INCIDENT_PENDING: 'danger',
-  CLOSED_INCIDENT: 'default', OPEN: 'warning', IN_PROGRESS: 'info', RESOLVED: 'success',
-  CLOSED: 'default', PENDING: 'warning', VERIFIED: 'success', REJECTED: 'danger',
-  ACTIVE: 'success', READY: 'success',
-};
-
-export function label(value) {
-  return STATUS_LABELS[value] || value || '—';
-}
-
-export function tone(value) {
-  return STATUS_TONES[value] || 'default';
-}
-
 export function newIdempotencyKey() {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
   return `idem-${Date.now()}-${Math.random().toString(36).slice(2)}`;

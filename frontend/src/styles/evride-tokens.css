@@ -1,7 +1,8 @@
 /* EVRide shared design tokens + utilities.
-   Scoped to the app surfaces only — never :root, so /admin is untouched. */
+   Scoped to the app surfaces only — never :root. /admin receives the
+   variables only (font/typography remain owned by admin.css). */
 
-.landing, .overlay, .customer-app, .ev-map, .ev-explorer {
+.landing, .overlay, .customer-app, .ev-map, .ev-explorer, .admin-container {
   --bg: #FAF9F6;
   --surface: #FFFFFF;
   --surface-2: #F8FAFC;
@@ -88,7 +89,7 @@
 .btn, .customer-save, .wal-primary, .wal-pagination button, .hist-primary,
 .rent-primary, .rent-secondary, .rent-direction, .customer-doc-actions button,
 .nav-account-toggle, .support-error-actions button, .support-sources button,
-.support-quick button, .support-chat-form button, .customer-logout, .customer-back-link {
+.support-quick button, .support-chat-form button, .customer-logout {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   min-height: 44px; padding: 9px 16px; border-radius: var(--radius-sm);
   font-size: .875rem; font-weight: 700; text-decoration: none; cursor: pointer;
@@ -99,14 +100,14 @@
 .btn:active, .customer-save:active, .wal-primary:active, .wal-pagination button:active,
 .hist-primary:active, .rent-primary:active, .rent-secondary:active,
 .customer-doc-actions button:active, .support-quick button:active,
-.support-chat-form button:active, .customer-logout:active, .customer-back-link:active {
+.support-chat-form button:active, .customer-logout:active {
   transform: scale(.98);
 }
 .btn:disabled, .customer-save:disabled, .wal-primary:disabled, .hist-primary:disabled,
 .rent-primary:disabled, .support-chat-form button:disabled { opacity: .55; cursor: not-allowed; }
 
 .btn-primary, .customer-save, .wal-primary, .hist-primary, .rent-primary {
-  background: var(--accent); color: #fff; border: 1px solid transparent;
+  background: var(--primary); color: #fff; border: 1px solid transparent;
 }
 .btn-teal { background: var(--primary); color: #fff; border: 1px solid transparent; }
 .btn-outline, .rent-secondary { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
@@ -121,7 +122,6 @@
   padding: 5px 11px; border-radius: 999px;
   font-size: .75rem; font-weight: 700; letter-spacing: .01em; white-space: nowrap;
 }
-.badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .badge-success, .tone-success { background: #D1FAE5; color: #065F46; }
 .badge-warning, .tone-warning { background: #FEF3C7; color: #92400E; }
 .badge-danger, .tone-danger { background: #FEE2E2; color: #991B1B; }
@@ -204,8 +204,8 @@
 @keyframes ev-typing { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
 .ev-pin.is-active { animation: ev-pin-pulse 2s var(--ease-in-out) infinite; }
 @keyframes ev-pin-pulse {
-  0%, 100% { box-shadow: 0 0 0 6px rgba(20, 184, 166, .22), 0 8px 20px -6px rgba(15, 23, 42, .5); }
-  50% { box-shadow: 0 0 0 11px rgba(20, 184, 166, .06), 0 8px 20px -6px rgba(15, 23, 42, .5); }
+  0%, 100% { transform: rotate(-45deg) scale(1.12); }
+  50% { transform: rotate(-45deg) scale(1.24); }
 }
 .rent-hold-timer strong { transition: color 240ms var(--ease-out); }
 .rent-hold-timer.is-urgent strong { color: var(--accent); }
@@ -228,7 +228,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .btn-primary:hover:not(:disabled), .customer-save:hover:not(:disabled), .wal-primary:hover:not(:disabled), .hist-primary:hover:not(:disabled), .rent-primary:hover:not(:disabled) { background: #9A3412; }
+  .btn-primary:hover:not(:disabled), .customer-save:hover:not(:disabled), .wal-primary:hover:not(:disabled), .hist-primary:hover:not(:disabled), .rent-primary:hover:not(:disabled) { background: var(--primary-dark); }
   .btn-teal:hover:not(:disabled) { background: var(--primary-dark); }
   .btn-outline:hover:not(:disabled), .rent-secondary:hover:not(:disabled) { border-color: var(--primary-mid); color: var(--primary); }
   .btn-ghost:hover:not(:disabled) { background: var(--surface-3); }

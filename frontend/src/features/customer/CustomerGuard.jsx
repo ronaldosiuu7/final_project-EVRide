@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useAuth } from '../../lib/auth.jsx';
+import { useAuth, isCustomer } from '../../lib/auth.jsx';
 import { Icon } from '../../lib/icons.jsx';
 
 function SessionSkeleton() {
@@ -33,13 +33,13 @@ export default function CustomerGuard({ children }) {
       navigate('/', { replace: true });
       return;
     }
-    if (status === 'authenticated' && user?.role && user.role !== 'CUSTOMER') {
+    if (status === 'authenticated' && user?.role && !isCustomer(user)) {
       showNotice('Tài khoản của bạn không có quyền truy cập khu vực khách hàng.');
       navigate('/403', { replace: true });
     }
   }, [status, user?.role, location.pathname, location.search, setReturnTo, openAuth, showNotice, navigate]);
 
   if (status === 'idle' || status === 'restoring') return <SessionSkeleton />;
-  if (status !== 'authenticated' || user?.role !== 'CUSTOMER') return null;
+  if (status !== 'authenticated' || !isCustomer(user)) return null;
   return children;
 }

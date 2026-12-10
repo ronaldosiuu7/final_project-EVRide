@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from '../../lib/icons.jsx';
-import { normalizeText } from './mapUtils.js';
+import { api } from '../../lib/api.js';
+import { normalizeText, searchStationsByText } from '../catalog/stationCatalog.js';
 
 export default function MapSearchBar({ stations, filters, onFiltersChange, onSelectStation, onChoosePlace, hasReferencePoint }) {
   const [query, setQuery] = useState('');
@@ -20,11 +21,8 @@ export default function MapSearchBar({ stations, filters, onFiltersChange, onSel
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=vn&limit=5&q=${encodeURIComponent(term)}`;
-        const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
-        if (!response.ok) return;
-        const data = await response.json();
-        setPlaces(Array.isArray(data) ? data : []);
+        const data = await api.searchPlaces(term, { signal: controller.signal });
+        setPlaces(data);
       } catch (error) {
         if (error?.name !== 'AbortError') setPlaces([]); // silently ignore network/rate-limit errors
       }
@@ -33,9 +31,7 @@ export default function MapSearchBar({ stations, filters, onFiltersChange, onSel
   }, [query]);
 
   const term = normalizeText(query.trim());
-  const localMatches = term
-    ? stations.filter((station) => normalizeText(`${station.name || ''} ${station.address || ''}`).includes(term)).slice(0, 5)
-    : [];
+  const localMatches = term ? searchStationsByText(stations, term).slice(0, 5) : [];
 
   const chooseStation = (station) => {
     onSelectStation?.(station);

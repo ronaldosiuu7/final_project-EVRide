@@ -1,5 +1,4 @@
 import { newIdempotencyKey } from './format.js';
-import { clearAllIdempotencyKeys } from './idempotency.js';
 
 const BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/+$/, '');
 const SESSION_KEY = 'evride.session';
@@ -14,6 +13,7 @@ export class ApiError extends Error {
     this.status = status;
     this.code = code || null;
     this.details = details || null;
+    this.fieldErrors = toFieldErrors(details);
   }
 }
 
@@ -102,7 +102,7 @@ function clearSession(broadcast = true) {
   state.sessionId = null;
   state.epoch = null;
   state.status = 'anonymous';
-  clearAllIdempotencyKeys();
+  clearAllIntents();
   try { localStorage.setItem(SESSION_KEY, JSON.stringify({ logged_out: true })); } catch { /* storage disabled */ }
   emit();
   if (broadcast) getChannel()?.postMessage({ type: 'logout', tabId: TAB_ID, epoch: previousEpoch });
@@ -158,6 +158,15 @@ async function parseResponse(response) {
   return { data: normalize(payload), meta: {} };
 }
 
+// Transport seam: production adapter is global fetch; tests swap in an in-memory one.
+let transport = (url, init) => fetch(url, init);
+// Test-only: returns a restore function. Not part of the caller interface.
+export function setTransportForTests(fn) {
+  const previous = transport;
+  transport = fn;
+  return () => { transport = previous; };
+}
+
 async function rawRequest(path, options = {}) {
   const { method = 'GET', body, query, auth = false, csrf = false, session = false, signal, idempotencyKey } = options;
   const headers = { Accept: 'application/json' };
@@ -171,7 +180,7 @@ async function rawRequest(path, options = {}) {
 
   let response;
   try {
-    response = await fetch(buildUrl(path, query), {
+    response = await transport(buildUrl(path, query), {
       method,
       headers,
       body: body === undefined ? undefined : (isForm ? body : JSON.stringify(body)),
@@ -224,7 +233,7 @@ async function rawBlobRequest(path, options = {}) {
 
   let response;
   try {
-    response = await fetch(buildUrl(path, query), { method, headers, credentials: 'include', signal });
+    response = await transport(buildUrl(path, query), { method, headers, credentials: 'include', signal });
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
     throw new ApiError(0, 'NETWORK_ERROR', 'Không kết nối được máy chủ. Vui lòng thử lại.');
@@ -312,8 +321,8 @@ function refreshSession() {
   return refreshPromise;
 }
 
-export function extractFieldErrors(error) {
-  const fields = error?.details?.fields || error?.details;
+function toFieldErrors(details) {
+  const fields = details?.fields || details;
   const out = {};
   if (Array.isArray(fields)) {
     fields.forEach((field) => {
@@ -326,6 +335,62 @@ export function extractFieldErrors(error) {
     });
   }
   return out;
+}
+
+// Idempotency ownership: the module holds intent -> {key, fingerprint}.
+// Same scope + same payload reuses the key (safe retry); a changed payload rotates it;
+// success clears the intent so the next action starts fresh.
+const IDEM_PREFIX = 'evride:idem:';
+const intentMemory = new Map();
+
+function intentGet(scope) {
+  if (intentMemory.has(scope)) return intentMemory.get(scope);
+  try {
+    const raw = sessionStorage.getItem(`${IDEM_PREFIX}${scope}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+
+function intentSet(scope, record) {
+  intentMemory.set(scope, record);
+  try { sessionStorage.setItem(`${IDEM_PREFIX}${scope}`, JSON.stringify(record)); } catch { /* storage disabled */ }
+}
+
+function clearIntent(scope) {
+  intentMemory.delete(scope);
+  try { sessionStorage.removeItem(`${IDEM_PREFIX}${scope}`); } catch { /* storage disabled */ }
+}
+
+function clearAllIntents() {
+  intentMemory.clear();
+  try {
+    Object.keys(sessionStorage).filter((key) => key.startsWith(IDEM_PREFIX))
+      .forEach((key) => sessionStorage.removeItem(key));
+  } catch { /* storage disabled */ }
+}
+
+function stableStringify(value) {
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+function keyForIntent(scope, payload) {
+  const fingerprint = stableStringify(payload ?? {});
+  const existing = intentGet(scope);
+  if (existing?.key && existing.fingerprint === fingerprint) return existing.key;
+  const key = newIdempotencyKey();
+  intentSet(scope, { key, fingerprint });
+  return key;
+}
+
+async function idempotentPost(path, body, { scope, signal } = {}) {
+  const idempotencyKey = keyForIntent(scope, body);
+  const result = await request(path, { method: 'POST', body, auth: true, signal, idempotencyKey });
+  clearIntent(scope);
+  return result.data;
 }
 
 export const api = {
@@ -354,34 +419,40 @@ export const api = {
       clearSession();
     }
   },
-  me: () => request('/users/me', { auth: true }),
+  me: (options = {}) => request('/users/me', { auth: true, ...options }),
   updateMe: (payload) => request('/users/me', { method: 'PATCH', body: payload, auth: true }),
   getDocuments: (query, options = {}) => request('/users/me/documents', { auth: true, query, ...options }),
   createDocument: (payload) => request('/users/me/documents', { method: 'POST', body: payload, auth: true }),
-  getDocumentSensitive: (id) => request(`/user-documents/${encodeURIComponent(id)}/sensitive`, { auth: true }),
+  getDocumentSensitive: (id, options = {}) => request(`/user-documents/${encodeURIComponent(id)}/sensitive`, { auth: true, ...options }),
   uploadFile: (formData, options = {}) => request('/files/upload', { method: 'POST', body: formData, auth: true, ...options }),
   downloadFile: (id, options = {}) => requestBlob(`/files/${encodeURIComponent(id)}/download`, { auth: true, ...options }),
   changePassword: (payload) => request('/users/me/change-password', { method: 'POST', body: payload, auth: true, csrf: true }),
   // Rental lifecycle. CUSTOMER may reserve/cancel/quote/view/review only.
-  getWallet: () => request('/wallets/me', { auth: true }),
-  topUpWallet: (payload, idempotencyKey) => request('/wallets/me/topups', { method: 'POST', body: payload, auth: true, idempotencyKey }),
+  getWallet: (options = {}) => request('/wallets/me', { auth: true, ...options }),
+  topUpWallet: (payload, { scope = 'topup:me', signal } = {}) => idempotentPost('/wallets/me/topups', payload, { scope, signal }),
   getWalletTransactions: (query, options = {}) => request('/wallets/me/transactions', { auth: true, query, ...options }),
   getRentals: (query, options = {}) => request('/rentals', { auth: true, query, ...options }),
   getRental: (id, options = {}) => request(`/rentals/${encodeURIComponent(id)}`, { auth: true, ...options }),
-  createRental: (payload, idempotencyKey) => request('/rentals', { method: 'POST', body: payload, auth: true, idempotencyKey }),
-  cancelRental: (id, idempotencyKey) => request(`/rentals/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: {}, auth: true, idempotencyKey }),
-  getGpsLatest: (id) => request(`/rentals/${encodeURIComponent(id)}/gps/latest`, { auth: true }),
-  getGpsHistory: (id, query) => request(`/rentals/${encodeURIComponent(id)}/gps`, { auth: true, query }),
+  createRental: (payload, { scope, signal } = {}) => idempotentPost('/rentals', payload, {
+    scope: scope || `rental:${payload?.vehicle_id ?? 'unknown'}`, signal,
+  }),
+  cancelRental: (id, { scope, signal } = {}) => idempotentPost(`/rentals/${encodeURIComponent(id)}/cancel`, {}, {
+    scope: scope || `cancel:${id}`, signal,
+  }),
+  getGpsLatest: (id, options = {}) => request(`/rentals/${encodeURIComponent(id)}/gps/latest`, { auth: true, ...options }),
+  getGpsHistory: (id, query, options = {}) => request(`/rentals/${encodeURIComponent(id)}/gps`, { auth: true, query, ...options }),
   requestReturnQuote: (id, payload) => request(`/rentals/${encodeURIComponent(id)}/return-quote`, { method: 'POST', body: payload, auth: true }),
-  getInvoice: (id) => request(`/rentals/${encodeURIComponent(id)}/invoice`, { auth: true }),
+  getInvoice: (id, options = {}) => request(`/rentals/${encodeURIComponent(id)}/invoice`, { auth: true, ...options }),
   createReview: (id, payload) => request(`/rentals/${encodeURIComponent(id)}/review`, { method: 'POST', body: payload, auth: true }),
-  getReview: (id) => request(`/rentals/${encodeURIComponent(id)}/review`, { auth: true }),
+  getReview: (id, options = {}) => request(`/rentals/${encodeURIComponent(id)}/review`, { auth: true, ...options }),
   // Support / incidents / chatbot. Customer reports incidents through a support ticket:
   // the backend has no customer-callable incident-rewrite endpoint.
   getTickets: (query, options = {}) => request('/support-tickets', { auth: true, query, ...options }),
   getTicket: (id, options = {}) => request(`/support-tickets/${encodeURIComponent(id)}`, { auth: true, ...options }),
   createTicket: (rentalId, payload) => request(`/rentals/${encodeURIComponent(rentalId)}/support-tickets`, { method: 'POST', body: payload, auth: true }),
-  attachTicketEvidence: (fileId, payload, idempotencyKey) => request(`/files/${encodeURIComponent(fileId)}/attachments`, { method: 'POST', body: payload, auth: true, idempotencyKey }),
+  attachTicketEvidence: (fileId, payload, { scope, signal } = {}) => idempotentPost(`/files/${encodeURIComponent(fileId)}/attachments`, payload, {
+    scope: scope || `ticket-evidence:${payload?.support_ticket_id ?? fileId}`, signal,
+  }),
   getTicketAttachments: (query, options = {}) => request('/files/attachments', { auth: true, query, ...options }),
   chat: (message, options = {}) => request('/chatbot/messages', { method: 'POST', body: { message }, auth: true, ...options }),
   refresh: refreshSession,
@@ -400,15 +471,32 @@ export const api = {
       if (state.status === 'authenticated' && !state.user) await syncUser();
     } catch { /* clearSession already ran */ }
   },
-  stations: (query, options = {}) => request('/stations', { query, ...options }),
-  station: (id, options = {}) => request(`/stations/${encodeURIComponent(id)}`, options),
-  stationVehicles: (id, query, options = {}) => request(`/stations/${encodeURIComponent(id)}/vehicles`, { query, ...options }),
-  vehicles: (query, options = {}) => request('/vehicles', { query, ...options }),
+  listStations: ({ page = 1, pageSize = 100, signal, ...query } = {}) => request(
+    '/stations', { query: { ...query, page, page_size: pageSize }, signal },
+  ),
+  getStation: (id, { signal } = {}) => request(`/stations/${encodeURIComponent(id)}`, { signal }),
+  listStationVehicles: (id, { page = 1, pageSize = 100, signal, ...query } = {}) => request(
+    `/stations/${encodeURIComponent(id)}/vehicles`, { query: { ...query, page, page_size: pageSize }, signal },
+  ),
+  listVehicles: ({ page = 1, pageSize = 100, signal, ...query } = {}) => request(
+    '/vehicles', { query: { ...query, page, page_size: pageSize }, signal },
+  ),
   vehicle: (id, options = {}) => request(`/vehicles/${encodeURIComponent(id)}`, options),
   faq: (options = {}) => request('/faq', options),
   faqSource: (id, options = {}) => request(`/faq/sources/${encodeURIComponent(id)}`, options),
+  // External place search adapter at the same seam: bypasses request() (no auth,
+  // session refresh, or EVRide envelope) but stays interceptable via the transport.
+  searchPlaces: async (term, { signal } = {}) => {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=vn&limit=5&q=${encodeURIComponent(term)}`;
+    const response = await transport(url, { signal, headers: { Accept: 'application/json' } });
+    if (!response.ok) {
+      throw new ApiError(response.status, 'PLACE_SEARCH_FAILED', 'Không tìm được địa điểm phù hợp.');
+    }
+    const data = await response.json();
+    return Array.isArray(data) ? data : [];
+  },
   promotions: (query, options = {}) => request('/promotions', { auth: true, query, ...options }),
-  claimPromotion: (id, idempotencyKey = newIdempotencyKey()) => request(`/promotions/${encodeURIComponent(id)}/claim`, {
-    method: 'POST', body: {}, auth: true, idempotencyKey,
+  claimPromotion: (id, { scope, signal } = {}) => idempotentPost(`/promotions/${encodeURIComponent(id)}/claim`, {}, {
+    scope: scope || `claim:${id}`, signal,
   }),
 };

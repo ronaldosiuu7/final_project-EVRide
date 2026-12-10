@@ -1,36 +1,33 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { api, extractFieldErrors } from '../../lib/api.js';
+import { api } from '../../lib/api.js';
+import { useAsync } from '../../lib/useAsync.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
 import { EmptyState, ErrorState } from '../landing/ui.jsx';
+import { fetchAllStations, fetchAllVehicles, stationNameMap, vehicleNameMap } from '../catalog/stationCatalog.js';
 import { Pagination, StatusBadge } from './shared.jsx';
+import { labelForRentalStatus } from './rentalLifecycle.js';
 
 const FILTERS = [
   { value: '', label: 'Tất cả chuyến' },
-  { value: 'COMPLETED', label: 'Hoàn tất' },
-  { value: 'CANCELLED', label: 'Đã hủy' },
-  { value: 'EXPIRED', label: 'Hết hạn' },
+  { value: 'COMPLETED', label: labelForRentalStatus('COMPLETED') },
+  { value: 'CANCELLED', label: labelForRentalStatus('CANCELLED') },
+  { value: 'EXPIRED', label: labelForRentalStatus('EXPIRED') },
 ];
 
 function ReviewBlock({ rentalId }) {
-  const [review, setReview] = useState(null);
-  const [loading, setLoading] = useState(true);
+  // A failed load falls back to the review form, same as having no review yet.
+  const reviewQuery = useAsync(({ signal }) => api.getReview(rentalId, { signal }), [rentalId]);
+  const [submittedReview, setSubmittedReview] = useState(null);
+  const review = submittedReview ?? reviewQuery.data;
+  const loading = reviewQuery.loading;
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState({});
   const [notice, setNotice] = useState('');
-
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    api.getReview(rentalId)
-      .then(({ data }) => { if (active) { setReview(data); setLoading(false); } })
-      .catch(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [rentalId]);
 
   const submit = async () => {
     if (busy || review) return;
@@ -39,10 +36,10 @@ function ReviewBlock({ rentalId }) {
     setErrors({});
     try {
       const { data } = await api.createReview(rentalId, { rating, comment: comment.trim() || null });
-      setReview(data);
+      setSubmittedReview(data);
       setNotice('Đã gửi đánh giá. Cảm ơn bạn!');
     } catch (error) {
-      const fields = extractFieldErrors(error);
+      const fields = error?.fieldErrors ?? {};
       if (Object.keys(fields).length) setErrors(fields);
       else setNotice(error?.message || 'Không gửi được đánh giá.');
     } finally {
@@ -95,20 +92,15 @@ function ReviewBlock({ rentalId }) {
 }
 
 function RentalDetail({ rentalId, onClose, stationNames = {}, vehicleNames = {} }) {
-  const [rental, setRental] = useState(null);
-  const [invoice, setInvoice] = useState(null);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    let active = true;
-    api.getRental(rentalId)
-      .then(({ data }) => { if (active) setRental(data); })
-      .catch((err) => { if (active) setError(err); });
-    api.getInvoice(rentalId)
-      .then(({ data }) => { if (active) setInvoice(data); })
-      .catch(() => { if (active) setInvoice(null); });
-    return () => { active = false; };
-  }, [rentalId]);
+  const rentalQuery = useAsync(
+    ({ signal }) => api.getRental(rentalId, { signal }),
+    [rentalId],
+  );
+  // Invoice is a supplementary panel: its absence (incl. load failure) just hides it.
+  const invoiceQuery = useAsync(({ signal }) => api.getInvoice(rentalId, { signal }), [rentalId]);
+  const rental = rentalQuery.data;
+  const invoice = invoiceQuery.data;
+  const error = rentalQuery.error;
 
   return (
     <Overlay open onClose={onClose} label="Chi tiết chuyến đi">
@@ -153,44 +145,28 @@ export default function HistoryPage() {
   const [searchParams] = useSearchParams();
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
-  const [items, setItems] = useState([]);
-  const [meta, setMeta] = useState({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
   const [openId, setOpenId] = useState(searchParams.get('rentalId') || null);
-  const [reloadKey, setReloadKey] = useState(0);
-  const [stationNames, setStationNames] = useState({});
-  const [vehicleNames, setVehicleNames] = useState({});
 
   // Names for display only; failures fall back to raw ids.
-  useEffect(() => {
-    let active = true;
-    Promise.allSettled([
-      api.stations({ page: 1, page_size: 100 }),
-      api.vehicles({ page: 1, page_size: 100 }),
-    ]).then(([stationsRes, vehiclesRes]) => {
-      if (!active) return;
-      if (stationsRes.status === 'fulfilled') {
-        setStationNames(Object.fromEntries((stationsRes.value.data || []).map((s) => [String(s.id), s.name])));
-      }
-      if (vehiclesRes.status === 'fulfilled') {
-        setVehicleNames(Object.fromEntries((vehiclesRes.value.data || []).map((v) => [String(v.id), v.name])));
-      }
-    });
-    return () => { active = false; };
-  }, []);
+  const stationNamesQuery = useAsync(
+    async ({ signal }) => stationNameMap(await fetchAllStations({ signal })),
+    [],
+  );
+  const vehicleNamesQuery = useAsync(
+    async ({ signal }) => vehicleNameMap(await fetchAllVehicles({ signal })),
+    [],
+  );
+  const stationNames = stationNamesQuery.data ?? {};
+  const vehicleNames = vehicleNamesQuery.data ?? {};
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    api.getRentals({ status: status || undefined, page, page_size: 10 })
-      .then(({ data, meta: responseMeta }) => {
-        if (!active) return;
-        setItems(data || []); setMeta(responseMeta || {}); setLoading(false); setError(null);
-      })
-      .catch((err) => { if (active) { setError(err); setLoading(false); } });
-    return () => { active = false; };
-  }, [status, page, reloadKey]);
+  const rentalsQuery = useAsync(
+    ({ signal }) => api.getRentals({ status: status || undefined, page, page_size: 10 }, { signal }),
+    [status, page],
+  );
+  const items = rentalsQuery.data ?? [];
+  const meta = rentalsQuery.meta ?? {};
+  const loading = rentalsQuery.loading;
+  const error = rentalsQuery.error;
 
   const close = useCallback(() => setOpenId(null), []);
   const totalPages = Math.max(1, Math.ceil(Number(meta.total || 0) / 10));
@@ -206,10 +182,10 @@ export default function HistoryPage() {
           <select aria-label="Lọc trạng thái chuyến" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
             {FILTERS.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}
           </select>
-          <button type="button" className="hist-primary" onClick={() => setReloadKey((n) => n + 1)}>Tải lại</button>
+          <button type="button" className="hist-primary" onClick={() => rentalsQuery.reload()}>Tải lại</button>
         </div>
         {loading && <div role="status" aria-label="Đang tải lịch sử"><span className="skeleton-line" /><span className="skeleton-line" /><span className="skeleton-line short" /></div>}
-        {error && <ErrorState error={error} onRetry={() => setReloadKey((n) => n + 1)} />}
+        {error && <ErrorState error={error} onRetry={() => rentalsQuery.reload()} />}
         {!loading && !error && items.length === 0 && <EmptyState title="Chưa có chuyến nào" text="Các chuyến thuê của bạn sẽ xuất hiện tại đây." />}
         <div className="wal-list cust-list ev-stagger">
           {items.map((item) => (

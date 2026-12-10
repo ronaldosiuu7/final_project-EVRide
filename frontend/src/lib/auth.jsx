@@ -3,6 +3,14 @@ import { api, applyUser, getSnapshot, subscribe } from './api.js';
 
 const AuthContext = createContext(null);
 
+export function isCustomer(user) {
+  return user?.role === 'CUSTOMER';
+}
+
+export function isStaffOrManager(user) {
+  return user?.role === 'STAFF' || user?.role === 'MANAGER';
+}
+
 export function AuthProvider({ children }) {
   const [snapshot, setSnapshot] = useState(getSnapshot);
   const [modal, setModal] = useState({ open: false, mode: 'login', context: null });
@@ -32,7 +40,8 @@ export function AuthProvider({ children }) {
   const clearNotice = useCallback(() => setNotice(null), []);
 
   const value = {
-    ...snapshot,
+    status: snapshot.status,
+    user: snapshot.user,
     modal,
     notice,
     returnTo,
@@ -45,7 +54,6 @@ export function AuthProvider({ children }) {
     signIn: api.login,
     signUp: api.register,
     signOut: api.logout,
-    refreshMe: api.me,
     setUser: applyUser,
   };
 

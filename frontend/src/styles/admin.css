@@ -1,24 +1,47 @@
-* {
+/* Admin-scoped aliases: values with no exact partner in evride-tokens.css.
+   Kept here (not in the shared token file) so /admin's visual identity is
+   unchanged while every colour now resolves through one local seam. */
+.admin-container {
+  --admin-bg: #f4f6f9;
+  --admin-gray-900: #111827;
+  --admin-gray-800: #1f2937;
+  --admin-gray-700: #374151;
+  --admin-gray-500: #6b7280;
+  --admin-gray-300: #d1d5db;
+  --admin-gray-200: #e5e7eb;
+  --admin-gray-50: #f9fafb;
+  --admin-accent: #10b981;
+  --admin-badge-success-bg: #d1fae5;
+  --admin-badge-success-fg: #065f46;
+  --admin-badge-warning-bg: #fef3c7;
+  --admin-badge-warning-fg: #92400e;
+  --admin-badge-danger-bg: #fee2e2;
+  --admin-badge-danger-fg: #991b1b;
+}
+
+.admin-container, .admin-container * {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
 }
 
-body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background-color: #f4f6f9;
-  color: #1f2937;
-}
-
 .admin-container {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: var(--admin-bg);
+  color: var(--admin-gray-800);
   display: flex;
   min-height: 100vh;
 }
 
+.admin-container :focus-visible {
+  outline: 2px solid var(--admin-accent);
+  outline-offset: 2px;
+}
+
 .admin-sidebar {
   width: 250px;
-  background-color: #111827;
-  color: #f9fafb;
+  background-color: var(--admin-gray-900);
+  color: var(--admin-gray-50);
   display: flex;
   flex-direction: column;
 }
@@ -27,8 +50,8 @@ body {
   padding: 20px;
   font-size: 1.25rem;
   font-weight: 700;
-  border-bottom: 1px solid #374151;
-  color: #10b981;
+  border-bottom: 1px solid var(--admin-gray-700);
+  color: var(--admin-accent);
 }
 
 .admin-nav {
@@ -41,8 +64,9 @@ body {
 
 .admin-nav-link {
   display: block;
+  min-height: 44px;
   padding: 12px 16px;
-  color: #d1d5db;
+  color: var(--admin-gray-300);
   text-decoration: none;
   border-radius: 6px;
   font-weight: 500;
@@ -51,8 +75,8 @@ body {
 
 .admin-nav-link:hover,
 .admin-nav-link.active {
-  background-color: #1f2937;
-  color: #10b981;
+  background-color: var(--admin-gray-800);
+  color: var(--admin-accent);
 }
 
 .admin-main {
@@ -63,8 +87,8 @@ body {
 
 .admin-header {
   height: 64px;
-  background-color: #ffffff;
-  border-bottom: 1px solid #e5e7eb;
+  background-color: var(--surface);
+  border-bottom: 1px solid var(--admin-gray-200);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -76,59 +100,59 @@ body {
   flex: 1;
 }
 
-.stats-grid {
+.admin-container .stats-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 16px;
   margin-top: 16px;
 }
 
-.stat-card {
-  background: #ffffff;
+.admin-container .stat-card {
+  background: var(--surface);
   padding: 20px;
   border-radius: 8px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-gray-200);
 }
 
-.stat-card h4 {
-  color: #6b7280;
+.admin-container .stat-card h4 {
+  color: var(--admin-gray-500);
   font-size: 0.875rem;
   margin-bottom: 8px;
 }
 
-.stat-card p {
+.admin-container .stat-card p {
   font-size: 1.5rem;
   font-weight: 700;
-  color: #111827;
+  color: var(--admin-gray-900);
 }
 
-.data-table-wrapper {
-  background: #ffffff;
+.admin-container .data-table-wrapper {
+  background: var(--surface);
   border-radius: 8px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--admin-gray-200);
   margin-top: 16px;
   overflow-x: auto;
 }
 
-.data-table {
+.admin-container .data-table {
   width: 100%;
   border-collapse: collapse;
   text-align: left;
 }
 
-.data-table th,
-.data-table td {
+.admin-container .data-table th,
+.admin-container .data-table td {
   padding: 14px 16px;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--admin-gray-200);
 }
 
-.data-table th {
-  background-color: #f9fafb;
+.admin-container .data-table th {
+  background-color: var(--admin-gray-50);
   font-weight: 600;
-  color: #374151;
+  color: var(--admin-gray-700);
 }
 
-.badge {
+.admin-container .badge {
   display: inline-block;
   padding: 4px 10px;
   border-radius: 9999px;
@@ -136,17 +160,25 @@ body {
   font-weight: 600;
 }
 
-.badge-success {
-  background-color: #d1fae5;
-  color: #065f46;
+.admin-container .badge-success {
+  background-color: var(--admin-badge-success-bg);
+  color: var(--admin-badge-success-fg);
 }
 
-.badge-warning {
-  background-color: #fef3c7;
-  color: #92400e;
+.admin-container .badge-warning {
+  background-color: var(--admin-badge-warning-bg);
+  color: var(--admin-badge-warning-fg);
 }
 
-.badge-danger {
-  background-color: #fee2e2;
-  color: #991b1b;
+.admin-container .badge-danger {
+  background-color: var(--admin-badge-danger-bg);
+  color: var(--admin-badge-danger-fg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-container, .admin-container * {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
 }

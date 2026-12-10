@@ -2,9 +2,10 @@ import React from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './lib/auth.jsx';
 import LandingPage from './features/landing/LandingPage.jsx';
+import AuthModal from './features/landing/AuthModal.jsx';
 import CustomerGuard from './features/customer/CustomerGuard.jsx';
 import CustomerLayout from './features/customer/CustomerLayout.jsx';
-import { CustomerOverview, PhasePlaceholder } from './features/customer/CustomerPages.jsx';
+import { CustomerOverview } from './features/customer/CustomerPages.jsx';
 import ProfilePage from './features/customer/ProfilePage.jsx';
 import RentalsPage from './features/customer/RentalsPage.jsx';
 import WalletPage from './features/customer/WalletPage.jsx';
@@ -14,6 +15,7 @@ import StationExplorerPage from './features/map/StationExplorerPage.jsx';
 import ForbiddenPage from './features/customer/ForbiddenPage.jsx';
 import NotFoundPage from './features/customer/NotFoundPage.jsx';
 import './styles/customer.css';
+import AdminGuard from './features/admin/AdminGuard.jsx';
 import AdminLayout from './layouts/AdminLayout';
 import AdminDashboard from './features/admin/AdminDashboard';
 import AdminVehicleList from './features/vehicles/AdminVehicleList';
@@ -42,15 +44,17 @@ function AppRoutes() {
 function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        {/* Issue #16 routes stay completely outside AuthProvider. */}
-        <Route path="/admin" element={<AdminLayout />}>
-          <Route index element={<AdminDashboard />} />
-          <Route path="vehicles" element={<AdminVehicleList />} />
-          <Route path="stations" element={<AdminStationList />} />
-        </Route>
-        <Route path="*" element={<AuthProvider><AppRoutes /></AuthProvider>} />
-      </Routes>
+      <AuthProvider>
+        <Routes>
+          <Route path="/admin" element={<AdminGuard><AdminLayout /></AdminGuard>}>
+            <Route index element={<AdminDashboard />} />
+            <Route path="vehicles" element={<AdminVehicleList />} />
+            <Route path="stations" element={<AdminStationList />} />
+          </Route>
+          <Route path="*" element={<AppRoutes />} />
+        </Routes>
+        <AuthModal />
+      </AuthProvider>
     </BrowserRouter>
   );
 }

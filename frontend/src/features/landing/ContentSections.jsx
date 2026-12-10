@@ -1,16 +1,30 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api.js';
-import { formatMoney, newIdempotencyKey } from '../../lib/format.js';
+import { useAsync } from '../../lib/useAsync.js';
+import { formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { useAuth } from '../../lib/auth.jsx';
-import { EmptyState, ErrorState, SectionHeading, Skeleton } from './ui.jsx';
+import { EmptyState, ErrorState, RollingText, SectionHeading, Skeleton } from './ui.jsx';
 import { ExpandToggle, useExpandableList } from './expandable.jsx';
 
-const STEPS = [
-  { icon: 'userPlus', title: 'Đăng ký & đăng nhập', text: 'Tạo tài khoản ngay trên trang chủ, xác thực để sẵn sàng hành trình.' },
-  { icon: 'search', title: 'Tìm trạm & chọn xe', text: 'Lọc trạm còn xe, kiểm tra dòng xe và pin, giữ xe trong 30 phút.' },
-  { icon: 'bike', title: 'Nhận xe & khởi hành', text: 'Đến trạm, nhân viên bàn giao xe và bắt đầu tính giờ thuê.' },
-  { icon: 'receipt', title: 'Trả xe & quyết toán', text: 'Trả xe tại trạm có chỗ, nhận báo giá minh bạch theo phút thực tế.' },
+// Sample receipt maths for the walkthrough mock only. Real settlement is
+// quoted by the server at return time (see customer RentalsPage).
+function estimateFare(vehicle, minutes) {
+  const money = (key) => {
+    const num = Number(vehicle?.[key]);
+    return Number.isFinite(num) ? num : 0;
+  };
+  const base = money('first_30_minutes_price');
+  const extraMinutes = Math.max(0, Number(minutes || 0) - 30);
+  const extraCost = extraMinutes * money('extra_minute_price');
+  const rentalTotal = base + extraCost;
+  return { base, extraMinutes, extraCost, rentalTotal, deposit: money('deposit_amount') };
+}
+
+const WALK_STEPS = [
+  { icon: 'pin', title: 'Chọn trạm & giữ xe 30 phút', text: 'Khóa chỗ miễn phí trước khi tới trạm.' },
+  { icon: 'key', title: 'Quét mã mở khóa & di chuyển', text: 'Kiểm tra pin, nhận xe ngay trên ứng dụng.' },
+  { icon: 'route', title: 'Trả xe tại trạm có chỗ trống', text: 'Chốt cước tự động theo phút, hoàn cọc minh bạch.' },
 ];
 
 function sourceIdFrom(url) {
@@ -19,22 +33,143 @@ function sourceIdFrom(url) {
   return decodeURIComponent(clean.split('/').pop() || '');
 }
 
-export function HowSection() {
+export function HowSection({ stations = [], vehicles = [], stationNames = {} } = {}) {
+  const [activeStep, setActiveStep] = useState(0);
+
+  const stationList = Array.isArray(stations) ? stations : [];
+  const panelStation = stationList.find((station) => Number(station.available_vehicle_count) > 0) || stationList[0] || null;
+  const availableVehicles = (Array.isArray(vehicles) ? vehicles : []).filter((vehicle) => vehicle.status === 'AVAILABLE');
+  const panelVehicle = availableVehicles.find((vehicle) => vehicle.current_station_id === panelStation?.id)
+    || availableVehicles[0]
+    || null;
+  const panelFare = panelVehicle ? estimateFare(panelVehicle, 60) : null;
+  const panelBattery = Math.min(100, Math.max(0, Number(panelVehicle?.battery_percent) || 0));
+
+  const batteryBar = (
+    <span className={`battery ${panelBattery < 40 ? 'low' : ''}`}>
+      <Icon name="battery" size={16} />
+      <span className="battery-track">
+        <span className={`battery-fill ${panelBattery < 40 ? 'low' : ''}`} style={{ '--pct': `${panelBattery / 100}` }} />
+      </span>
+      <span className="battery-num">{panelVehicle?.battery_percent ?? '—'}%</span>
+    </span>
+  );
+
+  const panels = [
+    <div className="walk-panel-body" key="step-1">
+      <p className="walk-panel-label">Trạm gần bạn</p>
+      <p className="walk-panel-title">{panelStation?.name || stationNames[panelVehicle?.current_station_id] || 'Trạm xe EVRide'}</p>
+      <div className="walk-row-line">
+        <span>{panelStation?.available_vehicle_count != null ? `Còn ${panelStation.available_vehicle_count} xe` : 'Xem số xe tại trạm'}</span>
+        {batteryBar}
+      </div>
+      <div className="walk-row-line">
+        <span>{panelVehicle ? `${panelVehicle.name} · ${panelVehicle.model || ''}` : 'Chọn xe tại trạm'}</span>
+        <strong>{panelVehicle ? `${formatMoney(panelVehicle.first_30_minutes_price)}/30 phút` : '—'}</strong>
+      </div>
+      <span className="btn btn-teal walk-fake-btn" aria-hidden="true">Giữ xe 30 phút · Miễn phí</span>
+    </div>,
+    <div className="walk-panel-body" key="step-2">
+      <div className="walk-qr" aria-hidden="true">
+        {[1, 0, 1, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1, 0, 1].map((filled, index) => (
+          <span key={index} className={filled ? 'is-filled' : ''} />
+        ))}
+        <span className="walk-qr-key"><Icon name="key" size={22} /></span>
+      </div>
+      <p className="walk-panel-title walk-center">Quét mã tại trạm để mở khóa</p>
+      <div className="walk-row-line">
+        <span>Pin xe</span>
+        {batteryBar}
+      </div>
+      <div className="walk-row-line">
+        <span><Icon name="checkCircle" size={16} /> Đã mở khóa</span>
+        <strong>{panelVehicle?.name || 'Xe của bạn'}</strong>
+      </div>
+    </div>,
+    <div className="walk-panel-body" key="step-3">
+      <p className="walk-panel-label">Mẫu quyết toán 60 phút</p>
+      <dl className="walk-receipt">
+        <div><dt>30 phút đầu</dt><dd>{panelFare ? formatMoney(panelFare.base) : '—'}</dd></div>
+        <div><dt>Phát sinh {panelFare?.extraMinutes ?? 0} phút</dt><dd>{panelFare ? formatMoney(panelFare.extraCost) : '—'}</dd></div>
+        <div className="walk-receipt-total"><dt>Tiền thuê</dt><dd>{panelFare ? formatMoney(panelFare.rentalTotal) : '—'}</dd></div>
+        <div><dt>Cọc giữ xe (cấn trừ, hoàn dư)</dt><dd>{panelFare ? formatMoney(panelFare.deposit) : '—'}</dd></div>
+      </dl>
+      <p className="walk-panel-foot">Trả tại trạm còn chỗ trống. Hệ thống chốt theo số phút thực tế.</p>
+    </div>,
+  ];
+
   return (
-    <section className="section section-tint" aria-label="Hướng dẫn sử dụng">
+    <section className="section section-tint" aria-label="Hướng dẫn thuê xe 3 bước">
       <div className="container">
         <SectionHeading
           id="how"
-          title="Bốn bước để lên đường"
-          description="Từ lúc tạo tài khoản đến khi trả xe — quy trình được thiết kế gọn, rõ và phù hợp với cách EVRide vận hành."
+          title="Thuê xe trong 3 bước"
+          description="Giữ xe tại trạm, mở khóa trên ứng dụng và trả tại bất kỳ trạm còn chỗ trống. Bấm vào từng bước để xem giao diện tương ứng."
         />
-        <div className="steps">
-          {STEPS.map((step, index) => (
-            <article className="step" key={step.title} data-reveal style={{ '--reveal-delay': `${index * 60}ms` }}>
-              <div className="step-number">BƯỚC {index + 1}</div>
-              <span className="step-icon"><Icon name={step.icon} size={25} /></span>
-              <h3 className="step-title">{step.title}</h3>
-              <p className="step-text">{step.text}</p>
+        <div className="walk-grid">
+          <div className="walk-steps" role="group" aria-label="Các bước thuê xe">
+            {WALK_STEPS.map((step, index) => (
+              <button
+                key={step.title}
+                type="button"
+                className={`walk-step ${index === activeStep ? 'is-active' : ''}`}
+                aria-pressed={index === activeStep}
+                onClick={() => setActiveStep(index)}
+              >
+                <span className="walk-step-icon"><Icon name={step.icon} size={22} /></span>
+                <span className="walk-step-text">
+                  <span className="walk-step-number">BƯỚC {index + 1}</span>
+                  <span className="walk-step-title">{step.title}</span>
+                  <span className="walk-step-desc">{step.text}</span>
+                  {index === 0 && (
+                    <span className="walk-kyc">
+                      Trước lần thuê đầu: đăng ký tài khoản và xác thực giấy tờ 2 bước trong hồ sơ.
+                    </span>
+                  )}
+                </span>
+              </button>
+            ))}
+          </div>
+          <div className="walk-preview">
+            <div className="walk-frame">
+              {panels.map((panel, index) => (
+                <div
+                  key={index}
+                  className={`walk-panel ${index === activeStep ? 'is-active' : ''}`}
+                  aria-hidden={index !== activeStep}
+                >
+                  {panel}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const VALUES = [
+  { icon: 'battery', title: 'Không lo sạc pin', text: 'Phần trăm pin hiện trên từng xe trước khi giữ. Xe pin dưới 40% được đánh dấu cảnh báo rõ ràng.' },
+  { icon: 'receipt', title: 'Minh bạch từng phút', text: 'Giá 30 phút đầu, giá mỗi phút thêm và tiền cọc ghi trên từng xe. Trả muộn, cước chỉ tính thêm theo số phút phát sinh.' },
+  { icon: 'route', title: 'Trả xe linh hoạt', text: 'Trả tại bất kỳ trạm nào còn chỗ trống, không cần quay lại đúng trạm đã lấy xe.' },
+];
+
+export function ValueSection() {
+  return (
+    <section className="section values-section" id="values" aria-label="Lý do chọn thuê xe EVRide">
+      <div className="container">
+        <div className="values-pills" aria-hidden="true">
+          <span className="values-pill is-1"><Icon name="battery" size={15} /> Pin xe hiển thị rõ</span>
+          <span className="values-pill is-2"><Icon name="clock" size={15} /> Cước tính theo phút</span>
+          <span className="values-pill is-3"><Icon name="pin" size={15} /> Trả mọi trạm còn trống</span>
+        </div>
+        <div className="values-grid">
+          {VALUES.map((value, index) => (
+            <article className="value-card" key={value.title} data-reveal style={{ '--reveal-delay': `${index * 60}ms` }}>
+              <span className="value-icon"><Icon name={value.icon} size={24} /></span>
+              <h3>{value.title}</h3>
+              <p>{value.text}</p>
             </article>
           ))}
         </div>
@@ -43,7 +178,23 @@ export function HowSection() {
   );
 }
 
-export function PricingSection({ vehicles }) {
+export function ClosingCta() {
+  return (
+    <section className="closing-cta" aria-label="Tìm trạm xe EVRide gần bạn">
+      <div className="container closing-cta-inner">
+        <h2>
+          <span>Trạm xe phủ khắp phố.</span>
+          <span>Hành trình do bạn chọn.</span>
+        </h2>
+        <a className="btn closing-cta-btn" href="#stations" aria-label="Tìm trạm xe">
+          Tìm trạm xe <Icon name="arrowRight" size={17} />
+        </a>
+      </div>
+    </section>
+  );
+}
+
+export function PricingSection({ vehicles, loading = false, error = null, onRetry }) {
   const range = (key) => {
     const numbers = vehicles.map((vehicle) => Number(vehicle[key])).filter(Number.isFinite);
     if (!numbers.length) return null;
@@ -61,9 +212,14 @@ export function PricingSection({ vehicles }) {
       <div className="container">
         <SectionHeading
           id="pricing"
-          title="Giá cước rõ ràng từng phút"
-          description="EVRide niêm yết ba thành phần cước. Số liệu dưới đây được lấy trực tiếp từ dữ liệu công khai của xe trên hệ thống."
+          title="Giá thuê gồm 3 khoản"
+          description="Khoảng giá dưới đây lấy từ dữ liệu xe đang hiển thị ở danh sách phía trên. Giá chính xác của xe bạn chọn hiện trên thẻ xe đó."
         />
+        {loading && <Skeleton count={3} />}
+        {error && <ErrorState error={error} onRetry={onRetry} />}
+        {!loading && !error && !vehicles.length && (
+          <EmptyState title="Chưa có dữ liệu giá" text="Chưa tải được xe nào để tính khoảng giá. Vui lòng thử lại sau." />
+        )}
         <div className="price-grid">
           {items.map((item, index) => (
             <article className={`price-card ${index === 1 ? 'is-featured' : ''}`} key={item.label} data-reveal style={{ '--reveal-delay': `${index * 60}ms` }}>
@@ -73,7 +229,7 @@ export function PricingSection({ vehicles }) {
             </article>
           ))}
         </div>
-        <p className="pricing-note"><Icon name="shield" size={17} /> Giao diện không tự tính tổng tiền. Khi trả xe, backend sẽ báo giá chính thức kèm khuyến mãi và cọc đã cấn trừ.</p>
+        <p className="pricing-note"><Icon name="shield" size={17} /> Trang này không tự tính tổng tiền. Khi trả xe, hệ thống báo giá theo số phút thực tế, gồm khuyến mãi đã lưu và tiền cọc được cấn trừ.</p>
       </div>
     </section>
   );
@@ -81,38 +237,31 @@ export function PricingSection({ vehicles }) {
 
 export function PromotionsSection() {
   const { status, openAuth } = useAuth();
-  const [state, setState] = useState({ loading: false, data: [], error: null });
-  const [reloadKey, setReloadKey] = useState(0);
   const [claimNotice, setClaimNotice] = useState(null);
   const [claiming, setClaiming] = useState(null);
-  const claimKeys = useRef({});
+  const promotionsQuery = useAsync(
+    ({ signal }) => api.promotions(undefined, { signal }),
+    [status],
+    { enabled: status === 'authenticated' },
+  );
+  const state = {
+    loading: promotionsQuery.loading,
+    data: promotionsQuery.data ?? [],
+    error: promotionsQuery.error,
+  };
 
   useEffect(() => {
-    if (status !== 'authenticated') {
-      claimKeys.current = {};
-      setClaimNotice(null);
-      setState({ loading: false, data: [], error: null });
-      return undefined;
-    }
-    const controller = new AbortController();
-    setState({ loading: true, data: [], error: null });
-    api.promotions(undefined, { signal: controller.signal }).then(({ data }) => setState({ loading: false, data: data || [], error: null }))
-      .catch((error) => { if (error?.name !== 'AbortError') setState({ loading: false, data: [], error }); });
-    return () => controller.abort();
-  }, [status, reloadKey]);
+    if (status !== 'authenticated') setClaimNotice(null);
+  }, [status]);
 
   const claim = async (promotion) => {
     if (claiming) return;
     setClaiming(promotion.id);
     setClaimNotice(null);
-    // Reuse the same key when retrying an action whose result is unknown.
-    if (!claimKeys.current[promotion.id]) claimKeys.current[promotion.id] = newIdempotencyKey();
-    const idempotencyKey = claimKeys.current[promotion.id];
     try {
-      await api.claimPromotion(promotion.id, idempotencyKey);
-      delete claimKeys.current[promotion.id];
+      await api.claimPromotion(promotion.id);
       setClaimNotice({ tone: 'success', text: `Đã lưu mã ${promotion.code} vào tài khoản của bạn.` });
-      setReloadKey((value) => value + 1);
+      promotionsQuery.reload();
     } catch (error) {
       setClaimNotice({ tone: 'error', text: error?.message || 'Không thể lưu mã. Vui lòng thử lại.' });
     } finally {
@@ -125,18 +274,18 @@ export function PromotionsSection() {
       <div className="container">
         <SectionHeading
           id="offers"
-          title="Ưu đãi cho chuyến đi của bạn"
-          description="Mã giảm giá được cập nhật theo từng giai đoạn. Đăng nhập để xem điều kiện và lưu mã vào tài khoản."
+          title="Mã giảm giá lưu trong tài khoản"
+          description="Mã chỉ hiện sau khi đăng nhập. Bấm Lưu mã để áp dụng ở lần thuê sau."
         />
 
         {status !== 'authenticated' ? (
           <div className="promo-intro" data-reveal>
             <span className="promo-intro-icon"><Icon name="gift" size={27} /></span>
             <div>
-              <h3>Hành trình xanh, chi phí nhẹ hơn</h3>
-              <p>Đăng nhập để xem và lưu các mã ưu đãi đang áp dụng cho khách hàng EVRide.</p>
-              <button className="btn btn-primary" type="button" onClick={() => openAuth({ mode: 'login', context: { message: 'Đăng nhập để xem và lưu mã ưu đãi EVRide.', success: 'Đã đăng nhập. Các mã ưu đãi đang được tải.' } })}>
-                Đăng nhập để xem ưu đãi <Icon name="arrowRight" size={17} />
+              <h3>Chưa đăng nhập nên chưa thấy mã</h3>
+              <p>Đăng nhập để xem mã đang mở và lưu mã vào tài khoản.</p>
+              <button className="btn btn-primary" type="button" aria-label="Đăng nhập để xem ưu đãi" onClick={() => openAuth({ mode: 'login', context: { message: 'Đăng nhập để xem và lưu mã ưu đãi EVRide.', success: 'Đã đăng nhập. Các mã ưu đãi đang được tải.' } })}>
+                <RollingText text="Đăng nhập để xem ưu đãi" /> <Icon name="arrowRight" size={17} className="cta-arrow" />
               </button>
             </div>
           </div>
@@ -149,7 +298,7 @@ export function PromotionsSection() {
             )}
             <div className="promo-grid">
               {state.loading && <Skeleton count={3} />}
-              {state.error && <ErrorState error={state.error} onRetry={() => setReloadKey((value) => value + 1)} />}
+              {state.error && <ErrorState error={state.error} onRetry={() => promotionsQuery.reload()} />}
               {!state.loading && !state.error && state.data.length === 0 && (
                 <EmptyState title="Chưa có ưu đãi khả dụng" text="Hiện không có mã nào đang hoạt động. Hãy quay lại sau." />
               )}
@@ -174,44 +323,38 @@ export function PromotionsSection() {
   );
 }
 
+function FaqSource({ source }) {
+  const sourceId = sourceIdFrom(source.url);
+  const [open, setOpen] = useState(false);
+  const sourceQuery = useAsync(
+    ({ signal }) => api.faqSource(sourceId, { signal }),
+    [sourceId],
+    { enabled: open && Boolean(sourceId) },
+  );
+  if (!sourceId) return null;
+  return (
+    <>
+      <button className="faq-source" type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
+        <Icon name="external" size={15} /> {open ? 'Ẩn nguồn' : `Xem nguồn: ${source.title}`}
+      </button>
+      {open && sourceQuery.loading && <p className="source-panel">Đang tải nguồn…</p>}
+      {open && sourceQuery.error && <p className="source-panel">{sourceQuery.error?.message || 'Không tải được nguồn.'}</p>}
+      {open && !sourceQuery.loading && sourceQuery.data != null && (
+        <div className="source-panel">{String(sourceQuery.data || 'Nguồn không có nội dung.')}</div>
+      )}
+    </>
+  );
+}
+
 export function FaqSection() {
-  const [state, setState] = useState({ loading: true, data: [], error: null });
   const [openId, setOpenId] = useState(null);
-  const [sources, setSources] = useState({});
-  const sourceControllers = useRef({});
-  const [reloadKey, setReloadKey] = useState(0);
-  const faqList = useExpandableList(state.data, 'faq-list', 3);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setState({ loading: true, data: [], error: null });
-    api.faq({ signal: controller.signal }).then(({ data }) => setState({ loading: false, data: data || [], error: null }))
-      .catch((error) => { if (error?.name !== 'AbortError') setState({ loading: false, data: [], error }); });
-    return () => controller.abort();
-  }, [reloadKey]);
-
-  useEffect(() => () => Object.values(sourceControllers.current).forEach((controller) => controller.abort()), []);
-
-  const toggleSource = async (source) => {
-    const sourceId = sourceIdFrom(source.url);
-    if (!sourceId) return;
-    sourceControllers.current[sourceId]?.abort();
-    if (sources[sourceId]) {
-      setSources((current) => ({ ...current, [sourceId]: null }));
-      return;
-    }
-    const controller = new AbortController();
-    sourceControllers.current[sourceId] = controller;
-    setSources((current) => ({ ...current, [sourceId]: { loading: true } }));
-    try {
-      const { data } = await api.faqSource(sourceId, { signal: controller.signal });
-      setSources((current) => ({ ...current, [sourceId]: { text: String(data || 'Nguồn không có nội dung.') } }));
-    } catch (error) {
-      if (error?.name !== 'AbortError') {
-        setSources((current) => ({ ...current, [sourceId]: { error: error?.message || 'Không tải được nguồn.' } }));
-      }
-    }
+  const faqQuery = useAsync(({ signal }) => api.faq({ signal }), []);
+  const state = {
+    loading: faqQuery.loading,
+    data: faqQuery.data ?? [],
+    error: faqQuery.error,
   };
+  const faqList = useExpandableList(state.data, 'faq-list', 3);
 
   return (
     <section className="section" aria-label="Câu hỏi thường gặp" ref={faqList.sectionRef}>
@@ -223,7 +366,7 @@ export function FaqSection() {
         <div className="faq-column">
         <div className="faq-list" id="faq-list">
           {state.loading && <Skeleton count={4} />}
-          {state.error && <ErrorState error={state.error} onRetry={() => setReloadKey((value) => value + 1)} />}
+          {state.error && <ErrorState error={state.error} onRetry={() => faqQuery.reload()} />}
           {!state.loading && !state.error && state.data.length === 0 && <EmptyState title="Chưa có câu hỏi" text="Vui lòng quay lại sau." />}
           {faqList.visibleItems.map((item, index) => {
             const expanded = openId === item.id;
@@ -241,20 +384,9 @@ export function FaqSection() {
                 <div className="faq-panel" id={`faq-panel-${item.id}`} role="region" aria-labelledby={`faq-question-${item.id}`} data-open={expanded}>
                   <div className="faq-panel-inner">
                     <p className="faq-answer">{item.answer}</p>
-                    {(item.sources || []).map((source, index) => {
-                      const sourceId = sourceIdFrom(source.url);
-                      const sourceState = sources[sourceId];
-                      return (
-                        <React.Fragment key={sourceId || `${item.id}-source-${index}`}>
-                          <button className="faq-source" type="button" onClick={() => toggleSource(source)} aria-expanded={Boolean(sourceState)}>
-                            <Icon name="external" size={15} /> {sourceState ? 'Ẩn nguồn' : `Xem nguồn: ${source.title}`}
-                          </button>
-                          {sourceState?.loading && <p className="source-panel">Đang tải nguồn…</p>}
-                          {sourceState?.error && <p className="source-panel">{sourceState.error}</p>}
-                          {sourceState?.text && <div className="source-panel">{sourceState.text}</div>}
-                        </React.Fragment>
-                      );
-                    })}
+                    {(item.sources || []).map((source, index) => (
+                      <FaqSource key={sourceIdFrom(source.url) || `${item.id}-source-${index}`} source={source} />
+                    ))}
                   </div>
                 </div>
               </div>
@@ -284,7 +416,7 @@ export function Footer() {
             <span className="brand-mark"><Icon name="bolt" size={22} /></span>
             <span className="brand-text" translate="no">EVRide</span>
           </a>
-          <p>Dịch vụ thuê xe máy điện theo trạm — di chuyển đô thị nhẹ nhàng, minh bạch và bền vững.</p>
+          <p>Thuê xe máy điện theo trạm tại Hà Nội. Lấy xe, trả xe và thanh toán đều xử lý trong web app.</p>
         </div>
         <div className="footer-col">
           <p className="footer-title">Khám phá</p>
@@ -313,7 +445,7 @@ export function Footer() {
         </div>
       </div>
       <div className="container footer-legal">
-        <span>© 2026 EVRide. Điện khóa cho mọi hành trình.</span>
+        <span>© 2026 EVRide. Thuê xe máy điện theo trạm.</span>
         <span>Web app · Không có ứng dụng di động</span>
       </div>
     </footer>

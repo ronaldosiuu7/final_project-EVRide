@@ -1,20 +1,85 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-export function useAsync(task, deps = []) {
-  const [state, setState] = useState({ loading: true, data: null, error: null });
+function normalize(payload) {
+  if (payload && typeof payload === 'object' && 'data' in payload && 'meta' in payload) {
+    return { data: payload.data, meta: payload.meta };
+  }
+  return { data: payload, meta: undefined };
+}
 
-  const reload = useCallback(() => {
-    let active = true;
+export function useAsync(loader, deps = [], { enabled = true } = {}) {
+  const [state, setState] = useState(() => ({
+    loading: enabled,
+    data: null,
+    error: null,
+    meta: undefined,
+  }));
+
+  const loaderRef = useRef(loader);
+  const enabledRef = useRef(enabled);
+  const controllerRef = useRef(null);
+  const seqRef = useRef(0);
+  const pendingRef = useRef(null);
+
+  useEffect(() => { loaderRef.current = loader; });
+  useEffect(() => { enabledRef.current = enabled; });
+
+  const settlePending = useCallback(() => {
+    if (pendingRef.current) {
+      const resolve = pendingRef.current;
+      pendingRef.current = null;
+      resolve();
+    }
+  }, []);
+
+  const abortCurrent = useCallback(() => {
+    seqRef.current += 1;
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    settlePending();
+  }, [settlePending]);
+
+  const startRun = useCallback(() => {
+    if (!enabledRef.current) return Promise.resolve();
+    abortCurrent();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const seq = seqRef.current;
+    let resolveRun;
+    const runPromise = new Promise((resolve) => { resolveRun = resolve; });
+    pendingRef.current = resolveRun;
     setState((prev) => ({ ...prev, loading: true, error: null }));
-    Promise.resolve()
-      .then(task)
-      .then((payload) => { if (active) setState({ loading: false, data: payload?.data ?? payload, meta: payload?.meta, error: null }); })
-      .catch((error) => { if (active) setState({ loading: false, data: null, error }); });
-    return () => { active = false; };
+    (async () => loaderRef.current({ signal: controller.signal }))()
+      .then((payload) => {
+        if (seqRef.current !== seq) return;
+        const { data, meta } = normalize(payload);
+        setState({ loading: false, data, error: null, meta });
+        if (pendingRef.current === resolveRun) {
+          pendingRef.current = null;
+          resolveRun();
+        }
+      })
+      .catch((error) => {
+        if (seqRef.current !== seq) return;
+        setState((prev) => ({ ...prev, loading: false, error }));
+        if (pendingRef.current === resolveRun) {
+          pendingRef.current = null;
+          resolveRun();
+        }
+      });
+    return runPromise;
+  }, [abortCurrent]);
+
+  useEffect(() => {
+    if (!enabled) {
+      abortCurrent();
+      setState((prev) => (prev.loading || prev.error ? { ...prev, loading: false, error: null } : prev));
+      return undefined;
+    }
+    startRun();
+    return () => { abortCurrent(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
+  }, [...deps, enabled]);
 
-  useEffect(() => reload(), [reload]);
-
-  return { ...state, reload };
+  return { ...state, reload: startRun };
 }

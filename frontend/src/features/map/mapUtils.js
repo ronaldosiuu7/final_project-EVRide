@@ -1,13 +1,6 @@
 // Field names verified against backend app/schemas/fleet.py: latitude/longitude are strings,
 // available_vehicle_count and available_spaces are numbers.
 
-export function normalizeText(value) {
-  return String(value || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-}
-
 export function toLatLng(station) {
   const lat = Number(station?.latitude ?? station?.lat);
   const lng = Number(station?.longitude ?? station?.lng);

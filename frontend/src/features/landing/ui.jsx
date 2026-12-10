@@ -1,23 +1,30 @@
 import React, { useEffect, useState } from 'react';
 import { Icon } from '../../lib/icons.jsx';
 
-export function Photo({ src, alt = '', className = '', ratio, priority = false, children }) {
+export function Photo({ src, fallbackSrc, alt = '', className = '', ratio, priority = false, children }) {
   const [failed, setFailed] = useState(false);
+  const [useFallback, setUseFallback] = useState(false);
 
-  useEffect(() => { setFailed(false); }, [src]);
+  useEffect(() => { setFailed(false); setUseFallback(false); }, [src, fallbackSrc]);
+
+  const displaySrc = useFallback && fallbackSrc ? fallbackSrc : src;
+  const handleError = () => {
+    if (!useFallback && fallbackSrc && fallbackSrc !== src) setUseFallback(true);
+    else setFailed(true);
+  };
 
   return (
     <div className={`photo ${className}`} style={ratio ? { aspectRatio: ratio } : undefined}>
-      {src && !failed && (
+      {displaySrc && !failed && (
         <img
-          src={src}
+          src={displaySrc}
           alt={alt}
           width="1200"
           height="900"
           loading={priority ? 'eager' : 'lazy'}
           fetchpriority={priority ? 'high' : undefined}
           decoding="async"
-          onError={() => setFailed(true)}
+          onError={handleError}
         />
       )}
       {children}
@@ -62,6 +69,19 @@ export function EmptyState({ title = 'Chưa có dữ liệu', text }) {
 
 export function StatusBadge({ tone = 'success', children }) {
   return <span className={`badge badge-${tone}`}>{children}</span>;
+}
+
+// Dual-layer rolling label for primary CTAs. Visual only (aria-hidden):
+// the parent control must carry the real name via aria-label.
+export function RollingText({ text }) {
+  return (
+    <span className="cta-roll" aria-hidden="true">
+      <span className="cta-roll-track">
+        <span className="cta-layer">{text}</span>
+        <span className="cta-layer">{text}</span>
+      </span>
+    </span>
+  );
 }
 
 export function SectionHeading({ id, title, description, action }) {

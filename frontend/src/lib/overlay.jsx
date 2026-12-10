@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import '../styles/overlay.css';
 
 let scrollLockCount = 0;
 let savedOverflow = '';
