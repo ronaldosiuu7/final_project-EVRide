@@ -18,7 +18,7 @@ const navItems = [
 
 
 export default function CustomerLayout() {
-  const { user, signOut, notice, clearNotice } = useAuth();
+  const { user, signOut } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -203,13 +203,6 @@ export default function CustomerLayout() {
         inert={drawerOpen ? undefined : ''}
         onClick={() => setDrawerOpen(false)}
       />
-      {notice && (
-        <div className="customer-toast" role="status" aria-live="polite">
-          <Icon name="checkCircle" size={18} />
-          <span>{notice.text}</span>
-          <button type="button" aria-label="Đóng thông báo" onClick={clearNotice}><Icon name="close" size={16} /></button>
-        </div>
-      )}
       <div
         ref={drawerRef}
         className={`customer-mobile-nav ${drawerOpen ? 'is-open' : ''}`}

@@ -1,6 +1,7 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './lib/auth.jsx';
+import NoticeToast from './lib/NoticeToast.jsx';
 import LandingPage from './features/landing/LandingPage.jsx';
 import AuthModal from './features/landing/AuthModal.jsx';
 import CustomerGuard from './features/customer/CustomerGuard.jsx';
@@ -54,6 +55,7 @@ function App() {
           <Route path="*" element={<AppRoutes />} />
         </Routes>
         <AuthModal />
+        <NoticeToast />
       </AuthProvider>
     </BrowserRouter>
   );

@@ -307,16 +307,6 @@
   .customer-tabs button { flex: 1 1 auto; justify-content: center; }
 }
 
-.customer-toast {
-  position: fixed; right: 20px; bottom: 20px; z-index: 1600;
-  width: min(380px, calc(100% - 40px)); padding: 14px;
-  display: flex; align-items: center; gap: 10px;
-  background: var(--c-ink); color: #fff; border-radius: 14px;
-  box-shadow: var(--c-shadow); font-size: .875rem;
-}
-.customer-toast span { flex: 1; }
-.customer-toast button { min-width: 44px; min-height: 44px; border: 0; border-radius: 9px; background: transparent; color: #94A3B8; cursor: pointer; }
-
 /* ── Rental lifecycle ── */
 .rent-page { display: grid; gap: 20px; }
 .rent-card {
@@ -487,7 +477,7 @@
   .customer-mobile-nav { display: flex; }
   .customer-topbar { padding: 0 16px; }
   .customer-content { padding-bottom: 104px; }
-  .customer-toast { bottom: 92px; }
+  .customer-app .toast { bottom: 92px; }
   .customer-user-chip { display: none; }
 }
 @media (max-width: 1080px) { .customer-user-chip { display: none; } }

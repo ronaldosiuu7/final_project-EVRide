@@ -3,7 +3,6 @@ import '../../styles/landing.css';
 import { useAsync } from '../../lib/useAsync.js';
 import { fetchAllStations, fetchAllVehicles, fetchStationPage, resolveStationNames, stationNameMap } from '../catalog/stationCatalog.js';
 import { Icon } from '../../lib/icons.jsx';
-import { useAuth } from '../../lib/auth.jsx';
 import { useReveal } from '../../lib/hooks.js';
 import Navbar from './Navbar.jsx';
 import Hero from './Hero.jsx';
@@ -25,7 +24,6 @@ function readFilters() {
 export default function LandingPage() {
   const [filters, setFilters] = useState(readFilters);
   const [stationId, setStationId] = useState(null);
-  const { notice, clearNotice } = useAuth();
 
   const filterKey = JSON.stringify(filters);
 
@@ -148,13 +146,6 @@ export default function LandingPage() {
       <ClosingCta />
       <Footer />
       <StationDrawer stationId={stationId} onClose={closeStation} />
-      {notice && (
-        <div className="toast" role="status" aria-live="polite">
-          <span className="toast-icon"><Icon name="checkCircle" size={19} /></span>
-          <span className="toast-text">{notice.text}</span>
-          <button className="toast-close" type="button" onClick={clearNotice} aria-label="Đóng thông báo"><Icon name="close" size={17} /></button>
-        </div>
-      )}
     </div>
   );
 }

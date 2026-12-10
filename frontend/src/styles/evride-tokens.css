@@ -2,7 +2,7 @@
    Scoped to the app surfaces only — never :root. /admin receives the
    variables only (font/typography remain owned by admin.css). */
 
-.landing, .overlay, .customer-app, .ev-map, .ev-explorer, .admin-container {
+.landing, .overlay, .customer-app, .ev-map, .ev-explorer, .admin-container, .toast {
   --bg: #FAF9F6;
   --surface: #FFFFFF;
   --surface-2: #F8FAFC;
