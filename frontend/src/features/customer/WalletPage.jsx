@@ -4,6 +4,7 @@ import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { getIdempotencyKey, nextIdempotencyKey } from '../../lib/idempotency.js';
 import { EmptyState, ErrorState } from '../landing/ui.jsx';
+import { Pagination } from './shared.jsx';
 
 const QUICK_AMOUNTS = [50000, 100000, 200000, 500000];
 
@@ -85,7 +86,7 @@ export default function WalletPage() {
     <div className="customer-page wal-grid ev-stagger">
       <header className="customer-page-head">
         <h1>Ví & giao dịch</h1>
-        <p>Số dư và lịch sử giao dịch được lấy trực tiếp từ backend EVRide.</p>
+        <p>Số dư và lịch sử giao dịch lấy trực tiếp từ backend EVRide</p>
       </header>
 
       <section className="wal-card is-featured">
@@ -124,7 +125,7 @@ export default function WalletPage() {
       </section>
 
       <section className="wal-card">
-        <div className="wal-filters">
+        <div className="wal-filters cust-filterbar">
           <h2>Lịch sử giao dịch</h2>
           <select aria-label="Lọc theo loại giao dịch" value={type} onChange={(event) => { setType(event.target.value); setPage(1); }}>
             <option value="">Tất cả loại</option>
@@ -135,10 +136,10 @@ export default function WalletPage() {
             {Object.entries(STATUS_LABELS).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
           </select>
         </div>
-        {txLoading && <p className="wal-hint">Đang tải giao dịch…</p>}
+        {txLoading && <div role="status" aria-label="Đang tải giao dịch"><span className="skeleton-line" /><span className="skeleton-line" /><span className="skeleton-line short" /></div>}
         {txError && <ErrorState error={txError} onRetry={() => setReloadKey((n) => n + 1)} />}
         {!txLoading && !txError && tx.length === 0 && <EmptyState title="Chưa có giao dịch" text="Các giao dịch nạp tiền/thanh toán sẽ hiển thị tại đây." />}
-        <div className="wal-list ev-stagger">
+        <div className="wal-list cust-list ev-stagger">
           {tx.map((item) => (
             <div className="wal-row" key={item.id}>
               <div className="wal-row-main">
@@ -149,14 +150,14 @@ export default function WalletPage() {
             </div>
           ))}
         </div>
-        <div className="wal-pagination">
-          <span>Trang {page} / {totalPages} · {meta.total ?? 0} giao dịch</span>
-          <span>
-            <button type="button" disabled={page <= 1} onClick={() => setPage((n) => n - 1)}>Trước</button>
-            {' '}
-            <button type="button" disabled={page >= totalPages} onClick={() => setPage((n) => n + 1)}>Sau</button>
-          </span>
-        </div>
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          total={meta.total}
+          label="giao dịch"
+          onPrev={() => setPage((n) => n - 1)}
+          onNext={() => setPage((n) => n + 1)}
+        />
       </section>
     </div>
   );

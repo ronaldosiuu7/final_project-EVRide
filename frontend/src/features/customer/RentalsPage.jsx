@@ -1,18 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api } from '../../lib/api.js';
+import { api, extractFieldErrors } from '../../lib/api.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
 import { clearIdempotencyKey, getIdempotencyKey } from '../../lib/idempotency.js';
 import StationMap from '../map/StationMap.jsx';
 import { toLatLng } from '../map/mapUtils.js';
+import { PrototypeSwitcher, VariantA, VariantB, VariantC } from './RentalsPrototype.jsx';
+import { ACTIVE_RENTAL_STATUSES, RENTAL_STATUS_LABELS, StatusBadge } from './shared.jsx';
 
-const STATUS_LABELS = {
-  RESERVED: 'Đang giữ xe', IN_RENT: 'Đang thuê', RETURN_PENDING: 'Chờ nhân viên tiếp nhận',
-  COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy', EXPIRED: 'Hết hạn giữ',
-  STOLEN: 'Sự cố', INCIDENT_PENDING: 'Sự cố chờ xử lý', CLOSED_INCIDENT: 'Sự cố đã đóng',
-};
+const STATUS_LABELS = { ...RENTAL_STATUS_LABELS, RETURN_PENDING: 'Chờ nhân viên tiếp nhận' };
 
 const CONFLICT_MESSAGES = {
   VEHICLE_UNAVAILABLE: ['Xe vừa được người khác giữ. Chọn xe khác.', '/app/map'],
@@ -136,7 +134,9 @@ function ReturnFlow({ rental, onQuote }) {
       setQuote(data);
       onQuote?.(data);
     } catch (error) {
-      setMessage(error?.message || 'Không lấy được báo giá.');
+      const fields = extractFieldErrors(error);
+      const fieldText = Object.values(fields).join(' ');
+      setMessage(fieldText || error?.message || 'Không lấy được báo giá.');
     } finally {
       setBusy(false);
     }
@@ -220,7 +220,7 @@ function InvoiceView({ rental }) {
 }
 
 export default function RentalsPage() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const vehicleId = searchParams.get('vehicleId');
   const [stations, setStations] = useState([]);
   const [stationId, setStationId] = useState(null);
@@ -239,7 +239,7 @@ export default function RentalsPage() {
   const reload = useCallback(() => {
     api.getRentals({ page: 1, page_size: 20 }, { signal: undefined })
       .then(({ data }) => {
-        const active = (data || []).find((item) => ['RESERVED', 'IN_RENT', 'RETURN_PENDING'].includes(item.status));
+        const active = (data || []).find((item) => ACTIVE_RENTAL_STATUSES.includes(item.status));
         // With ?vehicleId= the user is starting a new rental: a terminal rental must not block the hold form.
         setRental(active || (vehicleId ? null : (data || [])[0] || null));
         setLoading(false);
@@ -279,8 +279,20 @@ export default function RentalsPage() {
     return () => controller.abort();
   }, [rental, vehicleId]);
 
+  const [walletBalance, setWalletBalance] = useState(null);
+
+  useEffect(() => {
+    if (rental) return undefined;
+    let alive = true;
+    api.getWallet()
+      .then(({ data }) => { if (alive) setWalletBalance(data?.balance ?? null); })
+      .catch(() => { if (alive) setWalletBalance(null); });
+    return () => { alive = false; };
+  }, [rental]);
+
   useEffect(() => {
     if (rental || !stationId) return;
+    setVehicles([]);
     const controller = new AbortController();
     api.stationVehicles(stationId, undefined, { signal: controller.signal })
       .then(({ data }) => setVehicles(data || []))
@@ -290,6 +302,28 @@ export default function RentalsPage() {
 
   const targetVehicle = vehicleId || selectedVehicleId;
   const pickupStation = stationId || rental?.pickup_station_id;
+  const selectedVehicle = vehicles.find((v) => String(v.id) === String(targetVehicle)) || null;
+  const depositAmount = selectedVehicle?.deposit_amount != null ? Number(selectedVehicle.deposit_amount) : null;
+  const walletAmount = walletBalance != null ? Number(walletBalance) : null;
+  const insufficientForDeposit = depositAmount != null && walletAmount != null && walletAmount < depositAmount;
+
+  // PROTOTYPE (dev-only): ?variant=A|B|C swaps only the no-active-rental rendering.
+  const rawVariant = searchParams.get('variant');
+  const prototypeVariant = import.meta.env.DEV && ['A', 'B', 'C'].includes(rawVariant) ? rawVariant : null;
+  const selectPrototypeVariant = (key) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('variant', key);
+    setSearchParams(next, { replace: true });
+  };
+  const prototypeProps = {
+    stations,
+    vehicles,
+    stationId,
+    targetVehicleId: targetVehicle ? String(targetVehicle) : null,
+    vehicleId,
+    onSelectStation: setStationId,
+    onSelectVehicle: setSelectedVehicleId,
+  };
 
   const reserve = async () => {
     if (!targetVehicle || !pickupStation || busy) return;
@@ -303,7 +337,13 @@ export default function RentalsPage() {
       setMessage({ text: 'Đã giữ xe 30 phút. Vui lòng đến trạm nhận xe.', tone: 'success' });
     } catch (error) {
       const conflict = CONFLICT_MESSAGES[error?.code];
-      setMessage({ text: conflict ? `${conflict[0]}${conflict[1] ? ' ' : ''}` : (error?.message || 'Không giữ được xe.'), link: conflict?.[1] || null, tone: 'error' });
+      const fields = extractFieldErrors(error);
+      const fieldText = Object.values(fields).join(' ');
+      setMessage({
+        text: conflict ? `${conflict[0]}${conflict[1] ? ' ' : ''}` : (fieldText || error?.message || 'Không giữ được xe.'),
+        link: conflict?.[1] || null,
+        tone: 'error',
+      });
     } finally {
       setBusy(false);
     }
@@ -327,17 +367,21 @@ export default function RentalsPage() {
   };
 
   const status = rental?.status;
-  const stepIndex = status === 'RESERVED' ? 0 : status === 'IN_RENT' ? 1 : status === 'RETURN_PENDING' ? 2 : status === 'COMPLETED' ? 3 : -1;
+  const stepIndex = status === 'RESERVED' ? 0 : status === 'IN_RENT' || status === 'STOLEN' || status === 'INCIDENT_PENDING' ? 1 : status === 'RETURN_PENDING' ? 2 : status === 'COMPLETED' ? 3 : -1;
   const activeHold = status === 'RESERVED';
   const inRent = status === 'IN_RENT' || status === 'RETURN_PENDING';
 
-  if (loading) return <div className="customer-page"><p className="rent-muted">Đang tải chuyến xe…</p></div>;
+  if (loading) return (
+    <div className="customer-page rent-page" role="status" aria-label="Đang tải chuyến xe">
+      <div className="rent-card"><span className="skeleton-line" style={{ width: '40%' }} /><span className="skeleton-line short" /><span className="skeleton-line" style={{ width: '70%' }} /></div>
+    </div>
+  );
 
   return (
     <div className="customer-page rent-page">
       <header className="customer-page-head">
         <h1>Thuê xe & chuyến đang đi</h1>
-        <p>Giữ xe 30 phút, theo dõi chuyến đi và xem báo giá trả xe từ máy chủ.</p>
+        <p>Giữ xe 30 phút, theo dõi chuyến đi và xem báo giá trả xe từ máy chủ</p>
       </header>
       <ol className="rent-steps" aria-label="Tiến trình thuê xe">
         {['Giữ xe', 'Đang đi', 'Trả xe', 'Hóa đơn'].map((label, index) => (
@@ -352,7 +396,13 @@ export default function RentalsPage() {
         </div>
       )}
 
-      {!rental && (
+      {!rental && (prototypeVariant === 'A' ? (
+        <VariantA {...prototypeProps} />
+      ) : prototypeVariant === 'B' ? (
+        <VariantB {...prototypeProps} />
+      ) : prototypeVariant === 'C' ? (
+        <VariantC {...prototypeProps} />
+      ) : (
         <section className="rent-card">
           <h2>Xác nhận giữ xe</h2>
           {vehicleId && <p className="rent-muted">Xe đã chọn: <strong>{vehicleId}</strong></p>}
@@ -371,14 +421,26 @@ export default function RentalsPage() {
                   {vehicle.name} · PIN {vehicle.battery_percent}%
                 </button>
               ))}
+              {stationId && vehicles.length === 0 && (
+                <p className="rent-muted">Trạm này hiện không có xe khả dụng. Chọn trạm khác ở trên hoặc mở bản đồ để xem trạm còn xe.</p>
+              )}
               <Link className="rent-secondary" to="/app/map">Chọn xe trên bản đồ</Link>
             </>
           )}
-          <button type="button" className="rent-primary" disabled={!targetVehicle || !pickupStation || busy} onClick={reserve}>
+          {(walletAmount != null || depositAmount != null) && (
+            <p className="rent-muted rent-balance-line">
+              {walletAmount != null && <>Số dư ví: <strong>{formatMoney(walletAmount)}</strong></>}
+              {depositAmount != null && <> · Tiền cọc xe này: <strong>{formatMoney(depositAmount)}</strong></>}
+              {insufficientForDeposit && (
+                <> — số dư chưa đủ tiền cọc. <Link to="/app/wallet">Nạp tiền tại Ví</Link></>
+              )}
+            </p>
+          )}
+          <button type="button" className="rent-primary rent-sticky-cta" disabled={!targetVehicle || !pickupStation || busy} onClick={reserve}>
             {busy ? 'Đang giữ xe…' : 'Giữ xe 30 phút'}
           </button>
         </section>
-      )}
+      ))}
 
       {activeHold && (
         <section className="rent-card">
@@ -405,18 +467,41 @@ export default function RentalsPage() {
             <p className="rent-muted">Mã chuyến: <strong>{rental.id}</strong> · Bắt đầu: {formatDateTime(rental.actual_start_time)}</p>
             {rental.elapsed_seconds !== undefined && <p>Thời gian đã đi: {Math.round(rental.elapsed_seconds / 60)} phút</p>}
           </section>
+          {status === 'IN_RENT' && (
+            <button type="button" className="rent-primary rent-trip-cta" onClick={() => setReturnOpen(true)}>Trả xe</button>
+          )}
+          {status === 'RETURN_PENDING' && (
+            <p className="rent-muted">Đã gửi yêu cầu trả xe. Chờ nhân viên tiếp nhận và quyết toán.</p>
+          )}
           <GpsDemo
             rental={rental}
             origin={origin}
             onMove={(position) => { setMovingPosition(position); setRoutePoints((current) => [...current, position]); }}
           />
-          {status === 'IN_RENT' && (
-            <button type="button" className="rent-primary" onClick={() => setReturnOpen(true)}>Trả xe</button>
-          )}
-          {status === 'RETURN_PENDING' && (
-            <p className="rent-muted">Đã gửi yêu cầu trả xe. Chờ nhân viên tiếp nhận và quyết toán.</p>
-          )}
         </>
+      )}
+
+      {(status === 'STOLEN' || status === 'INCIDENT_PENDING') && (
+        <section className="rent-card rent-incident-card" role="alert">
+          <StatusBadge status={status} />
+          <h2>Chuyến xe đang có sự cố</h2>
+          <p className="rent-muted">
+            Mã chuyến: <strong>{rental.id}</strong>. Bạn tạm thời không thể tạo lượt thuê mới cho đến khi hồ sơ sự cố được giải quyết.
+            Nghĩa vụ bồi thường (nếu có) được nhân viên chốt và quyết toán ngoài hệ thống theo quy trình, và không có khoản nào bị tự động trừ ví của bạn tại đây.
+          </p>
+          <div className="rent-inline-actions">
+            <Link className="rent-primary" to="/app/support">Liên hệ Hỗ trợ về hồ sơ này</Link>
+            <Link className="rent-secondary" to="/app/history">Xem lịch sử chuyến</Link>
+          </div>
+        </section>
+      )}
+      {status === 'CLOSED_INCIDENT' && (
+        <section className="rent-card">
+          <StatusBadge status={status} />
+          <h2>Hồ sơ sự cố đã đóng</h2>
+          <p className="rent-muted">Chuyến cũ đã được giải quyết. Bạn có thể thuê xe mới nếu đáp ứng điều kiện ví và giấy tờ.</p>
+          <Link className="rent-primary" to="/app/map">Chọn xe trên bản đồ</Link>
+        </section>
       )}
 
       {status === 'COMPLETED' && <InvoiceView rental={rental} />}
@@ -441,6 +526,9 @@ export default function RentalsPage() {
 
       {returnOpen && rental && <ReturnFlow rental={rental} onQuote={reload} />}
       {movingPosition && <span className="sr-only" aria-hidden="true">{movingPosition.join(',')}{routePoints.length}</span>}
+      {prototypeVariant && !rental && (
+        <PrototypeSwitcher current={prototypeVariant} onSelect={selectPrototypeVariant} />
+      )}
     </div>
   );
 }

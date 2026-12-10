@@ -6,6 +6,7 @@ import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
 import { getIdempotencyKey } from '../../lib/idempotency.js';
 import { EmptyState, ErrorState } from '../landing/ui.jsx';
+import { Pagination } from './shared.jsx';
 import { uploadImage, validateImage } from './upload.js';
 
 // Exact FAQ questions from GET /api/v1/faq so the backend matcher returns a cited answer.
@@ -277,13 +278,14 @@ function TicketsTab({ rentals, onCreate }) {
             </button>
           ))}
         </div>
-        <div className="wal-pagination">
-          <span>Trang {page} / {Math.max(1, Math.ceil(Number(meta.total || 0) / 10))} · {meta.total ?? 0} ticket</span>
-          <span>
-            <button type="button" disabled={page <= 1} onClick={() => setPage((n) => n - 1)}>Trước</button>
-            <button type="button" disabled={page >= Math.max(1, Math.ceil(Number(meta.total || 0) / 10))} onClick={() => setPage((n) => n + 1)}>Sau</button>
-          </span>
-        </div>
+        <Pagination
+          page={page}
+          totalPages={Math.max(1, Math.ceil(Number(meta.total || 0) / 10))}
+          total={meta.total}
+          label="ticket"
+          onPrev={() => setPage((n) => n - 1)}
+          onNext={() => setPage((n) => n + 1)}
+        />
       </section>
       {openId && <TicketDetail ticketId={openId} onClose={() => setOpenId(null)} />}
     </div>
@@ -298,12 +300,23 @@ function IncidentTab({ rentals, onOpenTickets }) {
   const [useGps, setUseGps] = useState(false);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState({});
+  const descRef = useRef(null);
+
+  useEffect(() => {
+    if (Object.keys(errors).length) descRef.current?.focus();
+  }, [errors]);
 
   const submit = async (event) => {
     event.preventDefault();
     if (!rentalId || busy) return;
+    if (!description.trim()) {
+      setErrors({ description: 'Vui lòng mô tả sự cố để nhân viên tiếp nhận đúng.' });
+      return;
+    }
     setBusy(true);
     setNotice('');
+    setErrors({});
     try {
       let coordinates = '';
       if (useGps && navigator.geolocation) {
@@ -324,7 +337,9 @@ function IncidentTab({ rentals, onOpenTickets }) {
       setNotice('Đã gửi báo cáo sự cố dưới dạng ticket. Nhân viên sẽ tiếp nhận.');
       setDescription(''); setFile(null);
     } catch (err) {
-      setNotice(err?.message || 'Không gửi được báo cáo.');
+      const fields = extractFieldErrors(err);
+      if (Object.keys(fields).length) setErrors(fields);
+      else setNotice(err?.message || 'Không gửi được báo cáo.');
     } finally {
       setBusy(false);
     }
@@ -332,7 +347,7 @@ function IncidentTab({ rentals, onOpenTickets }) {
 
   return (
     <section className="wal-card">
-      <h2>Báo cáo sự cố</h2>
+      <h2>Báo cáo sự cố qua ticket</h2>
       <p className="wal-alert">Backend không có endpoint cho khách tạo hồ sơ sự cố trực tiếp. Báo cáo được gửi dưới dạng ticket kèm ảnh; nhân viên STAFF/MANAGER sẽ tiếp nhận.</p>
       <form className="support-form" onSubmit={submit}>
         <label>Chuyến liên quan
@@ -347,7 +362,9 @@ function IncidentTab({ rentals, onOpenTickets }) {
           </select>
         </label>
         <label>Mô tả
-          <textarea value={description} maxLength={5000} onChange={(event) => setDescription(event.target.value)} placeholder="Mô tả sự cố…" />
+          <textarea ref={descRef} value={description} maxLength={5000} aria-invalid={Boolean(errors.description)} onChange={(event) => { setDescription(event.target.value); setErrors((c) => ({ ...c, description: undefined })); }} placeholder="Mô tả sự cố…" />
+          {errors.description && <span className="customer-field-error">{errors.description}</span>}
+          {errors.title && <span className="customer-field-error">{errors.title}</span>}
         </label>
         <label>Ảnh hiện trường
           <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => {
@@ -383,12 +400,12 @@ export default function SupportPage() {
     <div className="customer-page wal-grid ev-stagger">
       <header className="customer-page-head">
         <h1>Hỗ trợ & FAQ</h1>
-        <p>Trợ lý FAQ nhanh, ticket hỗ trợ và báo cáo sự cố.</p>
+        <p>Trợ lý FAQ nhanh, ticket hỗ trợ và báo cáo sự cố</p>
       </header>
       <div className="customer-tabs" role="tablist" aria-label="Hỗ trợ">
         <button type="button" role="tab" aria-selected={tab === 'chat'} className={tab === 'chat' ? 'is-active' : ''} onClick={() => setTab('chat')}><Icon name="messageCircle" size={17} /> Chatbot FAQ</button>
         <button type="button" role="tab" aria-selected={tab === 'tickets'} className={tab === 'tickets' ? 'is-active' : ''} onClick={() => setTab('tickets')}><Icon name="fileText" size={17} /> Ticket hỗ trợ</button>
-        <button type="button" role="tab" aria-selected={tab === 'incident'} className={tab === 'incident' ? 'is-active' : ''} onClick={() => setTab('incident')}><Icon name="alert" size={17} /> Báo cáo sự cố</button>
+        <button type="button" role="tab" aria-selected={tab === 'incident'} className={tab === 'incident' ? 'is-active' : ''} onClick={() => setTab('incident')}><Icon name="alert" size={17} /> Báo cáo sự cố qua ticket</button>
       </div>
       {tab === 'chat' && <div key="chat" className="ev-enter"><ChatTab onOpenTickets={() => setTab('tickets')} /></div>}
       {tab === 'tickets' && <div key="tickets" className="ev-enter"><TicketsTab rentals={rentals} /></div>}

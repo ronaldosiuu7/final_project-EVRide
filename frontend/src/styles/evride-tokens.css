@@ -194,7 +194,6 @@
   .customer-app .hist-item:hover,
   .customer-app .ev-station-item:hover,
   .customer-app .wal-row:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); }
-  .customer-app .customer-active-rental:hover { transform: translateY(-2px); }
 }
 
 /* Feature-specific motion, all transform/opacity/color only. */

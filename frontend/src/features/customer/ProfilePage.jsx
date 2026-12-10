@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, extractFieldErrors } from '../../lib/api.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { Icon } from '../../lib/icons.jsx';
+import { Overlay } from '../../lib/overlay.jsx';
 
 const DOCUMENT_TYPES = [
   { value: 'CCCD', label: 'CCCD' },
@@ -33,7 +34,9 @@ function makeForm(file) {
 export default function ProfilePage() {
   const { user, setUser, showNotice, signOut, openAuth } = useAuth();
   const navigate = useNavigate();
-  const [tab, setTab] = useState('profile');
+  const [searchParams] = useSearchParams();
+  const initialTab = ['profile', 'documents', 'password'].includes(searchParams.get('tab')) ? searchParams.get('tab') : 'profile';
+  const [tab, setTab] = useState(initialTab);
   const objectUrlRef = useRef(null);
 
   const [name, setName] = useState(user?.name || '');
@@ -261,8 +264,26 @@ export default function ProfilePage() {
     <div className="customer-page">
       <header className="customer-page-head">
         <h1>Hồ sơ & giấy tờ</h1>
-        <p>Quản lý thông tin cá nhân, giấy tờ xác minh và mật khẩu đăng nhập.</p>
+        <p>Quản lý thông tin cá nhân, giấy tờ xác minh và mật khẩu đăng nhập</p>
       </header>
+
+      {(() => {
+        const verified = documents.some((d) => d.verified_status === 'VERIFIED');
+        const pending = documents.some((d) => d.verified_status === 'PENDING');
+        const rejected = documents.some((d) => d.verified_status === 'REJECTED');
+        const stage = verified ? 2 : pending ? 2 : documents.length ? 1 : 0;
+        const steps = ['Thông tin cá nhân', 'Giấy tờ mặt trước/sau', verified ? 'Đã xác minh' : pending ? 'Chờ duyệt' : rejected ? 'Bị từ chối — cần nộp lại' : 'Xác minh giấy tờ'];
+        return (
+          <ol className="kyc-steps" aria-label="Tiến trình xác minh giấy tờ">
+            {steps.map((label, index) => (
+              <li key={label} className={index < stage ? 'is-done' : index === stage ? 'is-active' : ''} aria-current={index === stage ? 'step' : undefined}>
+                <span className="kyc-step-dot" aria-hidden="true">{index < stage ? '✓' : index + 1}</span>
+                <span>{label}</span>
+              </li>
+            ))}
+          </ol>
+        );
+      })()}
 
       <div className="customer-tabs" role="tablist" aria-label="Quản lý tài khoản">
         <button type="button" role="tab" aria-selected={tab === 'profile'} className={tab === 'profile' ? 'is-active' : ''} onClick={() => setTab('profile')}><Icon name="user" size={17} /> Thông tin cá nhân</button>
@@ -293,7 +314,7 @@ export default function ProfilePage() {
         <section key="documents" className="customer-tab-panel ev-enter" role="tabpanel">
           <div className="customer-card">
             <h2>Giấy tờ đã nộp</h2>
-            {docsLoading && <p className="customer-muted">Đang tải danh sách giấy tờ…</p>}
+            {docsLoading && <div role="status" aria-label="Đang tải danh sách giấy tờ"><span className="skeleton-line" /><span className="skeleton-line short" /></div>}
             {docsError && <div className="customer-alert" role="alert">{docsError.message || 'Không tải được danh sách giấy tờ.'}</div>}
             {!docsLoading && !docsError && documents.length === 0 && <p className="customer-muted">Bạn chưa nộp giấy tờ nào.</p>}
             <div className="customer-doc-list ev-stagger">
@@ -310,6 +331,11 @@ export default function ProfilePage() {
                       <button type="button" disabled={previewLoading} onClick={() => openDocumentFile(doc, 'front')}><Icon name="eye" size={15} /> Mặt trước</button>
                       <button type="button" disabled={previewLoading} onClick={() => openDocumentFile(doc, 'back')}><Icon name="eye" size={15} /> Mặt sau</button>
                     </div>
+                    {doc.verified_status === 'REJECTED' && (
+                      <p className="customer-doc-rejected" role="alert">
+                        Giấy tờ này đã bị từ chối và hệ thống chưa ghi rõ lý do. Hãy xem lại ảnh mặt trước/mặt sau (rõ nét, đúng loại giấy tờ, ≤10 MB) rồi nộp lại ở mục "Nộp giấy tờ mới" bên dưới, hoặc liên hệ Hỗ trợ để được hướng dẫn cụ thể.
+                      </p>
+                    )}
                   </article>
                 );
               })}
@@ -356,7 +382,21 @@ export default function ProfilePage() {
                   {uploadErrors.back_file_id && <span className="customer-field-error">{uploadErrors.back_file_id}</span>}
                 </div>
               </div>
-              {uploadStage && <p className="customer-muted" role="status">{uploadStage}</p>}
+              {uploadStage && (
+                <div className="kyc-progress-wrap">
+                  <div
+                    className="kyc-progress"
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={uploadStage.includes('lưu') ? 90 : uploadStage.includes('mặt sau') ? 65 : 35}
+                    aria-label={uploadStage}
+                  >
+                    <span style={{ width: `${uploadStage.includes('lưu') ? 90 : uploadStage.includes('mặt sau') ? 65 : 35}%` }} />
+                  </div>
+                  <p className="customer-muted" role="status">{uploadStage}</p>
+                </div>
+              )}
               <button className="customer-save" type="submit" disabled={uploadBusy}><Icon name="upload" size={16} /> {uploadBusy ? 'Đang nộp…' : 'Nộp giấy tờ'}</button>
             </form>
           </div>
@@ -392,9 +432,8 @@ export default function ProfilePage() {
       )}
 
       {preview && (
-        <div className="customer-preview-layer" role="presentation">
-          <button className="customer-preview-backdrop" type="button" aria-label="Đóng xem trước" onClick={closePreview} />
-          <div className="customer-preview" role="dialog" aria-modal="true" aria-label={`Xem trước ${preview.filename}`}>
+        <Overlay open onClose={closePreview} label={`Xem trước ${preview.filename}`}>
+          <div className="customer-preview">
             <div className="customer-preview-head">
               <strong>{preview.filename}</strong>
               <button type="button" onClick={closePreview} aria-label="Đóng"><Icon name="close" size={19} /></button>
@@ -404,7 +443,7 @@ export default function ProfilePage() {
               : <a href={preview.url} download={preview.filename}>Tải xuống {preview.filename}</a>}
             <a className="customer-secondary-link" href={preview.url} download={preview.filename}><Icon name="download" size={16} /> Tải xuống</a>
           </div>
-        </div>
+        </Overlay>
       )}
     </div>
   );

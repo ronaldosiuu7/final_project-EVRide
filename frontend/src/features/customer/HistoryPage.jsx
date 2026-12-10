@@ -5,12 +5,7 @@ import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
 import { EmptyState, ErrorState } from '../landing/ui.jsx';
-
-const STATUS_LABELS = {
-  RESERVED: 'Đã giữ xe', IN_RENT: 'Đang thuê', RETURN_PENDING: 'Chờ trả xe',
-  COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy', EXPIRED: 'Hết hạn giữ',
-  STOLEN: 'Sự cố', INCIDENT_PENDING: 'Sự cố chờ xử lý', CLOSED_INCIDENT: 'Sự cố đã đóng',
-};
+import { Pagination, StatusBadge } from './shared.jsx';
 
 const FILTERS = [
   { value: '', label: 'Tất cả chuyến' },
@@ -99,7 +94,7 @@ function ReviewBlock({ rentalId }) {
   );
 }
 
-function RentalDetail({ rentalId, onClose }) {
+function RentalDetail({ rentalId, onClose, stationNames = {}, vehicleNames = {} }) {
   const [rental, setRental] = useState(null);
   const [invoice, setInvoice] = useState(null);
   const [error, setError] = useState(null);
@@ -125,10 +120,13 @@ function RentalDetail({ rentalId, onClose }) {
         {error && <ErrorState error={error} />}
         {rental && (
           <>
-            <p><strong>{STATUS_LABELS[rental.status] || rental.status}</strong></p>
+            <p><StatusBadge status={rental.status} /></p>
             <dl>
-              <div><dt>Xe</dt><dd>{rental.vehicle_name || rental.vehicle_id}</dd></div>
-              <div><dt>Trạm nhận</dt><dd>{rental.pickup_station_id}</dd></div>
+              <div><dt>Xe</dt><dd>{rental.vehicle_name || vehicleNames[String(rental.vehicle_id)] || rental.vehicle_id}</dd></div>
+              <div><dt>Trạm nhận</dt><dd>{stationNames[String(rental.pickup_station_id)] || `#${rental.pickup_station_id}`}</dd></div>
+              {rental.actual_return_station_id && (
+                <div><dt>Trạm trả</dt><dd>{stationNames[String(rental.actual_return_station_id)] || `#${rental.actual_return_station_id}`}</dd></div>
+              )}
               <div><dt>Bắt đầu</dt><dd>{formatDateTime(rental.actual_start_time)}</dd></div>
               <div><dt>Kết thúc</dt><dd>{formatDateTime(rental.actual_end_time)}</dd></div>
               <div><dt>Thời gian thuê</dt><dd>{rental.elapsed_seconds ?? '—'} giây</dd></div>
@@ -161,6 +159,26 @@ export default function HistoryPage() {
   const [error, setError] = useState(null);
   const [openId, setOpenId] = useState(searchParams.get('rentalId') || null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [stationNames, setStationNames] = useState({});
+  const [vehicleNames, setVehicleNames] = useState({});
+
+  // Names for display only; failures fall back to raw ids.
+  useEffect(() => {
+    let active = true;
+    Promise.allSettled([
+      api.stations({ page: 1, page_size: 100 }),
+      api.vehicles({ page: 1, page_size: 100 }),
+    ]).then(([stationsRes, vehiclesRes]) => {
+      if (!active) return;
+      if (stationsRes.status === 'fulfilled') {
+        setStationNames(Object.fromEntries((stationsRes.value.data || []).map((s) => [String(s.id), s.name])));
+      }
+      if (vehiclesRes.status === 'fulfilled') {
+        setVehicleNames(Object.fromEntries((vehiclesRes.value.data || []).map((v) => [String(v.id), v.name])));
+      }
+    });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -181,39 +199,40 @@ export default function HistoryPage() {
     <div className="customer-page wal-grid ev-stagger">
       <header className="customer-page-head">
         <h1>Lịch sử thuê & hóa đơn</h1>
-        <p>Xem lại các chuyến đi, hóa đơn và gửi đánh giá cho chuyến đã hoàn tất.</p>
+        <p>Xem lại các chuyến đi, hóa đơn và gửi đánh giá cho chuyến đã hoàn tất</p>
       </header>
       <section className="hist-card">
-        <div className="wal-filters">
+        <div className="wal-filters cust-filterbar">
           <select aria-label="Lọc trạng thái chuyến" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
             {FILTERS.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}
           </select>
           <button type="button" className="hist-primary" onClick={() => setReloadKey((n) => n + 1)}>Tải lại</button>
         </div>
-        {loading && <p className="wal-hint">Đang tải lịch sử…</p>}
+        {loading && <div role="status" aria-label="Đang tải lịch sử"><span className="skeleton-line" /><span className="skeleton-line" /><span className="skeleton-line short" /></div>}
         {error && <ErrorState error={error} onRetry={() => setReloadKey((n) => n + 1)} />}
         {!loading && !error && items.length === 0 && <EmptyState title="Chưa có chuyến nào" text="Các chuyến thuê của bạn sẽ xuất hiện tại đây." />}
-        <div className="wal-list ev-stagger">
+        <div className="wal-list cust-list ev-stagger">
           {items.map((item) => (
             <button type="button" className="hist-item" key={item.id} onClick={() => setOpenId(item.id)}>
               <span className="hist-item-main">
-                <strong>{item.vehicle_name || item.vehicle_id} · {STATUS_LABELS[item.status] || item.status}</strong>
-                <small>{formatDateTime(item.created_at)} · {item.pickup_station_id}</small>
+                <strong>{item.vehicle_name || vehicleNames[String(item.vehicle_id)] || item.vehicle_id}</strong>
+                <small>{formatDateTime(item.created_at)} · {stationNames[String(item.pickup_station_id)] || `#${item.pickup_station_id}`}</small>
               </span>
+              <StatusBadge status={item.status} />
               <span className="wal-row-amount">{formatMoney(item.total_price)} <Icon name="chevronRight" size={16} /></span>
             </button>
           ))}
         </div>
-        <div className="wal-pagination">
-          <span>Trang {page} / {totalPages} · {meta.total ?? 0} chuyến</span>
-          <span>
-            <button type="button" disabled={page <= 1} onClick={() => setPage((n) => n - 1)}>Trước</button>
-            {' '}
-            <button type="button" disabled={page >= totalPages} onClick={() => setPage((n) => n + 1)}>Sau</button>
-          </span>
-        </div>
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          total={meta.total}
+          label="chuyến"
+          onPrev={() => setPage((n) => n - 1)}
+          onNext={() => setPage((n) => n + 1)}
+        />
       </section>
-      {openId && <RentalDetail rentalId={openId} onClose={close} />}
+      {openId && <RentalDetail rentalId={openId} onClose={close} stationNames={stationNames} vehicleNames={vehicleNames} />}
     </div>
   );
 }
