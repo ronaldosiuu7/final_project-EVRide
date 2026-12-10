@@ -99,20 +99,76 @@ export function directionsUrlForStation(station) {
   return `https://www.google.com/maps/dir/?api=1&destination=${coords.join(',')}`;
 }
 
+// One station filter model. Canonical shape:
+// { hasAvailableVehicles, hasReturnSpace, sortNearest } (booleans).
+// Semantics kept explicit: the landing toggles are two independent booleans
+// and can combine (server ANDs them); the map 'quick' enum is single-select
+// ('all' | 'available' | 'return'), so quick-derived filters set at most one
+// boolean. normalizeStationFilter accepts either vocabulary (canonical,
+// snake_case legacy, or quick enum); explicit boolean keys win over quick.
+export function normalizeStationFilter(filter) {
+  const input = filter && typeof filter === 'object' ? filter : {};
+  const hasVehiclesKey = 'hasAvailableVehicles' in input || 'has_available_vehicles' in input;
+  const hasReturnKey = 'hasReturnSpace' in input || 'has_return_space' in input;
+  let hasAvailableVehicles = false;
+  let hasReturnSpace = false;
+  if (hasVehiclesKey || hasReturnKey) {
+    hasAvailableVehicles = Boolean(input.hasAvailableVehicles ?? input.has_available_vehicles);
+    hasReturnSpace = Boolean(input.hasReturnSpace ?? input.has_return_space);
+  } else if (input.quick === 'available') {
+    hasAvailableVehicles = true;
+  } else if (input.quick === 'return') {
+    hasReturnSpace = true;
+  }
+  return { hasAvailableVehicles, hasReturnSpace, sortNearest: Boolean(input.sortNearest) };
+}
+
+export function stationFilterForQuick(quick, { sortNearest = false } = {}) {
+  return normalizeStationFilter({ quick, sortNearest });
+}
+
+// Inverse of stationFilterForQuick. Both booleans true has no quick value
+// (single-select map chips cannot represent it) and returns null.
+export function quickForStationFilter(filter) {
+  const { hasAvailableVehicles, hasReturnSpace } = normalizeStationFilter(filter);
+  if (hasAvailableVehicles && hasReturnSpace) return null;
+  if (hasAvailableVehicles) return 'available';
+  if (hasReturnSpace) return 'return';
+  return 'all';
+}
+
+export function stationFilterToQueryParams(filter) {
+  const { hasAvailableVehicles, hasReturnSpace } = normalizeStationFilter(filter);
+  return {
+    has_available_vehicles: hasAvailableVehicles ? true : undefined,
+    has_return_space: hasReturnSpace ? true : undefined,
+  };
+}
+
+export function stationFilterPredicate(filter) {
+  const { hasAvailableVehicles, hasReturnSpace } = normalizeStationFilter(filter);
+  return (station) => (
+    (!hasAvailableVehicles || Number(station.available_vehicle_count) > 0)
+    && (!hasReturnSpace || Number(station.available_spaces) > 0)
+  );
+}
+
 // Searchable, paged station list. Defaults own the landing-preview shape
 // (20 per page); callers with another intent pass pageSize explicitly.
+// Availability intent arrives either as the legacy boolean pair or as a
+// `filter` in any vocabulary normalizeStationFilter accepts (filter wins).
 export async function fetchStationPage({
   q = '',
   hasAvailableVehicles = false,
   hasReturnSpace = false,
+  filter,
   page = 1,
   pageSize = 20,
   signal,
 } = {}) {
   const result = await api.listStations({
     q: q || undefined,
-    has_available_vehicles: hasAvailableVehicles ? true : undefined,
-    has_return_space: hasReturnSpace ? true : undefined,
+    ...stationFilterToQueryParams(filter ?? { hasAvailableVehicles, hasReturnSpace }),
     page,
     pageSize,
     signal,
@@ -237,11 +293,7 @@ export function vehicleNameMap(vehicles) {
 }
 
 export function filterStationsByQuickFilter(stations, quick) {
-  return (stations ?? []).filter((station) => {
-    if (quick === 'available') return Number(station.available_vehicle_count) > 0;
-    if (quick === 'return') return Number(station.available_spaces) > 0;
-    return true;
-  });
+  return (stations ?? []).filter(stationFilterPredicate({ quick }));
 }
 
 export function sortStationsByDistance(stations, reference) {
@@ -252,6 +304,17 @@ export function sortStationsByDistance(stations, reference) {
     const db = haversine(reference, toLatLng(b));
     return (da ?? Infinity) - (db ?? Infinity);
   });
+}
+
+// Client-side application of the filter model: predicate first, then
+// nearest-sort only when the filter asks for it AND a reference point
+// exists (stations without coordinates sort last via sortStationsByDistance).
+export function applyStationFilter(stations, filter, reference) {
+  const normalized = normalizeStationFilter(filter);
+  const filtered = (stations ?? []).filter(stationFilterPredicate(normalized));
+  return normalized.sortNearest && reference
+    ? sortStationsByDistance(filtered, reference)
+    : filtered;
 }
 
 export function searchStationsByText(stations, query) {

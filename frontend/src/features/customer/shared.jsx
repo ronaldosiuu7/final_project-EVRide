@@ -10,6 +10,13 @@ export function StatusBadge({ status }) {
   );
 }
 
+// Per-list page sizes (all 10 today, kept per list so one list can change
+// without touching the others). Each page must use its constant for BOTH the
+// page_size query and its totalPages computation — never a second literal.
+export const WALLET_TRANSACTIONS_PAGE_SIZE = 10;
+export const HISTORY_RENTALS_PAGE_SIZE = 10;
+export const SUPPORT_TICKETS_PAGE_SIZE = 10;
+
 // Shared prev/next pagination (Wallet / History / Support tickets).
 export function Pagination({ page, totalPages, total, label, onPrev, onNext }) {
   return (

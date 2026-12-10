@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Icon } from '../../lib/icons.jsx';
 import { useDebouncedValue } from '../../lib/hooks.js';
+import { normalizeStationFilter } from '../catalog/stationCatalog.js';
 
 export default function QuickFinder({ filters, onChange, onSearch, loading }) {
   const [query, setQuery] = useState(filters.q || '');
@@ -12,7 +13,9 @@ export default function QuickFinder({ filters, onChange, onSearch, loading }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedQuery]);
 
-  const toggle = (key) => (event) => onChange({ ...filters, [key]: event.target.checked });
+  const normalized = normalizeStationFilter(filters);
+  const toggleAvailableVehicles = (event) => onChange({ ...filters, ...normalized, hasAvailableVehicles: event.target.checked });
+  const toggleReturnSpace = (event) => onChange({ ...filters, ...normalized, hasReturnSpace: event.target.checked });
 
   return (
     <div className="finder-wrap">
@@ -34,12 +37,12 @@ export default function QuickFinder({ filters, onChange, onSearch, loading }) {
               <label className="sr-only" htmlFor="finder-q">Tìm theo tên trạm hoặc địa chỉ</label>
               <input id="finder-q" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tên trạm, địa chỉ, quận…" autoComplete="off" spellCheck="false" />
             </div>
-            <label className={`toggle-pill ${filters.has_available_vehicles ? 'is-active' : ''}`}>
-              <input type="checkbox" checked={Boolean(filters.has_available_vehicles)} onChange={toggle('has_available_vehicles')} />
+            <label className={`toggle-pill ${normalized.hasAvailableVehicles ? 'is-active' : ''}`}>
+              <input type="checkbox" checked={normalized.hasAvailableVehicles} onChange={toggleAvailableVehicles} />
               <Icon name="bike" size={17} /> Chỉ trạm còn xe thuê được
             </label>
-            <label className={`toggle-pill ${filters.has_return_space ? 'is-active' : ''}`}>
-              <input type="checkbox" checked={Boolean(filters.has_return_space)} onChange={toggle('has_return_space')} />
+            <label className={`toggle-pill ${normalized.hasReturnSpace ? 'is-active' : ''}`}>
+              <input type="checkbox" checked={normalized.hasReturnSpace} onChange={toggleReturnSpace} />
               <Icon name="pin" size={17} /> Chỉ trạm còn chỗ trả xe
             </label>
             <button className="btn btn-teal finder-submit" type="submit" disabled={loading}>

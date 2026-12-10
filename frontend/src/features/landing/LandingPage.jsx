@@ -16,8 +16,8 @@ function readFilters() {
   const params = new URLSearchParams(window.location.search);
   return {
     q: params.get('q') || '',
-    has_available_vehicles: params.get('available') === '1',
-    has_return_space: params.get('return') === '1',
+    hasAvailableVehicles: params.get('available') === '1',
+    hasReturnSpace: params.get('return') === '1',
   };
 }
 
@@ -30,8 +30,8 @@ export default function LandingPage() {
   useEffect(() => {
     const params = new URLSearchParams();
     if (filters.q) params.set('q', filters.q);
-    if (filters.has_available_vehicles) params.set('available', '1');
-    if (filters.has_return_space) params.set('return', '1');
+    if (filters.hasAvailableVehicles) params.set('available', '1');
+    if (filters.hasReturnSpace) params.set('return', '1');
     const search = params.toString();
     window.history.replaceState(null, '', `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`);
   }, [filterKey]);
@@ -45,8 +45,7 @@ export default function LandingPage() {
   const stationsQuery = useAsync(
     ({ signal }) => fetchStationPage({
       q: filters.q,
-      hasAvailableVehicles: filters.has_available_vehicles,
-      hasReturnSpace: filters.has_return_space,
+      filter: filters,
       signal,
     }),
     [filterKey],

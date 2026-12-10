@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { setTransportForTests } from './api.js';
 import {
   BatteryMeter,
   EmptyState,
   ErrorState,
+  FaqSourcePanel,
+  faqSourceIdFromUrl,
   formatStationOperatingHours,
   isLowBattery,
   LOW_BATTERY_PERCENT,
@@ -117,6 +120,22 @@ describe('primitives (shared UI kit)', () => {
     expect(container.querySelector('.badge-warning').textContent).toBe('Đầy chỗ trả');
   });
 
+  it('faqSourceIdFromUrl extracts the last segment across URL shapes', () => {
+    expect(faqSourceIdFromUrl('https://evride.vn/api/v1/faq/sources/42')).toBe('42');
+    expect(faqSourceIdFromUrl('/faq/sources/42///')).toBe('42');
+    expect(faqSourceIdFromUrl('/faq/sources/42?tab=1#top')).toBe('42');
+    expect(faqSourceIdFromUrl('/faq/sources/42#top')).toBe('42');
+    expect(faqSourceIdFromUrl('/faq/sources/a%20b')).toBe('a b');
+    expect(faqSourceIdFromUrl('42')).toBe('42');
+  });
+
+  it('faqSourceIdFromUrl maps missing or segment-less URLs to empty', () => {
+    expect(faqSourceIdFromUrl('')).toBe('');
+    expect(faqSourceIdFromUrl(null)).toBe('');
+    expect(faqSourceIdFromUrl(undefined)).toBe('');
+    expect(faqSourceIdFromUrl('/')).toBe('');
+  });
+
   it('Photo falls back to fallbackSrc when the primary image fails', () => {
     const { container } = render(<Photo src="primary.jpg" fallbackSrc="fallback.jpg" alt="" />);
 
@@ -124,5 +143,72 @@ describe('primitives (shared UI kit)', () => {
     expect(img.getAttribute('src')).toBe('primary.jpg');
     fireEvent.error(img);
     expect(container.querySelector('img').getAttribute('src')).toBe('fallback.jpg');
+  });
+});
+
+describe('FaqSourcePanel', () => {
+  const calls = [];
+  let handler = () => ({ status: 200, body: { data: 'Nội dung nguồn', meta: {} } });
+  let restoreTransport;
+
+  const json = (status, body) => new Response(JSON.stringify(body), {
+    status, headers: { 'content-type': 'application/json' },
+  });
+
+  beforeAll(() => {
+    restoreTransport = setTransportForTests(async (url) => {
+      calls.push(url);
+      const { status, body } = handler(url);
+      return json(status, body);
+    });
+  });
+
+  afterAll(() => restoreTransport());
+
+  afterEach(() => {
+    cleanup();
+    calls.length = 0;
+    handler = () => ({ status: 200, body: { data: 'Nội dung nguồn', meta: {} } });
+  });
+
+  const source = { url: '/faq/sources/42', title: 'Nguồn 42' };
+
+  it('renders nothing and does not fetch while disabled or without a source id', () => {
+    const { container, rerender } = render(<FaqSourcePanel source={source} enabled={false} />);
+    expect(container.textContent).toBe('');
+    rerender(<FaqSourcePanel source={{ url: '', title: 'X' }} enabled />);
+    expect(container.textContent).toBe('');
+    expect(calls).toEqual([]);
+  });
+
+  it('shows loading, then the fetched text in the inline panel', async () => {
+    render(<FaqSourcePanel source={source} enabled />);
+    expect(screen.getByText('Đang tải nguồn…')).toBeTruthy();
+    expect(await screen.findByText('Nội dung nguồn')).toBeTruthy();
+    expect(calls[0]).toContain('/faq/sources/42');
+  });
+
+  it('shows the empty-source text for an empty successful payload', async () => {
+    handler = () => ({ status: 200, body: { data: '', meta: {} } });
+    render(<FaqSourcePanel source={source} enabled />);
+    expect(await screen.findByText('Nguồn không có nội dung.')).toBeTruthy();
+  });
+
+  it('shows the error message in the inline panel', async () => {
+    handler = () => ({ status: 500, body: { error: { code: 'SERVER_ERROR', message: 'boom' } } });
+    render(<FaqSourcePanel source={source} enabled />);
+    expect(await screen.findByText('boom')).toBeTruthy();
+  });
+
+  it('renderContent receives the settled state (support overlay shape)', async () => {
+    render(
+      <FaqSourcePanel
+        source={source}
+        enabled
+        renderContent={({ loading, error, data }) => (loading ? null : <pre>{error ? error.message : String(data || '')}</pre>)}
+      />,
+    );
+    expect(screen.queryByText('Nội dung nguồn')).toBeNull();
+    expect(await screen.findByText('Nội dung nguồn')).toBeTruthy();
   });
 });

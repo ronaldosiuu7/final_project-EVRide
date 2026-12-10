@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { useAsync } from '../../lib/useAsync.js';
 import {
+  applyStationFilter,
   directionsUrlForStation,
   fetchAllStations,
   fetchVehiclesForStation,
-  filterStationsByQuickFilter,
   labelForVehicleStatus,
-  sortStationsByDistance,
+  normalizeStationFilter,
 } from '../catalog/stationCatalog.js';
 import { formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
@@ -17,7 +17,7 @@ import StationMap from './StationMap.jsx';
 import { formatDistance, haversine, toLatLng } from './mapUtils.js';
 
 export default function StationExplorerPage() {
-  const [filters, setFilters] = useState({ quick: 'all', sortNearest: false });
+  const [filters, setFilters] = useState(() => normalizeStationFilter());
   const [selectedId, setSelectedId] = useState(null);
   const stationsQuery = useAsync(
     ({ signal }) => fetchAllStations({ signal }),
@@ -41,13 +41,10 @@ export default function StationExplorerPage() {
 
   const reference = destination || userPosition;
 
-  const visibleStations = useMemo(() => {
-    let list = filterStationsByQuickFilter(stations, filters.quick);
-    if (filters.sortNearest && reference) {
-      list = sortStationsByDistance(list, reference);
-    }
-    return list;
-  }, [stations, filters, reference]);
+  const visibleStations = useMemo(
+    () => applyStationFilter(stations, filters, reference),
+    [stations, filters, reference],
+  );
 
   const selectedStation = stations.find((station) => String(station.id) === String(selectedId)) || null;
   const directionsUrl = directionsUrlForStation(selectedStation);

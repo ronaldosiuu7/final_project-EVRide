@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { api, setTransportForTests } from '../../lib/api.js';
 import {
+  applyStationFilter,
   directionsUrlForStation,
   fetchAllStations,
   fetchAllVehicles,
@@ -9,12 +10,17 @@ import {
   fetchVehiclesForStation,
   filterStationsByQuickFilter,
   labelForVehicleStatus,
+  normalizeStationFilter,
   normalizeText,
   photoForStation,
   photoForVehicle,
+  quickForStationFilter,
   resolveStationNames,
   searchStationsByText,
   sortStationsByDistance,
+  stationFilterForQuick,
+  stationFilterPredicate,
+  stationFilterToQueryParams,
   stationNameMap,
   vehicleNameMap,
   VEHICLE_STATUS_LABELS,
@@ -158,6 +164,74 @@ describe('pure station list operations', () => {
   });
 });
 
+describe('station filter model', () => {
+  const stations = [
+    { id: 1, available_vehicle_count: 2, available_spaces: 0, latitude: '21.00', longitude: '105.80' },
+    { id: 2, available_vehicle_count: 0, available_spaces: 3, latitude: '21.03', longitude: '105.85' },
+    { id: 3, available_vehicle_count: 1, available_spaces: 1 },
+    { id: 4, available_vehicle_count: 0, available_spaces: 0, latitude: '21.01', longitude: '105.82' },
+  ];
+
+  it('normalizes canonical, snake_case, and quick vocabularies to one shape', () => {
+    const none = { hasAvailableVehicles: false, hasReturnSpace: false, sortNearest: false };
+    expect(normalizeStationFilter()).toEqual(none);
+    expect(normalizeStationFilter(null)).toEqual(none);
+    expect(normalizeStationFilter({})).toEqual(none);
+    expect(normalizeStationFilter({ quick: 'all' })).toEqual(none);
+    expect(normalizeStationFilter({ quick: 'bogus' })).toEqual(none);
+    expect(normalizeStationFilter({ quick: 'available', sortNearest: true }))
+      .toEqual({ hasAvailableVehicles: true, hasReturnSpace: false, sortNearest: true });
+    expect(normalizeStationFilter({ quick: 'return' }))
+      .toEqual({ hasAvailableVehicles: false, hasReturnSpace: true, sortNearest: false });
+    expect(normalizeStationFilter({ has_available_vehicles: true, has_return_space: true }))
+      .toEqual({ hasAvailableVehicles: true, hasReturnSpace: true, sortNearest: false });
+    expect(normalizeStationFilter({ hasAvailableVehicles: true }))
+      .toEqual({ hasAvailableVehicles: true, hasReturnSpace: false, sortNearest: false });
+  });
+
+  it('explicit booleans win over quick when both are present', () => {
+    expect(normalizeStationFilter({ quick: 'return', hasAvailableVehicles: true, hasReturnSpace: false }))
+      .toEqual({ hasAvailableVehicles: true, hasReturnSpace: false, sortNearest: false });
+  });
+
+  it('quick adapters round-trip, with both-booleans unrepresentable as quick', () => {
+    expect(stationFilterForQuick('available')).toEqual({ hasAvailableVehicles: true, hasReturnSpace: false, sortNearest: false });
+    expect(stationFilterForQuick('return', { sortNearest: true })).toEqual({ hasAvailableVehicles: false, hasReturnSpace: true, sortNearest: true });
+    expect(quickForStationFilter({ quick: 'available' })).toBe('available');
+    expect(quickForStationFilter({ hasReturnSpace: true })).toBe('return');
+    expect(quickForStationFilter({})).toBe('all');
+    expect(quickForStationFilter({ hasAvailableVehicles: true, hasReturnSpace: true })).toBeNull();
+  });
+
+  it('maps quick modes and boolean pairs to server query params', () => {
+    expect(stationFilterToQueryParams({ quick: 'available' })).toEqual({ has_available_vehicles: true, has_return_space: undefined });
+    expect(stationFilterToQueryParams({ quick: 'return' })).toEqual({ has_available_vehicles: undefined, has_return_space: true });
+    expect(stationFilterToQueryParams({ hasAvailableVehicles: true, hasReturnSpace: true }))
+      .toEqual({ has_available_vehicles: true, has_return_space: true });
+    expect(stationFilterToQueryParams({ quick: 'all' })).toEqual({ has_available_vehicles: undefined, has_return_space: undefined });
+  });
+
+  it('predicate matches the legacy quick filter and ANDs combined booleans', () => {
+    const ids = (list) => list.map((s) => s.id);
+    for (const quick of ['all', 'available', 'return', 'bogus']) {
+      expect(ids(stations.filter(stationFilterPredicate({ quick }))))
+        .toEqual(ids(filterStationsByQuickFilter(stations, quick)));
+    }
+    expect(ids(stations.filter(stationFilterPredicate({ hasAvailableVehicles: true, hasReturnSpace: true })))).toEqual([3]);
+    expect(ids(stations.filter(stationFilterPredicate({ has_available_vehicles: true })))).toEqual([1, 3]);
+  });
+
+  it('applyStationFilter passthroughs nearest-sort only with sortNearest and a reference', () => {
+    const ids = (list) => list.map((s) => s.id);
+    // No reference: original order, even when sortNearest is on.
+    expect(ids(applyStationFilter(stations, { quick: 'available', sortNearest: true }, null))).toEqual([1, 3]);
+    // sortNearest off: filtered order preserved.
+    expect(ids(applyStationFilter(stations, { quick: 'available' }, [21.03, 105.85]))).toEqual([1, 3]);
+    // sortNearest on with reference: nearest first, no-coordinate station (3) last.
+    expect(ids(applyStationFilter(stations, { sortNearest: true }, [21.03, 105.85]))).toEqual([2, 4, 1, 3]);
+  });
+});
+
 describe('fetch intents', () => {
   it('fetchStationPage sends filters with pageSize 20 by default and returns the envelope', async () => {
     handler = () => ({ status: 200, body: { data: [{ id: '1' }], meta: { total: 45, page: 1, page_size: 20 } } });
@@ -177,6 +251,14 @@ describe('fetch intents', () => {
     const url = calls.at(-1).url;
     expect(url).toContain('page_size=100');
     expect(url).not.toContain('has_available_vehicles');
+    expect(url).not.toContain('has_return_space');
+  });
+
+  it('fetchStationPage accepts a filter-model object (quick vocabulary)', async () => {
+    handler = () => ({ status: 200, body: { data: [], meta: { total: 0, page: 1, page_size: 20 } } });
+    await fetchStationPage({ filter: { quick: 'available', sortNearest: true } });
+    const url = calls.at(-1).url;
+    expect(url).toContain('has_available_vehicles=true');
     expect(url).not.toContain('has_return_space');
   });
 

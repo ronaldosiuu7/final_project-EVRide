@@ -1,7 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from '../../lib/icons.jsx';
 import { api } from '../../lib/api.js';
-import { normalizeText, searchStationsByText } from '../catalog/stationCatalog.js';
+import {
+  normalizeStationFilter,
+  normalizeText,
+  quickForStationFilter,
+  searchStationsByText,
+  stationFilterForQuick,
+} from '../catalog/stationCatalog.js';
 
 export default function MapSearchBar({ stations, filters, onFiltersChange, onSelectStation, onChoosePlace, hasReferencePoint }) {
   const [query, setQuery] = useState('');
@@ -48,6 +54,9 @@ export default function MapSearchBar({ stations, filters, onFiltersChange, onSel
     setQuery('');
     setOpen(false);
   };
+
+  const normalized = normalizeStationFilter(filters);
+  const activeQuick = quickForStationFilter(normalized);
 
   const chips = [
     { key: 'all', label: 'Tất cả trạm', icon: 'grid' },
@@ -104,11 +113,11 @@ export default function MapSearchBar({ stations, filters, onFiltersChange, onSel
           <button
             type="button"
             key={chip.key}
-            className={(chip.key === 'nearest' ? filters.sortNearest : filters.quick === chip.key) ? 'is-active' : ''}
+            className={(chip.key === 'nearest' ? normalized.sortNearest : activeQuick === chip.key) ? 'is-active' : ''}
             disabled={chip.disabled}
             onClick={() => {
-              if (chip.key === 'nearest') onFiltersChange({ ...filters, sortNearest: !filters.sortNearest });
-              else onFiltersChange({ ...filters, quick: chip.key });
+              if (chip.key === 'nearest') onFiltersChange({ ...normalized, sortNearest: !normalized.sortNearest });
+              else onFiltersChange(stationFilterForQuick(chip.key, { sortNearest: normalized.sortNearest }));
             }}
           >
             <Icon name={chip.icon} size={15} /> {chip.label}

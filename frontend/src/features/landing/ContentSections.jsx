@@ -1,12 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../lib/api.js';
 import { useAsync } from '../../lib/useAsync.js';
 import { formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { useAuth } from '../../lib/auth.jsx';
-import { BatteryMeter, EmptyState, ErrorState, LOW_BATTERY_PERCENT, Skeleton } from '../../lib/primitives.jsx';
+import { BatteryMeter, EmptyState, ErrorState, FaqSourcePanel, LOW_BATTERY_PERCENT, Skeleton, faqSourceIdFromUrl } from '../../lib/primitives.jsx';
 import { RollingText, SectionHeading } from './ui.jsx';
-import { ExpandToggle, useExpandableList } from './expandable.jsx';
 
 // Sample receipt maths for the walkthrough mock only. Real settlement is
 // quoted by the server at return time (see customer RentalsPage).
@@ -27,12 +26,6 @@ const WALK_STEPS = [
   { icon: 'key', title: 'Quét mã mở khóa & di chuyển', text: 'Kiểm tra pin, nhận xe ngay trên ứng dụng.' },
   { icon: 'route', title: 'Trả xe tại trạm có chỗ trống', text: 'Chốt cước tự động theo phút, hoàn cọc minh bạch.' },
 ];
-
-function sourceIdFrom(url) {
-  if (!url) return '';
-  const clean = String(url).split('?')[0].split('#')[0].replace(/\/+$/, '');
-  return decodeURIComponent(clean.split('/').pop() || '');
-}
 
 export function HowSection({ stations = [], vehicles = [], stationNames = {} } = {}) {
   const [activeStep, setActiveStep] = useState(0);
@@ -318,25 +311,155 @@ export function PromotionsSection() {
   );
 }
 
-function FaqSource({ source }) {
-  const sourceId = sourceIdFrom(source.url);
-  const [open, setOpen] = useState(false);
-  const sourceQuery = useAsync(
-    ({ signal }) => api.faqSource(sourceId, { signal }),
-    [sourceId],
-    { enabled: open && Boolean(sourceId) },
+// Show-more list state, inlined from expandable.jsx: FaqSection is its only
+// caller, so the former 14-key module interface had no second adapter to
+// serve. Cards beyond the limit render only while expanded; during collapse
+// they stay in the DOM for 270ms so they can fade out upward while the
+// viewport scrolls smoothly back to the section head.
+const FAQ_EXPAND_INITIAL_LIMIT = 6;
+const FAQ_COLLAPSE_MS = 270;
+
+function getFaqSectionScrollTop(sectionEl) {
+  if (!sectionEl || typeof window === 'undefined') return 0;
+  const headerHeight = document.querySelector('.site-header')?.offsetHeight || 76;
+  const extraBreathingRoom = 20;
+  return Math.max(0, sectionEl.getBoundingClientRect().top + window.scrollY - headerHeight - extraBreathingRoom);
+}
+
+function useFaqExpandableList(items, gridId, initialLimit = FAQ_EXPAND_INITIAL_LIMIT) {
+  const list = Array.isArray(items) ? items : [];
+  const [expanded, setExpanded] = useState(false);
+  const [isCollapsing, setIsCollapsing] = useState(false);
+  const sectionRef = useRef(null);
+  const buttonRef = useRef(null);
+  const timerRef = useRef(0);
+  const rafRef = useRef(0);
+
+  const clearPending = useCallback(() => {
+    clearTimeout(timerRef.current);
+    timerRef.current = 0;
+    if (typeof cancelAnimationFrame === 'function' && rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+    }
+  }, []);
+
+  const signature = useMemo(() => list.map((item) => item?.id).join('|'), [list]);
+
+  // A new filter/search result starts collapsed and cancels any pending collapse.
+  useEffect(() => {
+    clearPending();
+    setExpanded(false);
+    setIsCollapsing(false);
+  }, [signature, clearPending]);
+
+  useEffect(() => clearPending, [clearPending]);
+
+  const toggle = useCallback(() => {
+    clearPending();
+    if (!expanded) {
+      setExpanded(true);
+      setIsCollapsing(false);
+      return;
+    }
+    const reduce = typeof window !== 'undefined'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce) {
+      setExpanded(false);
+      setIsCollapsing(false);
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = 0;
+        window.scrollTo({ top: getFaqSectionScrollTop(sectionRef.current), behavior: 'auto' });
+        buttonRef.current?.focus({ preventScroll: true });
+      });
+      return;
+    }
+    setIsCollapsing(true);
+    const targetTop = getFaqSectionScrollTop(sectionRef.current);
+    window.scrollTo({ top: targetTop, behavior: 'smooth' });
+    timerRef.current = setTimeout(() => {
+      timerRef.current = 0;
+      setExpanded(false);
+      setIsCollapsing(false);
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = 0;
+        const finalTop = getFaqSectionScrollTop(sectionRef.current);
+        if (Math.abs(window.scrollY - finalTop) > 24) {
+          window.scrollTo({ top: finalTop, behavior: 'smooth' });
+        }
+        buttonRef.current?.focus({ preventScroll: true });
+      });
+    }, FAQ_COLLAPSE_MS);
+  }, [expanded, clearPending]);
+
+  const visibleItems = expanded ? list : list.slice(0, initialLimit);
+
+  const extraItemClass = (index) => {
+    if (index < initialLimit) return '';
+    if (isCollapsing) return 'is-collapsing-item';
+    if (expanded) return 'is-expanding-item';
+    return '';
+  };
+
+  // Newly mounted cards skip data-reveal so their own stagger animation is not hidden.
+  const itemReveal = (index) => (index < initialLimit ? { 'data-reveal': '' } : {});
+  const itemStyle = (index, base) => {
+    if (index < initialLimit) return base;
+    if (isCollapsing) {
+      const fromEnd = Math.max(0, list.length - 1 - index);
+      return { ...base, '--collapse-stagger': Math.min(fromEnd, 5) };
+    }
+    if (expanded) {
+      return { ...base, '--expand-stagger': Math.min(index - initialLimit, 8) };
+    }
+    return base;
+  };
+
+  return {
+    sectionRef,
+    buttonRef,
+    gridId,
+    visibleItems,
+    expanded,
+    isCollapsing,
+    showMore: list.length > initialLimit,
+    ariaExpanded: expanded && !isCollapsing,
+    toggle,
+    extraItemClass,
+    itemReveal,
+    itemStyle,
+  };
+}
+
+function FaqExpandToggle({ show, expanded, labelExpanded = expanded, gridId, buttonRef, onClick }) {
+  if (!show) return null;
+  return (
+    <div className="section-more-wrap">
+      <button
+        ref={buttonRef}
+        className="btn btn-outline section-more-btn"
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={gridId}
+        onClick={onClick}
+      >
+        {labelExpanded ? 'Thu gọn' : 'Xem thêm'}
+        <Icon name="chevronDown" size={17} />
+      </button>
+    </div>
   );
+}
+
+function FaqSource({ source }) {
+  const sourceId = faqSourceIdFromUrl(source.url);
+  const [open, setOpen] = useState(false);
   if (!sourceId) return null;
   return (
     <>
       <button className="faq-source" type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
         <Icon name="external" size={15} /> {open ? 'Ẩn nguồn' : `Xem nguồn: ${source.title}`}
       </button>
-      {open && sourceQuery.loading && <p className="source-panel">Đang tải nguồn…</p>}
-      {open && sourceQuery.error && <p className="source-panel">{sourceQuery.error?.message || 'Không tải được nguồn.'}</p>}
-      {open && !sourceQuery.loading && sourceQuery.data != null && (
-        <div className="source-panel">{String(sourceQuery.data || 'Nguồn không có nội dung.')}</div>
-      )}
+      {open && <FaqSourcePanel source={source} enabled={open} />}
     </>
   );
 }
@@ -349,7 +472,7 @@ export function FaqSection() {
     data: faqQuery.data ?? [],
     error: faqQuery.error,
   };
-  const faqList = useExpandableList(state.data, 'faq-list', 3);
+  const faqList = useFaqExpandableList(state.data, 'faq-list', 3);
 
   return (
     <section className="section" aria-label="Câu hỏi thường gặp" ref={faqList.sectionRef}>
@@ -380,7 +503,7 @@ export function FaqSection() {
                   <div className="faq-panel-inner">
                     <p className="faq-answer">{item.answer}</p>
                     {(item.sources || []).map((source, index) => (
-                      <FaqSource key={sourceIdFrom(source.url) || `${item.id}-source-${index}`} source={source} />
+                      <FaqSource key={faqSourceIdFromUrl(source.url) || `${item.id}-source-${index}`} source={source} />
                     ))}
                   </div>
                 </div>
@@ -388,7 +511,7 @@ export function FaqSection() {
             );
           })}
         </div>
-        <ExpandToggle
+        <FaqExpandToggle
           show={faqList.showMore}
           expanded={faqList.ariaExpanded}
           labelExpanded={faqList.expanded || faqList.isCollapsing}

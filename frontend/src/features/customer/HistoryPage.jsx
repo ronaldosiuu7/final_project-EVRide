@@ -8,7 +8,7 @@ import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
 import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
 import { fetchAllStations, fetchAllVehicles, stationNameMap, vehicleNameMap } from '../catalog/stationCatalog.js';
-import { InvoiceSummary, Pagination, StatusBadge } from './shared.jsx';
+import { HISTORY_RENTALS_PAGE_SIZE, InvoiceSummary, Pagination, StatusBadge } from './shared.jsx';
 import { labelForRentalStatus } from './rentalLifecycle.js';
 
 const FILTERS = [
@@ -153,14 +153,14 @@ export default function HistoryPage() {
   const stationNames = stationNamesQuery.data ?? {};
   const vehicleNames = vehicleNamesQuery.data ?? {};
 
-  const rentalsQuery = useRentals({ status: status || undefined, page, page_size: 10 });
+  const rentalsQuery = useRentals({ status: status || undefined, page, page_size: HISTORY_RENTALS_PAGE_SIZE });
   const items = rentalsQuery.data ?? [];
   const meta = rentalsQuery.meta ?? {};
   const loading = rentalsQuery.loading;
   const error = rentalsQuery.error;
 
   const close = useCallback(() => setOpenId(null), []);
-  const totalPages = Math.max(1, Math.ceil(Number(meta.total || 0) / 10));
+  const totalPages = Math.max(1, Math.ceil(Number(meta.total || 0) / HISTORY_RENTALS_PAGE_SIZE));
 
   return (
     <div className="customer-page wal-grid ev-stagger">

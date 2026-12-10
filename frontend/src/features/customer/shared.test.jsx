@@ -1,9 +1,23 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HoldCountdown, InvoiceSummary } from './shared.jsx';
+import {
+  HISTORY_RENTALS_PAGE_SIZE,
+  HoldCountdown,
+  InvoiceSummary,
+  SUPPORT_TICKETS_PAGE_SIZE,
+  WALLET_TRANSACTIONS_PAGE_SIZE,
+} from './shared.jsx';
 
 const futureIso = (msFromNow) => new Date(Date.now() + msFromNow).toISOString();
+
+describe('per-list PAGE_SIZE constants', () => {
+  it('pins each list at 10 today (independently changeable per list)', () => {
+    expect(WALLET_TRANSACTIONS_PAGE_SIZE).toBe(10);
+    expect(HISTORY_RENTALS_PAGE_SIZE).toBe(10);
+    expect(SUPPORT_TICKETS_PAGE_SIZE).toBe(10);
+  });
+});
 
 describe('HoldCountdown variants', () => {
   afterEach(() => cleanup());

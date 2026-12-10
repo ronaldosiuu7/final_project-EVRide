@@ -5,7 +5,7 @@ import { invalidateWallet, useWallet } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
-import { Pagination } from './shared.jsx';
+import { Pagination, WALLET_TRANSACTIONS_PAGE_SIZE } from './shared.jsx';
 
 const QUICK_AMOUNTS = [50000, 100000, 200000, 500000];
 
@@ -31,7 +31,7 @@ export default function WalletPage() {
 
   const txQuery = useAsync(
     ({ signal }) => api.getWalletTransactions(
-      { type: type || undefined, status: status || undefined, page, page_size: 10 },
+      { type: type || undefined, status: status || undefined, page, page_size: WALLET_TRANSACTIONS_PAGE_SIZE },
       { signal },
     ),
     [type, status, page],
@@ -66,7 +66,7 @@ export default function WalletPage() {
     }
   };
 
-  const totalPages = Math.max(1, Math.ceil(Number(meta.total || 0) / 10));
+  const totalPages = Math.max(1, Math.ceil(Number(meta.total || 0) / WALLET_TRANSACTIONS_PAGE_SIZE));
 
   return (
     <div className="customer-page wal-grid ev-stagger">

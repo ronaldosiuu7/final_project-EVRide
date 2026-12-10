@@ -6,8 +6,8 @@ import { useRentals } from '../../lib/customerResources.js';
 import { formatDateTime } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
-import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
-import { Pagination } from './shared.jsx';
+import { EmptyState, ErrorState, FaqSourcePanel, faqSourceIdFromUrl } from '../../lib/primitives.jsx';
+import { Pagination, SUPPORT_TICKETS_PAGE_SIZE } from './shared.jsx';
 import { uploadImage, validateImage } from './upload.js';
 
 // Exact FAQ questions from GET /api/v1/faq so the backend matcher returns a cited answer.
@@ -25,17 +25,12 @@ const TICKET_STATUS = {
   CLOSED: { label: 'Đã đóng', tone: 'neutral' },
 };
 
-function sourceIdFrom(url) {
-  const clean = String(url || '').split('?')[0].split('#')[0].replace(/\/+$/, '');
-  return decodeURIComponent(clean.split('/').pop() || '');
-}
-
 function ChatTab({ onOpenTickets }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const [source, setSource] = useState(null);
+  const [selectedSource, setSelectedSource] = useState(null);
   const controllerRef = useRef(null);
   const endRef = useRef(null);
 
@@ -68,15 +63,9 @@ function ChatTab({ onOpenTickets }) {
     }
   };
 
-  const showSource = async (item) => {
-    const id = sourceIdFrom(item.url);
-    if (!id) return;
-    try {
-      const { data } = await api.faqSource(id);
-      setSource({ title: item.title, text: String(data || '') });
-    } catch (err) {
-      setSource({ title: item.title, text: err?.message || 'Không tải được nguồn.' });
-    }
+  const showSource = (item) => {
+    if (!faqSourceIdFromUrl(item.url)) return;
+    setSelectedSource(item);
   };
 
   return (
@@ -116,16 +105,22 @@ function ChatTab({ onOpenTickets }) {
         <input aria-label="Câu hỏi của bạn" value={input} onChange={(event) => setInput(event.target.value)} placeholder="Nhập câu hỏi…" maxLength={2000} />
         <button type="submit" className="hist-primary" disabled={busy || !input.trim()}>Gửi</button>
       </form>
-      {source && (
-        <Overlay open onClose={() => setSource(null)} label={`Nguồn: ${source.title}`}>
-          <div className="support-source">
-            <div className="modal-head">
-              <h2>{source.title}</h2>
-              <button type="button" className="btn btn-icon btn-ghost" onClick={() => setSource(null)} aria-label="Đóng nguồn"><Icon name="close" size={19} /></button>
-            </div>
-            <pre>{source.text}</pre>
-          </div>
-        </Overlay>
+      {selectedSource && (
+        <FaqSourcePanel
+          source={selectedSource}
+          enabled={Boolean(selectedSource)}
+          renderContent={({ loading, error, data, enabled }) => (!enabled || loading ? null : (
+            <Overlay open onClose={() => setSelectedSource(null)} label={`Nguồn: ${selectedSource.title}`}>
+              <div className="support-source">
+                <div className="modal-head">
+                  <h2>{selectedSource.title}</h2>
+                  <button type="button" className="btn btn-icon btn-ghost" onClick={() => setSelectedSource(null)} aria-label="Đóng nguồn"><Icon name="close" size={19} /></button>
+                </div>
+                <pre>{error ? (error?.message || 'Không tải được nguồn.') : String(data || '')}</pre>
+              </div>
+            </Overlay>
+          ))}
+        />
       )}
     </div>
   );
@@ -302,7 +297,7 @@ function TicketsTab({ rentals, onCreate }) {
   const [openId, setOpenId] = useState(null);
 
   const ticketsQuery = useAsync(
-    ({ signal }) => api.getTickets({ page, page_size: 10 }, { signal }),
+    ({ signal }) => api.getTickets({ page, page_size: SUPPORT_TICKETS_PAGE_SIZE }, { signal }),
     [page],
   );
   const tickets = ticketsQuery.data ?? [];
@@ -336,7 +331,7 @@ function TicketsTab({ rentals, onCreate }) {
         </div>
         <Pagination
           page={page}
-          totalPages={Math.max(1, Math.ceil(Number(meta.total || 0) / 10))}
+          totalPages={Math.max(1, Math.ceil(Number(meta.total || 0) / SUPPORT_TICKETS_PAGE_SIZE))}
           total={meta.total}
           label="ticket"
           onPrev={() => setPage((n) => n - 1)}

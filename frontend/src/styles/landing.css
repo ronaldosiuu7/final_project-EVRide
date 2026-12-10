@@ -2,7 +2,9 @@
    Source: design-system/evride (ui-ux-pro-max). Brief overrides generated defaults:
    Eco Teal + Warm Amber, Plus Jakarta Sans + Inter, warm off-white, editorial spacing. */
 
-/* Design tokens live in evride-tokens.css (scoped, never :root). */\n\n.landing,
+/* Design tokens live in evride-tokens.css (scoped, never :root). */
+
+.landing,
 .landing * { box-sizing: border-box; }
 
 .landing {
