@@ -14,6 +14,7 @@ import WalletPage from './features/customer/WalletPage.jsx';
 import HistoryPage from './features/customer/HistoryPage.jsx';
 import SupportPage from './features/customer/SupportPage.jsx';
 import StationExplorerPage from './features/map/StationExplorerPage.jsx';
+import StationMapPage from './features/customer/StationMapPage.jsx';
 import './styles/customer.css';
 import AdminLayout from './layouts/AdminLayout';
 import AdminDashboard from './features/admin/AdminDashboard';
@@ -40,7 +41,7 @@ function AppRoutes() {
         <Route path="wallet" element={<WalletPage />} />
         <Route path="history" element={<HistoryPage />} />
         <Route path="profile" element={<ProfilePage />} />
-        <Route path="map" element={<StationExplorerPage />} />
+        <Route path="map" element={<StationMapPage />} />
         <Route path="support" element={<SupportPage />} />
       </Route>
       <Route path="/403" element={<StatusPage code="403" title="Không có quyền truy cập" text="Tài khoản của bạn không đủ quyền để mở khu vực khách hàng của EVRide." />} />
