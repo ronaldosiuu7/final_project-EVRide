@@ -266,7 +266,7 @@ export default function StationMapPage() {
                 ref={searchRef}
                 type="search"
                 value={query}
-                placeholder="Tìm tên trạm hoặc khu vực..."
+                placeholder="Tìm tên trạm hoặc khu vực…"
                 aria-label="Tìm tên trạm hoặc khu vực"
                 onChange={(event) => setQuery(event.target.value)}
               />
@@ -362,7 +362,7 @@ export default function StationMapPage() {
             {selectedVehicle && (
               <div className="station-map-vehicle-preview">
                 <div className="station-map-vehicle-media">
-                  <img src={photoForVehicle(selectedVehicle)} alt="" loading="lazy" />
+                  <img src={photoForVehicle(selectedVehicle)} alt={selectedVehicle.name ? `Xe ${selectedVehicle.name}` : 'Xe tại trạm'} loading="lazy" />
                   <Icon name="bike" size={28} />
                 </div>
                 <div className="station-map-vehicle-body">

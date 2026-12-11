@@ -492,7 +492,7 @@ export default function HistoryPage() {
               type="search"
               className="wal-search hist-search"
               value={search}
-              placeholder="Tìm mã chuyến hoặc trạm..."
+              placeholder="Tìm mã chuyến hoặc trạm…"
               aria-label="Tìm mã chuyến hoặc trạm"
               onChange={(event) => setSearch(event.target.value)}
             />

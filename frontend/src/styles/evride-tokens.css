@@ -16,19 +16,44 @@ body { margin: 0; }
   --ink: #0B2436;
   --ink-soft: #2C4A57;
   --muted: #4E6B74;
-  --faint: #5C7A85;
+  --faint: #46626E;
   --line: #DCE8DE;
   --line-soft: #EDF3EC;
+  --line-input: #7B9388;
+  --line-btn: #7B9388;
   --primary: #175C2E;
   --primary-dark: #0D3524;
+  --primary-hover: #0D3524;
+  --on-primary-hover: #FFFFFF;
   --primary-mid: #639B06;
   --primary-soft: #EDF6E0;
   --accent: #D97706;
+  --accent-ink: #92400E;
+  --focus-ring: rgba(23, 92, 46, .20);
   --accent-bright: #F59E0B;
   --accent-soft: #FFFBEB;
   --success: #15803D;
   --warning: #B45309;
   --danger: #B91C1C;
+  /* Semantic aliases + theme-aware foregrounds (dark values overridden below). */
+  --bg-canvas: var(--bg); --bg-surface: var(--surface);
+  --bg-surface-elevated: var(--surface-3); --bg-glass: rgba(255, 255, 255, .92);
+  --border-hairline: var(--line); --text-primary: var(--ink);
+  --text-secondary: var(--ink-soft); --text-muted: var(--muted);
+  --accent-primary: var(--primary); --accent-on-accent: #0D3524;
+  --on-primary: #FFFFFF;
+  --primary-soft-ink: #0D3524;
+  --wipe-tile: #639B06;
+  --pin-high: #175C2E; --pin-medium: #B45309; --pin-low: #64748B;
+  --badge-success-bg: #E2F3CF; --badge-success-ink: #1E5B28;
+  --badge-warning-bg: #FEF3C7; --badge-warning-ink: #92400E;
+  --badge-danger-bg: #FEE2E2; --badge-danger-ink: #991B1B;
+  --badge-neutral-bg: #E2E8F0; --badge-neutral-ink: #334155;
+  --badge-accent-bg: #FDEBC8; --badge-accent-ink: #92400E;
+  --badge-info-bg: #DBEAFE; --badge-info-ink: #1E40AF;
+  --alert-bg: #FEF2F2; --alert-line: #FECACA; --alert-ink: #991B1B;
+  --alert-success-line: #CFE8AE;
+  --shimmer: rgba(255, 255, 255, .75);
   --shadow-1: 0 1px 2px rgba(15, 23, 42, .05);
   --shadow-2: 0 12px 32px -12px rgba(15, 23, 42, .18);
   --shadow-3: 0 28px 64px -24px rgba(15, 23, 42, .30);
@@ -58,6 +83,76 @@ body { margin: 0; }
   --ev-primary-soft: var(--primary-soft); --ev-accent: var(--accent); --ev-ease: var(--ease-out);
 }
 
+/* Dark theme: values only ever land on a real surface container.
+   `data-theme` on <html> is just the state hook set pre-paint by index.html;
+   colour-scheme/body paint are the approved minimal globals. */
+html[data-theme='dark'] { color-scheme: dark; }
+html[data-theme='dark'] body { background: #0B0F12; }
+[data-theme='dark'] .landing, [data-theme='dark'] .overlay,
+[data-theme='dark'] .customer-app, [data-theme='dark'] .ev-map,
+[data-theme='dark'] .ev-explorer, [data-theme='dark'] .admin-container,
+[data-theme='dark'] .toast {
+  --bg: #0B0F12;
+  --surface: #12181D;
+  --surface-2: #171E24;
+  --surface-3: #1E272F;
+  --ink: #F3F6F8;
+  --ink-soft: #CBD5E1;
+  --muted: #98A4AE;
+  --faint: #8494A9;
+  --line: rgba(243, 246, 248, .12);
+  --line-soft: rgba(243, 246, 248, .07);
+  --line-input: rgba(243, 246, 248, .36);
+  --line-btn: rgba(243, 246, 248, .12);
+
+  --primary: #C5F063;
+  --on-primary: #0B1408;
+  --primary-hover: #D5F786;
+  --on-primary-hover: #0B1408;
+  --primary-mid: #C5F063;
+  --primary-soft: rgba(197, 240, 99, .14);
+  --primary-soft-ink: #E6F9B8;
+  --accent-on-accent: #0B1408;
+
+  --accent: #FFB224; --accent-ink: #FFB224; --accent-bright: #FFC94D; --accent-soft: #33260E;
+  --focus-ring: rgba(197, 240, 99, .24);
+  --success: #7DD3A8; --warning: #FFB224; --danger: #FF9C9C;
+  --bg-glass: rgba(18, 24, 29, .82);
+  --wipe-tile: #C5F063;
+  --pin-high: #4ADE80; --pin-medium: #FFB224; --pin-low: #94A3B8;
+  --badge-success-bg: rgba(125, 211, 168, .16); --badge-success-ink: #7DD3A8;
+  --badge-warning-bg: rgba(255, 178, 36, .16); --badge-warning-ink: #FFB224;
+  --badge-danger-bg: rgba(255, 156, 156, .14); --badge-danger-ink: #FFB4B4;
+  --badge-neutral-bg: rgba(243, 246, 248, .10); --badge-neutral-ink: #CBD5E1;
+  --badge-accent-bg: rgba(255, 178, 36, .16); --badge-accent-ink: #FFB224;
+  --badge-info-bg: rgba(125, 211, 252, .16); --badge-info-ink: #7DD3FC;
+  --alert-bg: rgba(255, 156, 156, .12); --alert-line: rgba(255, 156, 156, .35); --alert-ink: #FFB4B4;
+  --alert-success-line: rgba(197, 240, 99, .4);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .35);
+  --shadow-2: 0 12px 32px -12px rgba(0, 0, 0, .5);
+  --shadow-3: 0 28px 64px -24px rgba(0, 0, 0, .65);
+  --shimmer: rgba(255, 255, 255, .14);
+}
+
+/* Colour-only crossfade, enabled only during an explicit toggle (the provider
+   adds .theme-ready for ~260ms). Leaflet panes and imagery are excluded so no
+   tile/marker repaint or coordinate shift can occur. Reduced-motion below
+   still wins via !important durations. */
+html.theme-ready .landing, html.theme-ready .overlay,
+html.theme-ready .customer-app, html.theme-ready .ev-explorer,
+html.theme-ready .ev-map, html.theme-ready .admin-container {
+  transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease;
+}
+html.theme-ready .landing *, html.theme-ready .overlay *,
+html.theme-ready .customer-app *, html.theme-ready .ev-explorer *,
+html.theme-ready .admin-container * {
+  transition: background-color 200ms ease, border-color 200ms ease, color 200ms ease, fill 200ms ease, stroke 200ms ease;
+}
+html.theme-ready .ev-map .leaflet-container,
+html.theme-ready .ev-map .leaflet-pane,
+html.theme-ready .ev-map img,
+html.theme-ready .landing img { transition: none; }
+
 .landing, .landing *, .overlay, .overlay *,
 .customer-app, .customer-app *, .ev-map, .ev-map * { box-sizing: border-box; }
 
@@ -86,7 +181,7 @@ body { margin: 0; }
 
 .landing :focus-visible, .overlay :focus-visible,
 .customer-app :focus-visible, .ev-explorer :focus-visible, .ev-map :focus-visible {
-  outline: 2px solid var(--primary-mid);
+  outline: 2px solid var(--primary);
   outline-offset: 3px;
   border-radius: 4px;
 }
@@ -113,10 +208,10 @@ body { margin: 0; }
 .rent-primary:disabled, .support-chat-form button:disabled { opacity: .55; cursor: not-allowed; }
 
 .btn-primary, .customer-save, .wal-primary, .hist-primary, .rent-primary {
-  background: var(--primary); color: #fff; border: 1px solid transparent;
+  background: var(--primary); color: var(--on-primary); border: 1px solid transparent;
 }
-.btn-teal { background: var(--primary); color: #fff; border: 1px solid transparent; }
-.btn-outline, .rent-secondary { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+.btn-teal { background: var(--primary); color: var(--on-primary); border: 1px solid transparent; }
+.btn-outline, .rent-secondary { background: var(--surface); color: var(--ink); border: 1px solid var(--line-btn); }
 .btn-ghost { background: transparent; color: var(--ink); border: 1px solid transparent; }
 .btn-icon { min-width: 44px; min-height: 44px; padding: 0; }
 .btn-block { width: 100%; }
@@ -128,12 +223,12 @@ body { margin: 0; }
   padding: 5px 11px; border-radius: 999px;
   font-size: .75rem; font-weight: 700; letter-spacing: .01em; white-space: nowrap;
 }
-.badge-success, .tone-success { background: #E2F3CF; color: #1E5B28; }
-.badge-warning, .tone-warning { background: #FEF3C7; color: #92400E; }
-.badge-danger, .tone-danger { background: #FEE2E2; color: #991B1B; }
-.badge-neutral, .tone-neutral { background: #E2E8F0; color: #334155; }
-.badge-accent { background: #FDEBC8; color: #92400E; }
-.tone-info { background: #DBEAFE; color: #1E40AF; }
+.badge-success, .tone-success { background: var(--badge-success-bg); color: var(--badge-success-ink); }
+.badge-warning, .tone-warning { background: var(--badge-warning-bg); color: var(--badge-warning-ink); }
+.badge-danger, .tone-danger { background: var(--badge-danger-bg); color: var(--badge-danger-ink); }
+.badge-neutral, .tone-neutral { background: var(--badge-neutral-bg); color: var(--badge-neutral-ink); }
+.badge-accent { background: var(--badge-accent-bg); color: var(--badge-accent-ink); }
+.tone-info { background: var(--badge-info-bg); color: var(--badge-info-ink); }
 
 /* Shared form + state + skeleton. */
 .form-field, .customer-form-field, .support-form label { display: grid; gap: 7px; }
@@ -141,21 +236,21 @@ body { margin: 0; }
 .form-input, .customer-form-field input, .customer-form-field select,
 .support-form input, .support-form select, .support-form textarea {
   width: 100%; min-height: 46px; padding: 10px 12px;
-  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  border: 1px solid var(--line-input); border-radius: var(--radius-sm);
   background: var(--surface); color: var(--ink); font: inherit;
   transition: border-color 180ms ease, box-shadow 180ms ease;
 }
 .form-input:focus, .customer-form-field input:focus, .support-form input:focus {
-  border-color: var(--primary-mid); box-shadow: 0 0 0 3px rgba(101, 163, 13, .16); outline: none;
+  border-color: var(--primary-mid); box-shadow: 0 0 0 3px var(--focus-ring); outline: none;
 }
 .form-input[aria-invalid='true'], .customer-form-field input[aria-invalid='true'] { border-color: var(--danger); }
 .form-error, .customer-field-error { font-size: .75rem; color: var(--danger); }
 .form-alert, .wal-alert, .rent-alert, .customer-alert {
   padding: 12px 14px; border-radius: var(--radius-sm);
-  background: #FEF2F2; border: 1px solid #FECACA; color: #991B1B; font-size: .875rem;
+  background: var(--alert-bg); border: 1px solid var(--alert-line); color: var(--alert-ink); font-size: .875rem;
 }
 .form-alert.is-success, .wal-alert.is-success, .rent-alert.is-success {
-  background: var(--primary-soft); border-color: #CFE8AE; color: var(--primary-dark);
+  background: var(--primary-soft); border-color: var(--alert-success-line); color: var(--primary-soft-ink);
 }
 .state-block {
   grid-column: 1 / -1; padding: 52px 24px; text-align: center;
@@ -163,7 +258,7 @@ body { margin: 0; }
   display: flex; flex-direction: column; align-items: center; gap: 10px;
 }
 .state-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--primary-soft); color: var(--primary); }
-.state-icon-error { background: #FEF2F2; color: var(--danger); }
+.state-icon-error { background: var(--alert-bg); color: var(--alert-ink); }
 .state-title { font-family: var(--font-display); font-weight: 800; font-size: 1.0625rem; }
 .state-text { color: var(--muted); font-size: .875rem; max-width: 46ch; }
 .skeleton-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
@@ -175,7 +270,7 @@ body { margin: 0; }
 .shimmer { position: relative; overflow: hidden; }
 .shimmer::after {
   content: ''; position: absolute; inset: 0; transform: translateX(-100%);
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .75), transparent);
+  background: linear-gradient(90deg, transparent, var(--shimmer), transparent);
   animation: ev-shimmer 1.4s infinite;
 }
 @keyframes ev-shimmer { to { transform: translateX(100%); } }
@@ -214,11 +309,11 @@ body { margin: 0; }
   50% { transform: rotate(-45deg) scale(1.24); }
 }
 .rent-hold-timer strong { transition: color 240ms var(--ease-out); }
-.rent-hold-timer.is-urgent strong { color: var(--accent); }
-.wal-card.is-featured { background: var(--primary); border-color: var(--primary-dark); color: #fff; }
+.rent-hold-timer.is-urgent strong { color: var(--accent-ink); }
+.wal-card.is-featured { background: var(--primary); border-color: var(--primary-dark); color: var(--on-primary); }
 .wal-card.is-featured .wal-balance span,
-.wal-card.is-featured .wal-hint { color: #E7F5C8; }
-.wal-card.is-featured .wal-balance strong { color: #fff; }
+.wal-card.is-featured .wal-hint { color: var(--on-primary); opacity: .78; }
+.wal-card.is-featured .wal-balance strong { color: var(--on-primary); }
 .hist-stars button { transition: transform 160ms var(--ease-out), background-color 180ms ease, border-color 180ms ease; }
 .hist-stars button:active { transform: scale(.98); }
 .hist-stars button[aria-checked='true'], .hist-stars button.is-active { transform: scale(1.12); }
@@ -234,8 +329,12 @@ body { margin: 0; }
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .btn-primary:hover:not(:disabled), .customer-save:hover:not(:disabled), .wal-primary:hover:not(:disabled), .hist-primary:hover:not(:disabled), .rent-primary:hover:not(:disabled) { background: var(--primary-dark); }
-  .btn-teal:hover:not(:disabled) { background: var(--primary-dark); }
+  .btn-primary:hover:not(:disabled), .customer-save:hover:not(:disabled), .wal-primary:hover:not(:disabled), .hist-primary:hover:not(:disabled), .rent-primary:hover:not(:disabled) { background: var(--primary-hover); color: var(--on-primary-hover); }
+  .btn-teal:hover:not(:disabled) { background: var(--primary-hover); color: var(--on-primary-hover); }
+  .customer-primary-link:hover,
+  .rent-direction:hover,
+  .ev-direction:hover,
+  .ev-vehicle button:hover:not(:disabled) { background: var(--primary-hover); color: var(--on-primary-hover); }
   .btn-outline:hover:not(:disabled), .rent-secondary:hover:not(:disabled) { border-color: var(--primary-mid); color: var(--primary); }
   .btn-ghost:hover:not(:disabled) { background: var(--surface-3); }
 }

@@ -1,6 +1,7 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, isCustomer, isStaffOrManager } from './lib/auth.jsx';
+import { ThemeProvider } from './lib/theme.jsx';
 import NoticeToast from './lib/NoticeToast.jsx';
 import RoleGuard from './lib/RoleGuard.jsx';
 import StatusPage from './lib/StatusPage.jsx';
@@ -37,7 +38,10 @@ function AppRoutes() {
         ><CustomerLayout /></RoleGuard>
       )}>
         <Route index element={<CustomerOverview />} />
+        <Route path="overview" element={<Navigate to="/app" replace />} />
         <Route path="rentals" element={<RentalsPage />} />
+        <Route path="rental" element={<Navigate to="/app/rentals" replace />} />
+        <Route path="ride" element={<Navigate to="/app/rentals" replace />} />
         <Route path="wallet" element={<WalletPage />} />
         <Route path="history" element={<HistoryPage />} />
         <Route path="profile" element={<ProfilePage />} />
@@ -53,6 +57,7 @@ function AppRoutes() {
 function App() {
   return (
     <BrowserRouter>
+      <ThemeProvider>
       <AuthProvider>
         <Routes>
           <Route path="/admin" element={(
@@ -71,6 +76,7 @@ function App() {
         <AuthModal />
         <NoticeToast />
       </AuthProvider>
+      </ThemeProvider>
     </BrowserRouter>
   );
 }

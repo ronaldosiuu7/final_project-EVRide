@@ -55,7 +55,7 @@
 .customer-app button, .customer-app input, .customer-app select { font: inherit; }
 
 .customer-app :focus-visible {
-  outline: 2px solid #639B06;
+  outline: 2px solid var(--primary);
   outline-offset: 3px;
   border-radius: 4px;
 }
@@ -164,7 +164,7 @@
 }
 .customer-topbar-title { font-weight: 700; }
 .customer-user-chip {
-  margin-left: auto; display: inline-flex; align-items: center; gap: 8px;
+  margin-left: auto; display: inline-flex; align-items: center; gap: 8px; min-height: 44px;
   padding: 8px 12px; border-radius: 999px;
   background: var(--c-primary-soft); color: var(--primary-soft-ink);
   font-size: .8125rem; font-weight: 700; max-width: 220px;
@@ -264,7 +264,7 @@
 .customer-form-field label small { color: var(--c-faint); font-weight: 500; }
 .customer-form-field input, .customer-form-field select {
   width: 100%; min-height: 46px; padding: 10px 12px;
-  border: 1px solid var(--line-btn); border-radius: 10px;
+  border: 1px solid var(--line-input); border-radius: 10px;
   background: var(--c-surface); color: var(--c-ink); font: inherit;
 }
 .customer-form-field input:disabled { background: var(--c-surface-2); color: var(--c-muted); }
@@ -295,10 +295,10 @@
 .customer-doc-main { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; }
 .customer-doc-number { font-variant-numeric: tabular-nums; color: var(--c-muted); font-size: .8125rem; }
 .customer-status-badge { padding: 4px 10px; border-radius: 999px; font-size: .75rem; font-weight: 700; }
-.customer-status-badge.tone-success { background: #D1FAE5; color: #065F46; }
-.customer-status-badge.tone-warning { background: #FEF3C7; color: #92400E; }
-.customer-status-badge.tone-danger { background: #FEE2E2; color: var(--c-danger-ink); }
-.customer-status-badge.tone-neutral { background: #E2E8F0; color: #334155; }
+.customer-status-badge.tone-success { background: var(--badge-success-bg); color: var(--badge-success-ink); }
+.customer-status-badge.tone-warning { background: var(--badge-warning-bg); color: var(--badge-warning-ink); }
+.customer-status-badge.tone-danger { background: var(--badge-danger-bg); color: var(--badge-danger-ink); }
+.customer-status-badge.tone-neutral { background: var(--badge-neutral-bg); color: var(--badge-neutral-ink); }
 .customer-doc-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .customer-doc-actions button {
   display: inline-flex; align-items: center; gap: 6px;
@@ -390,7 +390,7 @@
 .wal-quick button.is-active { background: var(--c-primary-soft); border-color: var(--c-line-strong); color: var(--primary-soft-ink); }
 .wal-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
 .wal-form label { display: grid; gap: 6px; min-width: 180px; flex: 1; font-size: .8125rem; font-weight: 700; }
-.wal-form input { min-height: 46px; padding: 10px 12px; border: 1px solid var(--line-btn); border-radius: 10px; font: inherit; }
+.wal-form input { min-height: 46px; padding: 10px 12px; border: 1px solid var(--line-input); border-radius: 10px; font: inherit; }
 .wal-primary, .hist-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 10px 18px; border: 0; border-radius: 12px; background: var(--c-primary); color: var(--on-primary); font-weight: 700; cursor: pointer; }
 .wal-primary:disabled, .hist-primary:disabled { opacity: .55; cursor: not-allowed; }
 .wal-alert { padding: 12px 14px; border-radius: 10px; background: var(--c-danger-soft); border: 1px solid var(--c-danger-line); color: var(--c-danger-ink); font-size: .875rem; }
@@ -421,14 +421,14 @@
   background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: 999px;
 }
 .customer-app .wal-segmented button {
-  flex: 1 1 auto; min-height: 40px; padding: 8px 14px;
+  flex: 1 1 auto; min-height: 44px; padding: 8px 14px;
   border: 1px solid transparent; border-radius: 999px; background: transparent;
   color: var(--muted); font-weight: 700; font-size: .8125rem; cursor: pointer;
   transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease, transform 160ms var(--ease-out);
 }
 .customer-app .wal-segmented button.is-active { background: var(--surface-3); color: var(--primary); border-color: var(--line-input); }
 .customer-app .wal-segmented button:active { transform: scale(.98); }
-.customer-app .wal-segmented.is-filter button { min-height: 36px; padding: 6px 12px; }
+.customer-app .wal-segmented.is-filter button { min-height: 44px; padding: 6px 12px; }
 .customer-app .wal-amount-field { display: grid; gap: 7px; font-size: .8125rem; font-weight: 700; color: var(--ink-soft); }
 .customer-app .wal-amount-field input {
   width: 100%; min-height: 46px; padding: 10px 12px;
@@ -443,12 +443,12 @@
   font-size: .875rem; font-weight: 600;
 }
 .customer-app .wal-switch {
-  flex: 0 0 auto; width: 52px; height: 30px; padding: 0; border-radius: 999px;
+  flex: 0 0 auto; width: 52px; height: 44px; min-height: 44px; padding: 0; border-radius: 999px;
   border: 1px solid var(--line-input); background: var(--surface); position: relative; cursor: pointer;
   transition: background-color 200ms ease, border-color 200ms ease;
 }
 .customer-app .wal-switch::after {
-  content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%;
+  content: ''; position: absolute; top: 11px; left: 3px; width: 22px; height: 22px; border-radius: 50%;
   background: var(--muted);
   transition: transform 200ms var(--ease-out), background-color 200ms ease;
 }
@@ -476,7 +476,7 @@
 .customer-app .wal-history-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .customer-app .wal-history-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .customer-app .wal-search {
-  min-height: 36px; width: 220px; padding: 7px 12px;
+  min-height: 44px; width: 220px; padding: 7px 12px;
   border: 1px solid var(--line-input); border-radius: 999px;
   background: var(--surface); color: var(--ink); font: inherit; font-size: .875rem;
   transition: border-color 180ms ease, box-shadow 180ms ease;
@@ -562,7 +562,7 @@
 .hist-stars > span { display: grid; place-items: center; width: 36px; height: 36px; color: var(--c-line); font-size: 1.25rem; }
 .hist-stars > span.is-active { color: var(--c-accent); }
 .hist-review { display: grid; gap: 10px; }
-.hist-review textarea { min-height: 90px; padding: 10px 12px; border: 1px solid var(--line-btn); border-radius: 10px; font: inherit; resize: vertical; }
+.hist-review textarea { min-height: 90px; padding: 10px 12px; border: 1px solid var(--line-input); border-radius: 10px; font: inherit; resize: vertical; }
 
 /* ── History redesign: KPI row, frame toolbar, trips table, invoice dialog ── */
 .customer-app .hist-page { display: grid; gap: 20px; align-content: start; }
@@ -668,7 +668,7 @@
 .support-quick { display: flex; flex-wrap: wrap; gap: 8px; }
 .support-quick button { min-height: 44px; padding: 7px 12px; border: 1px solid var(--line-btn); border-radius: 999px; background: var(--c-surface); font-size: .75rem; cursor: pointer; }
 .support-chat-form { display: flex; gap: 8px; }
-.support-chat-form input { flex: 1; min-width: 0; min-height: 46px; padding: 10px 12px; border: 1px solid var(--line-btn); border-radius: 10px; font: inherit; }
+.support-chat-form input { flex: 1; min-width: 0; min-height: 46px; padding: 10px 12px; border: 1px solid var(--line-input); border-radius: 10px; font: inherit; }
 .support-source { padding: 24px; display: grid; gap: 12px; }
 .support-source pre { max-height: 50dvh; overflow: auto; white-space: pre-wrap; font-family: inherit; font-size: .8125rem; }
 .support-detail { padding: 24px; display: grid; gap: 12px; }
@@ -676,7 +676,7 @@
 .support-tickets { display: grid; gap: 20px; }
 .support-form { display: grid; gap: 12px; }
 .support-form label { display: grid; gap: 6px; font-size: .8125rem; font-weight: 700; }
-.support-form input, .support-form select, .support-form textarea { min-height: 44px; padding: 10px 12px; border: 1px solid var(--line-btn); border-radius: 10px; font: inherit; }
+.support-form input, .support-form select, .support-form textarea { min-height: 44px; padding: 10px 12px; border: 1px solid var(--line-input); border-radius: 10px; font: inherit; }
 .support-form textarea { min-height: 100px; resize: vertical; }
 
 @media (max-width: 760px) {
@@ -762,7 +762,7 @@
   background: var(--c-primary); color: var(--on-primary); font-size: .875rem;
   transition: background-color 180ms ease, transform 160ms var(--ease-out);
 }
-.customer-wallet-pill:hover { background: var(--c-primary-dark); }
+.customer-wallet-pill:hover { background: var(--primary-hover); color: var(--on-primary-hover); }
 .customer-wallet-pill:active { transform: scale(.98); }
 .customer-wallet-pill strong { font-variant-numeric: tabular-nums; }
 .customer-kyc-badge {
@@ -882,7 +882,7 @@
 .customer-app .dash-empty p { margin: 0; color: var(--muted); font-size: .875rem; max-width: 38ch; }
 .customer-app .dash-panel { padding: 20px; }
 .customer-app .dash-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; margin-bottom: 6px; }
-.customer-app .dash-panel-link { display: inline-flex; align-items: center; gap: 5px; color: var(--c-primary); font-weight: 700; font-size: .875rem; text-decoration: none; }
+.customer-app .dash-panel-link { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; color: var(--c-primary); font-weight: 700; font-size: .875rem; text-decoration: none; }
 .customer-app .dash-recent { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; width: 100%; }
 .customer-app .dash-recent-row {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; min-height: 48px; padding: 12px;
@@ -975,9 +975,6 @@
 .customer-app *::-webkit-scrollbar-thumb { background: var(--c-line); border-radius: 999px; }
 .customer-app .wal-card.is-featured { background: var(--c-primary-dark); }
 .customer-app .dash-kpi strong { overflow-wrap: anywhere; }
-@media (min-width: 1280px) {
-  .customer-app .customer-topbar-title { display: none; }
-}
 @media (max-width: 767px) {
   .customer-app .support-chat-form {
     position: sticky; bottom: 84px; z-index: 5;
@@ -1042,7 +1039,7 @@
 .customer-app .station-map-search {
   display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 8px 0 14px;
   background: var(--bg-glass); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-  border: 1px solid var(--line); border-radius: 12px; color: var(--muted);
+  border: 1px solid var(--line-input); border-radius: 12px; color: var(--muted);
   box-shadow: var(--shadow-1);
 }
 .customer-app .station-map-search:focus-within { border-color: var(--primary-mid); box-shadow: 0 0 0 3px var(--focus-ring); }
@@ -1337,6 +1334,6 @@
 }
 @media (max-width: 375px) {
   .customer-app .rent-otp { gap: 6px; }
-  .customer-app .rent-otp input { width: 40px; }
+  .customer-app .rent-otp input { width: 44px; }
   .customer-app .rent-quick-actions > * { flex: 1 1 100%; justify-content: center; }
 }
