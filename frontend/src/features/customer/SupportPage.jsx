@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api.js';
 import { useAsync } from '../../lib/useAsync.js';
 import { useRentals } from '../../lib/customerResources.js';
@@ -172,9 +172,17 @@ function TicketDetail({ ticketId, onClose }) {
 // with a category-derived title and optional GPS text in the description; it
 // calls no other endpoint. Busy/notice/field-error policy stays local to this
 // form, per mode, exactly as the two tabs had it (ADR-0001: no mutation module).
-export function TicketForm({ mode, rentals, onCreated }) {
+export function TicketForm({ mode, rentals, onCreated, initialRentalId = '' }) {
   const incident = mode === 'incident';
-  const [rentalId, setRentalId] = useState(rentals[0]?.id || '');
+  const [rentalId, setRentalId] = useState(initialRentalId || rentals[0]?.id || '');
+
+  // Deep links from the rentals page (?vehicleId=&rentalId=) preselect the
+  // matching trip once the rentals list arrives.
+  useEffect(() => {
+    if (initialRentalId && rentals.some((item) => String(item.id) === String(initialRentalId))) {
+      setRentalId(String(initialRentalId));
+    }
+  }, [initialRentalId, rentals]);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('Hỏng xe');
   const [description, setDescription] = useState('');
@@ -292,7 +300,7 @@ export function TicketForm({ mode, rentals, onCreated }) {
   );
 }
 
-function TicketsTab({ rentals, onCreate }) {
+function TicketsTab({ rentals, onCreate, initialRentalId = '' }) {
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState(null);
 
@@ -310,7 +318,7 @@ function TicketsTab({ rentals, onCreate }) {
       <section className="wal-card">
         <h2>Tạo ticket mới</h2>
         <p className="wal-hint">Backend không có trường danh mục; hãy ghi rõ chủ đề và mô tả. Ticket gắn với một chuyến thuê.</p>
-        <TicketForm mode="ticket" rentals={rentals} onCreated={() => { ticketsQuery.reload(); onCreate?.(); }} />
+        <TicketForm mode="ticket" rentals={rentals} initialRentalId={initialRentalId} onCreated={() => { ticketsQuery.reload(); onCreate?.(); }} />
       </section>
 
       <section className="wal-card">
@@ -343,12 +351,12 @@ function TicketsTab({ rentals, onCreate }) {
   );
 }
 
-function IncidentTab({ rentals, onOpenTickets }) {
+function IncidentTab({ rentals, onOpenTickets, initialRentalId = '' }) {
   return (
     <section className="wal-card">
       <h2>Báo cáo sự cố qua ticket</h2>
       <p className="wal-alert">Backend không có endpoint cho khách tạo hồ sơ sự cố trực tiếp. Báo cáo được gửi dưới dạng ticket kèm ảnh; nhân viên STAFF/MANAGER sẽ tiếp nhận.</p>
-      <TicketForm mode="incident" rentals={rentals} />
+      <TicketForm mode="incident" rentals={rentals} initialRentalId={initialRentalId} />
       <button type="button" className="rent-secondary" onClick={onOpenTickets}>Xem ticket của tôi</button>
       {!rentals.length && <p className="wal-hint">Chưa có chuyến để báo cáo. <Link to="/app/history">Xem lịch sử chuyến</Link></p>}
     </section>
@@ -356,10 +364,16 @@ function IncidentTab({ rentals, onOpenTickets }) {
 }
 
 export default function SupportPage() {
-  const [tab, setTab] = useState('chat');
+  const [searchParams] = useSearchParams();
+  const presetVehicleId = searchParams.get('vehicleId');
+  const presetRentalId = searchParams.get('rentalId');
+  const [tab, setTab] = useState(presetVehicleId || presetRentalId ? 'incident' : 'chat');
   // Rentals only feed the create-ticket forms; a failed load just leaves them empty.
   const rentalsQuery = useRentals();
   const rentals = rentalsQuery.data ?? [];
+  const initialRentalId = presetRentalId
+    || rentals.find((item) => presetVehicleId && String(item.vehicle_id) === String(presetVehicleId))?.id
+    || '';
 
   return (
     <div className="customer-page wal-grid ev-stagger">
@@ -373,8 +387,8 @@ export default function SupportPage() {
         <button type="button" role="tab" aria-selected={tab === 'incident'} className={tab === 'incident' ? 'is-active' : ''} onClick={() => setTab('incident')}><Icon name="alert" size={17} /> Báo cáo sự cố qua ticket</button>
       </div>
       {tab === 'chat' && <div key="chat" className="ev-enter"><ChatTab onOpenTickets={() => setTab('tickets')} /></div>}
-      {tab === 'tickets' && <div key="tickets" className="ev-enter"><TicketsTab rentals={rentals} /></div>}
-      {tab === 'incident' && <div key="incident" className="ev-enter"><IncidentTab rentals={rentals} onOpenTickets={() => setTab('tickets')} /></div>}
+      {tab === 'tickets' && <div key="tickets" className="ev-enter"><TicketsTab rentals={rentals} initialRentalId={initialRentalId} /></div>}
+      {tab === 'incident' && <div key="incident" className="ev-enter"><IncidentTab rentals={rentals} initialRentalId={initialRentalId} onOpenTickets={() => setTab('tickets')} /></div>}
     </div>
   );
 }

@@ -199,6 +199,41 @@ export function buildQuoteBreakdown(quote) {
   return QUOTE_LINE_ITEMS.map(([key, label, kind]) => ({ key, label, amount: quote[key], kind }));
 }
 
+// Live-trip telemetry derivations for the rentals page. The fare mirrors the
+// server quote in backend rentals.py `_quote_financials` (first-30-minutes
+// flat fee + per-extra-minute price, extra minutes rounded up) against the
+// locked pricing snapshot — it stays an estimate until the return quote.
+export function formatElapsedClock(totalSeconds) {
+  if (!Number.isFinite(totalSeconds) || totalSeconds < 0) return null;
+  const s = Math.floor(totalSeconds);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+}
+
+export function estimateFareVnd({ first30MinutesPrice, extraMinutePrice } = {}, elapsedSeconds) {
+  const first = Number(first30MinutesPrice);
+  const extra = Number(extraMinutePrice);
+  if (!Number.isFinite(first) || !Number.isFinite(extra) || !Number.isFinite(elapsedSeconds) || elapsedSeconds < 0) return null;
+  const extraMinutes = Math.ceil(Math.max(0, elapsedSeconds - 1800) / 60);
+  return Math.round(first + extraMinutes * extra);
+}
+
+// Display-only range estimate: no range field exists on the vehicle contract,
+// so this derives ~0.68 km per battery percent (86% ≈ 58 km, 100% ≈ 68 km).
+export const RANGE_KM_PER_BATTERY_PERCENT = 0.68;
+
+export function estimateRangeKm(batteryPercent) {
+  const pct = Number(batteryPercent);
+  if (!Number.isFinite(pct) || pct < 0 || pct > 100) return null;
+  return Math.round(pct * RANGE_KM_PER_BATTERY_PERCENT);
+}
+
+export const RETURN_CHECKLIST_STEPS = [
+  'Đưa xe vào vạch đỗ tại trạm EVRide hợp lệ',
+  'Gạt chân chống và khóa cổ xe qua app',
+  'Chụp ảnh xe đỗ đúng nơi quy định',
+];
+
 // Booking-conflict vocabulary: error code -> message + follow-up destination.
 // The rentals page owns display (alert + "Xử lý tại đây" link) and whether to
 // append the separating space before that link.

@@ -8,6 +8,9 @@ import {
   RENTAL_STATUS_LABELS,
   RENTAL_STATUS_TONE,
   buildQuoteBreakdown,
+  estimateFareVnd,
+  estimateRangeKm,
+  formatElapsedClock,
   formatHoldCountdown,
   holdRemainingMs,
   isActiveRentalStatus,
@@ -275,6 +278,38 @@ describe('shared hold clock', () => {
     const remounted = mount(expiresAt);
     expect(remounted.result.current.isExpired).toBe(true);
     expect(remounted.onExpired).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('live-trip telemetry helpers', () => {
+  it('formats elapsed seconds as HH:MM:SS, null for invalid input', () => {
+    expect(formatElapsedClock(0)).toBe('00:00:00');
+    expect(formatElapsedClock(1458)).toBe('00:24:18');
+    expect(formatElapsedClock(3661.9)).toBe('01:01:01');
+    expect(formatElapsedClock(-1)).toBeNull();
+    expect(formatElapsedClock(Number.NaN)).toBeNull();
+    expect(formatElapsedClock(undefined)).toBeNull();
+  });
+
+  it('estimates fare like the server quote: flat 30 min, extra minutes rounded up', () => {
+    const pricing = { first30MinutesPrice: '30000.00', extraMinutePrice: '1000.00' };
+    expect(estimateFareVnd(pricing, 0)).toBe(30000);
+    expect(estimateFareVnd(pricing, 1800)).toBe(30000);
+    expect(estimateFareVnd(pricing, 1801)).toBe(31000);
+    expect(estimateFareVnd(pricing, 1860)).toBe(31000);
+    expect(estimateFareVnd(pricing, 1861)).toBe(32000);
+    expect(estimateFareVnd({}, 600)).toBeNull();
+    expect(estimateFareVnd(pricing, -5)).toBeNull();
+    expect(estimateFareVnd(pricing, undefined)).toBeNull();
+  });
+
+  it('derives a display range of ~0.68 km per battery percent', () => {
+    expect(estimateRangeKm(86)).toBe(58);
+    expect(estimateRangeKm(100)).toBe(68);
+    expect(estimateRangeKm(0)).toBe(0);
+    expect(estimateRangeKm(-1)).toBeNull();
+    expect(estimateRangeKm(101)).toBeNull();
+    expect(estimateRangeKm(undefined)).toBeNull();
   });
 });
 

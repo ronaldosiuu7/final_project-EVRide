@@ -7,6 +7,11 @@ Tài khoản `checkout.customer@evride.test` có giấy tờ đã duyệt, ví d
 `DEMO-CITY-2500` (giảm cố định 2.500 VND, chỉ áp dụng xe `DEMO-CITY`) để thử
 luồng thuê. Mật khẩu chung cho tài khoản demo được in sau khi seed thành công.
 
+Tài khoản `prototype.viewer@evride.test` ("Prototype Viewer") có CCCD demo
+`DEMO-CCCD-0005` đã duyệt (`VERIFIED` bởi manager demo) và ví ACTIVE đủ cọc +
+block thuê đầu, chưa có chuyến đang hoạt động — dùng để Prototype Viewer
+đăng nhập xem các luồng khách hàng (kể cả thuê xe) ở trạng thái idle.
+
 Chạy từ thư mục `backend/` sau khi cấu hình `.env` trỏ đến PostgreSQL local và áp dụng migration mới nhất:
 
 ```powershell

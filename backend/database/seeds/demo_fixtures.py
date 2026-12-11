@@ -70,6 +70,14 @@ USERS = (
         "role": "CUSTOMER",
         "status": "ACTIVE",
     },
+    {
+        "id": 990009,
+        "key": "customer_prototype_viewer",
+        "name": "Prototype Viewer Demo",
+        "email": "prototype.viewer@evride.test",
+        "role": "CUSTOMER",
+        "status": "ACTIVE",
+    },
 )
 
 STATIONS = (
@@ -416,6 +424,16 @@ DOCUMENTS = (
         "verified_by": "manager",
         "verified_at": "2026-03-03T10:00:00+00:00",
     },
+    {
+        "user": "customer_prototype_viewer",
+        "document_number": "DEMO-CCCD-0005",
+        "birth_date": "1996-01-20",
+        "expires_on": "2036-01-20",
+        "verified_status": "VERIFIED",
+        "verified_birth_date": "1996-01-20",
+        "verified_by": "manager",
+        "verified_at": "2026-03-04T10:00:00+00:00",
+    },
 )
 
 WALLETS = (
@@ -425,6 +443,7 @@ WALLETS = (
     {"user": "customer_history", "balance": "250000.00", "status": "ACTIVE"},
     {"user": "customer_blocked", "balance": "75000.00", "status": "FROZEN"},
     {"user": "customer_checkout", "balance": "250000.00", "status": "ACTIVE"},
+    {"user": "customer_prototype_viewer", "balance": "500000.00", "status": "ACTIVE"},
 )
 
 PROMOTIONS = (

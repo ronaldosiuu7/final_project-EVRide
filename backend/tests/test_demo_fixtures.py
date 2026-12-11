@@ -124,6 +124,35 @@ class DemoFixtureTests(unittest.TestCase):
         self.assertEqual(promotion["usage_limit"], 50)
         self.assertEqual(promotion["used_count"], 0)
 
+    def test_prototype_viewer_account_has_verified_documents_and_rentable_wallet(self) -> None:
+        viewer = next(user for user in USERS if user["key"] == "customer_prototype_viewer")
+        document = next(
+            document
+            for document in DOCUMENTS
+            if document["user"] == "customer_prototype_viewer"
+        )
+        wallet = next(
+            wallet for wallet in WALLETS if wallet["user"] == "customer_prototype_viewer"
+        )
+
+        self.assertEqual(viewer["email"], "prototype.viewer@evride.test")
+        self.assertEqual(viewer["role"], "CUSTOMER")
+        self.assertEqual(viewer["status"], "ACTIVE")
+        self.assertEqual(document["verified_status"], "VERIFIED")
+        self.assertEqual(document["verified_by"], "manager")
+        self.assertEqual(document["verified_birth_date"], document["birth_date"])
+        self.assertGreater(document["expires_on"], document["birth_date"])
+        self.assertEqual(wallet["status"], "ACTIVE")
+        self.assertGreaterEqual(
+            Decimal(wallet["balance"]),
+            Decimal(DEPOSIT_AMOUNT) + Decimal(FIRST_30_MINUTES_PRICE),
+        )
+        # The viewer starts idle: no active-rental fixture may claim this account.
+        self.assertNotIn(
+            "customer_prototype_viewer",
+            {rental["customer"] for rental in ACTIVE_RENTALS},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
