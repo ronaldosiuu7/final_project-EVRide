@@ -324,3 +324,15 @@ export function searchStationsByText(stations, query) {
     normalizeText(`${station.name || ''} ${station.address || ''}`).includes(term)
   ));
 }
+
+// Price range of the first-30-minutes block across AVAILABLE vehicles
+// (falling back to all vehicles when none are available), or null when no
+// usable price exists. Powers the landing hero price hint.
+export function priceRangeForVehicles(vehicles) {
+  const list = vehicles ?? [];
+  const available = list.filter((vehicle) => vehicle.status === 'AVAILABLE');
+  const pool = available.length ? available : list;
+  const prices = pool.map((vehicle) => Number(vehicle.first_30_minutes_price)).filter((n) => Number.isFinite(n) && n > 0);
+  if (!prices.length) return null;
+  return { min: Math.min(...prices), max: Math.max(...prices) };
+}

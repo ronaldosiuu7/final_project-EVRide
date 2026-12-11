@@ -14,6 +14,7 @@ import {
   normalizeText,
   photoForStation,
   photoForVehicle,
+  priceRangeForVehicles,
   quickForStationFilter,
   resolveStationNames,
   searchStationsByText,
@@ -434,5 +435,27 @@ describe('fetch intents', () => {
     const requests = calls.slice(before);
     expect(requests.filter((c) => c.url.includes('/stations?'))).toHaveLength(1);
     expect(requests.filter((c) => /\/stations\/[^/?]+/.test(c.url))).toHaveLength(0);
+  });
+});
+
+describe('priceRangeForVehicles', () => {
+  it('ranges first-30 prices over AVAILABLE vehicles only', () => {
+    expect(priceRangeForVehicles([
+      { status: 'AVAILABLE', first_30_minutes_price: '30000.00' },
+      { status: 'AVAILABLE', first_30_minutes_price: '20000.00' },
+      { status: 'IN_USE', first_30_minutes_price: '10000.00' },
+    ])).toEqual({ min: 20000, max: 30000 });
+  });
+
+  it('falls back to all vehicles when none are available', () => {
+    expect(priceRangeForVehicles([
+      { status: 'IN_USE', first_30_minutes_price: '15000.00' },
+    ])).toEqual({ min: 15000, max: 15000 });
+  });
+
+  it('returns null when no usable price exists', () => {
+    expect(priceRangeForVehicles([])).toBeNull();
+    expect(priceRangeForVehicles(null)).toBeNull();
+    expect(priceRangeForVehicles([{ status: 'AVAILABLE', first_30_minutes_price: 'x' }])).toBeNull();
   });
 });

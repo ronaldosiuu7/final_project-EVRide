@@ -40,7 +40,9 @@ export default function RoleGuard({
     if (status === 'anonymous') {
       if (anonymousAction === 'login') {
         const target = `${location.pathname}${location.search}`;
-        setReturnTo(target.startsWith(returnToPrefix) ? target : null);
+        const rp = returnToPrefix;
+        const underPrefix = Boolean(rp) && (target === rp || target.startsWith(`${rp}/`) || target.startsWith(`${rp}?`) || target.startsWith(`${rp}#`));
+        setReturnTo(underPrefix ? target : null);
         openAuth({
           mode: 'login',
           context: {

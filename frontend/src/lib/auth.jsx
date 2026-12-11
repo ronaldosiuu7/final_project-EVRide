@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, applyUser, getSnapshot, subscribe } from './api.js';
 
 const AuthContext = createContext(null);
@@ -39,7 +39,9 @@ export function AuthProvider({ children }) {
   const showNotice = useCallback((text) => setNotice({ id: Date.now(), text }), []);
   const clearNotice = useCallback(() => setNotice(null), []);
 
-  const value = {
+  // Stable identity unless a consumed field changes, so a store snapshot
+  // replacement with the same status/user does not re-render every consumer.
+  const value = useMemo(() => ({
     status: snapshot.status,
     user: snapshot.user,
     modal,
@@ -55,7 +57,7 @@ export function AuthProvider({ children }) {
     signUp: api.register,
     signOut: api.logout,
     setUser: applyUser,
-  };
+  }), [snapshot.status, snapshot.user, modal, notice, returnTo, openAuth, closeAuth, switchMode, showNotice, clearNotice]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

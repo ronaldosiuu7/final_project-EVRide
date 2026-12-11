@@ -2,6 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api.js';
 import { useAsync } from '../../lib/useAsync.js';
+import { useSubmit } from '../../lib/useSubmit.js';
 import { useRentals } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
@@ -26,26 +27,23 @@ function ReviewBlock({ rentalId }) {
   const loading = reviewQuery.loading;
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [errors, setErrors] = useState({});
   const [notice, setNotice] = useState('');
 
-  const submit = async () => {
-    if (busy || review) return;
-    if (!rating) { setErrors({ rating: 'Chọn số sao từ 1 đến 5.' }); return; }
-    setBusy(true);
-    setErrors({});
-    try {
-      const { data } = await api.createReview(rentalId, { rating, comment: comment.trim() || null });
-      setSubmittedReview(data);
-      setNotice('Đã gửi đánh giá. Cảm ơn bạn!');
-    } catch (error) {
-      const fields = error?.fieldErrors ?? {};
-      if (Object.keys(fields).length) setErrors(fields);
-      else setNotice(error?.message || 'Không gửi được đánh giá.');
-    } finally {
-      setBusy(false);
-    }
+  const form = useSubmit(
+    () => api.createReview(rentalId, { rating, comment: comment.trim() || null }),
+    {
+      onSuccess: ({ data }) => {
+        setSubmittedReview(data);
+        setNotice('Đã gửi đánh giá. Cảm ơn bạn!');
+      },
+      messageForError: (error, fields) => (Object.keys(fields).length ? null : (error?.message || 'Không gửi được đánh giá.')),
+    },
+  );
+  const { busy, fieldErrors: errors } = form;
+  const submit = () => {
+    if (review) return undefined;
+    if (!rating) { form.setFieldErrors({ rating: 'Chọn số sao từ 1 đến 5.' }); return undefined; }
+    return form.submit();
   };
 
   if (loading) return <p className="wal-hint">Đang tải đánh giá…</p>;
@@ -75,7 +73,7 @@ function ReviewBlock({ rentalId }) {
             aria-pressed={rating === star}
             aria-label={`${star} sao`}
             className={rating === star ? 'is-active' : ''}
-            onClick={() => { setRating(star); setErrors((current) => ({ ...current, rating: undefined })); }}
+            onClick={() => { setRating(star); form.clearFieldError('rating'); }}
           >
             ★
           </button>
@@ -88,6 +86,7 @@ function ReviewBlock({ rentalId }) {
         {busy ? 'Đang gửi…' : 'Gửi đánh giá'}
       </button>
       {notice && <p className="wal-alert" role="alert">{notice}</p>}
+      {form.formError && <p className="wal-alert" role="alert">{form.formError}</p>}
     </div>
   );
 }

@@ -1,0 +1,42 @@
+/* Design Tokens - reference only (updated 11/12/2026).
+   Runtime source of truth is frontend/src/styles/evride-tokens.css, scoped to the app
+   surfaces (never :root). Values below mirror the current forest/lime runtime palette. */
+
+/* === PRIMITIVES === */
+:root {
+
+}
+
+/* === SEMANTIC === */
+:root {
+  --color-primary: #175C2E;
+  --color-on-primary: #FFFFFF;
+  --color-secondary: #639B06;
+  --color-on-secondary: #FFFFFF;
+  --color-accent: #D97706;
+  --color-on-accent: #FFFFFF;
+  --color-background: #F7FAF4;
+  --color-foreground: #0B2436;
+  --color-card: #FFFFFF;
+  --color-card-foreground: #0B2436;
+  --color-muted: #F1F6EE;
+  --color-muted-foreground: #4E6B74;
+  --color-border: #DCE8DE;
+  --color-destructive: #B91C1C;
+  --color-on-destructive: #FFFFFF;
+  --color-ring: #639B06;
+  --font-heading: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, sans-serif;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 24px;
+  --space-lg: 32px;
+  --space-xl: 48px;
+  --space-2xl: 64px;
+  --space-3xl: 96px;
+}
+
+/* === COMPONENTS === */
+:root {
+
+}

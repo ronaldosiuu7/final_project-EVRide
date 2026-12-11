@@ -2,12 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api.js';
 import { useAsync } from '../../lib/useAsync.js';
+import { useSubmit } from '../../lib/useSubmit.js';
 import { invalidateRentals, invalidateWallet, useRentals, useWallet } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
 import StationMap from '../map/StationMap.jsx';
 import { directionsUrlForStation, fetchAllStations, fetchStationById, fetchStationPage, fetchVehiclesForStation } from '../catalog/stationCatalog.js';
+import { requiredBalanceForVehicle } from '../catalog/vehiclePricing.js';
 import { toLatLng } from '../map/mapUtils.js';
 import { HoldCountdown, InvoiceSummary, StatusBadge } from './shared.jsx';
 import { buildQuoteBreakdown, isIncidentRentalStatus, labelForRentalStatus, messageForRentalError, selectActiveRental, stepIndexForStatus } from './rentalLifecycle.js';
@@ -15,15 +17,12 @@ import { buildQuoteBreakdown, isIncidentRentalStatus, labelForRentalStatus, mess
 function ReturnFlow({ rental, onQuote }) {
   const [selected, setSelected] = useState(null);
   const [quote, setQuote] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
   const listRef = useRef(null);
   const stationsQuery = useAsync(
     async ({ signal }) => (await fetchStationPage({ hasReturnSpace: true, pageSize: 100, signal })).data,
     [],
   );
   const stations = stationsQuery.data ?? [];
-  const displayMessage = message || (stationsQuery.error ? stationsQuery.error?.message || 'Không tải được trạm trả.' : '');
 
   const pick = (station) => {
     setSelected(station);
@@ -32,21 +31,22 @@ function ReturnFlow({ rental, onQuote }) {
     node?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
 
-  const askQuote = async () => {
-    if (!selected || busy) return;
-    setBusy(true);
-    setMessage('');
-    try {
-      const { data } = await api.requestReturnQuote(rental.id, { return_station_id: String(selected.id) });
-      setQuote(data);
-      onQuote?.(data);
-    } catch (error) {
-      const fields = error?.fieldErrors ?? {};
-      const fieldText = Object.values(fields).join(' ');
-      setMessage(fieldText || error?.message || 'Không lấy được báo giá.');
-    } finally {
-      setBusy(false);
-    }
+  const form = useSubmit(
+    () => api.requestReturnQuote(rental.id, { return_station_id: String(selected.id) }),
+    {
+      onSuccess: ({ data }) => {
+        setQuote(data);
+        onQuote?.(data);
+      },
+      messageForError: (error, fields) => Object.values(fields).join(' ') || error?.message || 'Không lấy được báo giá.',
+    },
+  );
+  const busy = form.busy;
+  const displayMessage = form.formError || (stationsQuery.error ? stationsQuery.error?.message || 'Không tải được trạm trả.' : '');
+
+  const askQuote = () => {
+    if (!selected) return undefined;
+    return form.submit();
   };
 
   return (
@@ -176,8 +176,9 @@ export default function RentalsPage() {
   const pickupStation = stationId || rental?.pickup_station_id;
   const selectedVehicle = vehicles.find((v) => String(v.id) === String(targetVehicle)) || null;
   const depositAmount = selectedVehicle?.deposit_amount != null ? Number(selectedVehicle.deposit_amount) : null;
+  const requiredBalance = requiredBalanceForVehicle(selectedVehicle);
   const walletAmount = walletBalance != null ? Number(walletBalance) : null;
-  const insufficientForDeposit = depositAmount != null && walletAmount != null && walletAmount < depositAmount;
+  const insufficientForDeposit = requiredBalance != null && walletAmount != null && walletAmount < requiredBalance;
   const displayMessage = message ?? (rentalsQuery.error
     ? { text: rentalsQuery.error?.message || 'Không tải được chuyến xe.', tone: 'error' }
     : null);
@@ -280,8 +281,9 @@ export default function RentalsPage() {
             <p className="rent-muted rent-balance-line">
               {walletAmount != null && <>Số dư ví: <strong>{formatMoney(walletAmount)}</strong></>}
               {depositAmount != null && <> · Tiền cọc xe này: <strong>{formatMoney(depositAmount)}</strong></>}
+              {requiredBalance != null && <> · Cần tối thiểu (cọc + block thuê đầu): <strong>{formatMoney(requiredBalance)}</strong></>}
               {insufficientForDeposit && (
-                <> — số dư chưa đủ tiền cọc. <Link to="/app/wallet">Nạp tiền tại Ví</Link></>
+                <> — số dư chưa đủ cọc và block thuê đầu. <Link to="/app/wallet">Nạp tiền tại Ví</Link></>
               )}
             </p>
           )}

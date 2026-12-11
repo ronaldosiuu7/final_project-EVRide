@@ -2,9 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '../../lib/icons.jsx';
 import { Photo } from '../../lib/primitives.jsx';
 import { RollingText } from './ui.jsx';
-import { cardPointerFx, magneticPointerFx } from '../../lib/pointerFx.js';
+import { magneticPointerFx } from '../../lib/pointerFx.js';
 
-const HERO_IMAGE = '/images/hero-evride.jpg';
+const HERO_IMAGE = '/images/hero-pixel-station.png';
 const EYEBROW_TEXT = 'HỆ THỐNG TRẠM XE ĐIỆN TỰ ĐỘNG';
 // Motion Primitives TextScramble defaults (MIT): 40ms/step, 0.8s total, 62-char set.
 const SCRAMBLE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -130,6 +130,10 @@ export default function Hero({ priceRange }) {
 
   return (
     <section className="hero" id="top" aria-labelledby="hero-title">
+      <div className="hero-bg" aria-hidden="true">
+        <Photo className="hero-bg-photo flat" src={HERO_IMAGE} fallbackSrc="/images/hero-evride.jpg" alt="" priority />
+      </div>
+      <div className="hero-scrim" aria-hidden="true" />
       <div className="container hero-inner">
         <div className="hero-copy">
           <p className="hero-eyebrow" aria-label={EYEBROW_TEXT} onMouseEnter={startScramble}>
@@ -180,12 +184,8 @@ export default function Hero({ priceRange }) {
             <span className="hero-metric" aria-hidden="true"><strong><RollingNumber value={first30Label} />đ</strong> / 30 phút đầu</span>
           </p>
         </div>
-        <div className="hero-visual">
-          <div className="hero-frame" data-tilt-max="3" {...cardPointerFx}>
-            <Photo className="hero-image" src={HERO_IMAGE} alt="Xe máy điện trên cung đường du lịch" priority />
-          </div>
-        </div>
       </div>
+      <span className="hero-sentinel" data-hero-sentinel aria-hidden="true" />
     </section>
   );
 }

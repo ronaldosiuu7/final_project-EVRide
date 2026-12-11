@@ -1,10 +1,15 @@
-import { newIdempotencyKey } from './format.js';
+import { newIdempotencyKey, newRandomId } from './format.js';
 
 const BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/+$/, '');
+// Fail closed: production builds must never send session credentials over
+// cleartext http (localhost is exempt for local development).
+if (import.meta.env.PROD && !/^https:\/\//i.test(BASE) && !/^http:\/\/(localhost|127\.0\.0\.1)([:/]|$)/i.test(BASE)) {
+  throw new Error(`VITE_API_BASE_URL must use https in production (got ${BASE}).`);
+}
 const SESSION_KEY = 'evride.session';
 const AUTH_LOCK = 'evride-auth';
 const CHANNEL_NAME = 'evride-auth';
-const TAB_ID = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `tab-${Date.now()}`;
+const TAB_ID = newRandomId('tab');
 
 export class ApiError extends Error {
   constructor(status, code, message, details) {
@@ -41,7 +46,7 @@ function writeMeta(patch) {
 }
 
 function randomEpoch() {
-  return typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `epoch-${Date.now()}`;
+  return newRandomId('epoch');
 }
 
 export function getSnapshot() {
@@ -64,12 +69,27 @@ function getChannel() {
     channel = new BroadcastChannel(CHANNEL_NAME);
     channel.onmessage = ({ data }) => {
       if (!data || data.tabId === TAB_ID) return;
+      const currentId = state.user?.id != null ? String(state.user.id) : null;
       if (data.type === 'session') {
-        // Only adopt a session from another tab when it is ours (same epoch) or we have none.
-        if (state.epoch && data.epoch && data.epoch !== state.epoch) return;
+        // Adopt another tab's grant only for the same account (or when this
+        // tab has no signed-in user yet). Never silently switch this tab to a
+        // different account: a leftover tab on a shared browser would
+        // otherwise start acting as whoever signed in elsewhere.
+        const grantId = data.grant?.user?.id != null ? String(data.grant.user.id) : null;
+        if (currentId && grantId && currentId !== grantId) return;
+        if (!grantId && state.epoch && data.epoch && data.epoch !== state.epoch) return;
         applyGrant(data.grant, false);
-      } else if (data.type === 'logout' && (!data.epoch || !state.epoch || data.epoch === state.epoch)) {
-        clearSession(false);
+      } else if (data.type === 'logout') {
+        // Clear when the logout belongs to this tab's account (epoch match
+        // covers legacy messages without a user id). A stale tab must not
+        // keep acting as a user who signed out elsewhere, and logging out
+        // one account must never kill a different account's tab.
+        const logoutId = data.userId != null ? String(data.userId) : null;
+        if (logoutId && currentId) {
+          if (logoutId === currentId) clearSession(false);
+        } else if (!data.epoch || !state.epoch || data.epoch === state.epoch) {
+          clearSession(false);
+        }
       }
     };
   }
@@ -97,6 +117,7 @@ function applyGrant(grant, broadcast = true) {
 
 function clearSession(broadcast = true) {
   const previousEpoch = state.epoch;
+  const previousUserId = state.user?.id ?? null;
   state.accessToken = null;
   state.user = null;
   state.sessionId = null;
@@ -105,7 +126,7 @@ function clearSession(broadcast = true) {
   clearAllIntents();
   try { localStorage.setItem(SESSION_KEY, JSON.stringify({ logged_out: true })); } catch { /* storage disabled */ }
   emit();
-  if (broadcast) getChannel()?.postMessage({ type: 'logout', tabId: TAB_ID, epoch: previousEpoch });
+  if (broadcast) getChannel()?.postMessage({ type: 'logout', tabId: TAB_ID, epoch: previousEpoch, userId: previousUserId });
 }
 
 // Serializers should return strings; coerce stray numeric ids so JS never treats them as numbers.
@@ -114,6 +135,7 @@ function normalize(value) {
   if (value && typeof value === 'object') {
     const out = {};
     for (const [key, item] of Object.entries(value)) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
       const isId = key === 'id' || key.endsWith('_id');
       out[key] = isId && typeof item === 'number' ? String(item) : normalize(item);
     }

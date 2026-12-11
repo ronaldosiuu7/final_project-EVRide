@@ -2,25 +2,31 @@
    Scoped to the app surfaces only — never :root. /admin receives the
    variables only (font/typography remain owned by admin.css). */
 
+/* Drop the UA 8px body margin so full-bleed surfaces (e.g. the customer
+   sidebar) sit flush against the viewport edges with no white frame. */
+body { margin: 0; }
+
 .landing, .overlay, .customer-app, .ev-map, .ev-explorer, .admin-container, .toast {
-  --bg: #FAF9F6;
+  /* Palette synced to the landing hero artwork: deep navy ink, forest
+     greens from the scooters/meadow, electric lime accent, pale grass tints. */
+  --bg: #F7FAF4;
   --surface: #FFFFFF;
-  --surface-2: #F8FAFC;
-  --surface-3: #F1F5F9;
-  --ink: #0F172A;
-  --ink-soft: #334155;
-  --muted: #475569;
-  --faint: #64748B;
-  --line: #E2E8F0;
-  --line-soft: #EEF2F6;
-  --primary: #0F766E;
-  --primary-dark: #115E59;
-  --primary-mid: #14B8A6;
-  --primary-soft: #ECFDF5;
-  --accent: #C2410C;
-  --accent-bright: #F97316;
-  --accent-soft: #FFF7ED;
-  --success: #047857;
+  --surface-2: #F1F6EE;
+  --surface-3: #E7F0E2;
+  --ink: #0B2436;
+  --ink-soft: #2C4A57;
+  --muted: #4E6B74;
+  --faint: #5C7A85;
+  --line: #DCE8DE;
+  --line-soft: #EDF3EC;
+  --primary: #175C2E;
+  --primary-dark: #0D3524;
+  --primary-mid: #639B06;
+  --primary-soft: #EDF6E0;
+  --accent: #D97706;
+  --accent-bright: #F59E0B;
+  --accent-soft: #FFFBEB;
+  --success: #15803D;
   --warning: #B45309;
   --danger: #B91C1C;
   --shadow-1: 0 1px 2px rgba(15, 23, 42, .05);
@@ -122,11 +128,11 @@
   padding: 5px 11px; border-radius: 999px;
   font-size: .75rem; font-weight: 700; letter-spacing: .01em; white-space: nowrap;
 }
-.badge-success, .tone-success { background: #D1FAE5; color: #065F46; }
+.badge-success, .tone-success { background: #E2F3CF; color: #1E5B28; }
 .badge-warning, .tone-warning { background: #FEF3C7; color: #92400E; }
 .badge-danger, .tone-danger { background: #FEE2E2; color: #991B1B; }
 .badge-neutral, .tone-neutral { background: #E2E8F0; color: #334155; }
-.badge-accent { background: #FFEDD5; color: #9A3412; }
+.badge-accent { background: #FDEBC8; color: #92400E; }
 .tone-info { background: #DBEAFE; color: #1E40AF; }
 
 /* Shared form + state + skeleton. */
@@ -140,7 +146,7 @@
   transition: border-color 180ms ease, box-shadow 180ms ease;
 }
 .form-input:focus, .customer-form-field input:focus, .support-form input:focus {
-  border-color: var(--primary-mid); box-shadow: 0 0 0 3px rgba(20, 184, 166, .16); outline: none;
+  border-color: var(--primary-mid); box-shadow: 0 0 0 3px rgba(101, 163, 13, .16); outline: none;
 }
 .form-input[aria-invalid='true'], .customer-form-field input[aria-invalid='true'] { border-color: var(--danger); }
 .form-error, .customer-field-error { font-size: .75rem; color: var(--danger); }
@@ -149,7 +155,7 @@
   background: #FEF2F2; border: 1px solid #FECACA; color: #991B1B; font-size: .875rem;
 }
 .form-alert.is-success, .wal-alert.is-success, .rent-alert.is-success {
-  background: var(--primary-soft); border-color: #99F6E4; color: var(--primary-dark);
+  background: var(--primary-soft); border-color: #CFE8AE; color: var(--primary-dark);
 }
 .state-block {
   grid-column: 1 / -1; padding: 52px 24px; text-align: center;
@@ -211,7 +217,7 @@
 .rent-hold-timer.is-urgent strong { color: var(--accent); }
 .wal-card.is-featured { background: var(--primary); border-color: var(--primary-dark); color: #fff; }
 .wal-card.is-featured .wal-balance span,
-.wal-card.is-featured .wal-hint { color: #CCFBF1; }
+.wal-card.is-featured .wal-hint { color: #E7F5C8; }
 .wal-card.is-featured .wal-balance strong { color: #fff; }
 .hist-stars button { transition: transform 160ms var(--ease-out), background-color 180ms ease, border-color 180ms ease; }
 .hist-stars button:active { transform: scale(.98); }

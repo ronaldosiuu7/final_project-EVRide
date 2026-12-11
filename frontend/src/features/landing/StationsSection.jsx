@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useAsync } from '../../lib/useAsync.js';
 import { Icon } from '../../lib/icons.jsx';
-import { photoForStation, STATION_FALLBACK_PHOTO } from '../catalog/stationCatalog.js';
+import { fetchStationPage, photoForStation, STATION_FALLBACK_PHOTO } from '../catalog/stationCatalog.js';
 import { EmptyState, ErrorState, formatStationOperatingHours, Photo, Skeleton, StationSpacesBadge, StationVehicleBadge } from '../../lib/primitives.jsx';
 import { SectionHeading } from './ui.jsx';
 import { cardPointerFx } from '../../lib/pointerFx.js';
@@ -77,5 +78,68 @@ export default function StationsSection({ state, onOpen, onRetry, total }) {
         )}
       </div>
     </section>
+  );
+}
+
+function readFilters() {
+  const params = new URLSearchParams(window.location.search);
+  return {
+    q: params.get('q') || '',
+    hasAvailableVehicles: params.get('available') === '1',
+    hasReturnSpace: params.get('return') === '1',
+  };
+}
+
+// Self-contained station finder + list: owns the filter state, its URL
+// sync, and the filtered station query. The page only wires station
+// opening (drawer) through `onOpenStation`.
+export function StationsExplorer({ onOpenStation }) {
+  const [filters, setFilters] = useState(readFilters);
+  const filterKey = JSON.stringify(filters);
+
+  // Topbar search (Navbar) hands its query over through this event; the
+  // below-hero finder card was removed, so the filter state lives here.
+  useEffect(() => {
+    const onExternalSearch = (event) => {
+      const q = event.detail?.q ?? '';
+      setFilters((prev) => (prev.q === q ? prev : { ...prev, q }));
+    };
+    window.addEventListener('evride:station-search', onExternalSearch);
+    return () => window.removeEventListener('evride:station-search', onExternalSearch);
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams();
+    if (filters.q) params.set('q', filters.q);
+    if (filters.hasAvailableVehicles) params.set('available', '1');
+    if (filters.hasReturnSpace) params.set('return', '1');
+    const search = params.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`);
+  }, [filterKey]);
+
+  const stationsQuery = useAsync(
+    ({ signal }) => fetchStationPage({
+      q: filters.q,
+      filter: filters,
+      signal,
+    }),
+    [filterKey],
+  );
+  const stationsState = {
+    loading: stationsQuery.loading,
+    data: stationsQuery.data ?? [],
+    meta: stationsQuery.meta ?? {},
+    error: stationsQuery.error,
+  };
+
+  return (
+    <>
+      <StationsSection
+        state={stationsState}
+        total={stationsState.meta.total}
+        onOpen={onOpenStation}
+        onRetry={() => stationsQuery.reload()}
+      />
+    </>
   );
 }

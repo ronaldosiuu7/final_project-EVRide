@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth.jsx';
 import { invalidateDocuments, invalidateRentals, invalidateWallet, useDocuments, useRentals, useWallet } from '../../lib/customerResources.js';
 import { formatMoney } from '../../lib/format.js';
+import { Overlay } from '../../lib/overlay.jsx';
 import { Icon } from '../../lib/icons.jsx';
 import { labelForRentalStatus, selectActiveRental } from './rentalLifecycle.js';
 import { HoldCountdown } from './shared.jsx';
@@ -23,8 +24,6 @@ export default function CustomerLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const toggleRef = useRef(null);
-  const drawerRef = useRef(null);
 
   // Topbar snapshot: wallet + KYC + active trip. Failures are non-blocking —
   // the destination page owns the full error/retry state. Shared resource
@@ -46,19 +45,6 @@ export default function CustomerLayout() {
     invalidateDocuments();
     invalidateRentals();
   }, []);
-
-  useEffect(() => {
-    if (!drawerOpen) return undefined;
-    drawerRef.current?.querySelector('a')?.focus();
-    const onKey = (event) => {
-      if (event.key === 'Escape') {
-        setDrawerOpen(false);
-        toggleRef.current?.focus();
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [drawerOpen]);
 
   const handleLogout = async () => {
     await signOut();
@@ -125,12 +111,10 @@ export default function CustomerLayout() {
       <div className="customer-body">
         <header className="customer-topbar">
           <button
-            ref={toggleRef}
             className="customer-menu-toggle"
             type="button"
             aria-label={drawerOpen ? 'Đóng menu' : 'Mở menu'}
             aria-expanded={drawerOpen}
-            aria-controls="customer-mobile-nav"
             onClick={() => setDrawerOpen((value) => !value)}
           >
             <Icon name={drawerOpen ? 'close' : 'menu'} size={21} />
@@ -187,7 +171,6 @@ export default function CustomerLayout() {
           type="button"
           className="customer-bottom-link"
           aria-expanded={drawerOpen}
-          aria-controls="customer-mobile-nav"
           onClick={() => setDrawerOpen(true)}
         >
           <Icon name="menu" size={21} />
@@ -195,28 +178,23 @@ export default function CustomerLayout() {
         </button>
       </nav>
 
-      <button
-        className={`customer-drawer-backdrop ${drawerOpen ? 'is-open' : ''}`}
-        type="button" aria-label="Đóng menu" aria-hidden={!drawerOpen}
-        inert={drawerOpen ? undefined : ''}
-        onClick={() => setDrawerOpen(false)}
-      />
-      <div
-        ref={drawerRef}
-        className={`customer-mobile-nav ${drawerOpen ? 'is-open' : ''}`}
-        id="customer-mobile-nav"
-        aria-hidden={!drawerOpen}
-        inert={drawerOpen ? undefined : ''}
+      <Overlay
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        label="Menu khách hàng"
+        className="sheet customer-drawer-panel"
       >
-        <div className="customer-mobile-head">
-          <span className="customer-role">{user?.role || 'CUSTOMER'}</span>
-          <strong>{user?.name || 'Khách hàng'}</strong>
+        <div className="customer-mobile-nav">
+          <div className="customer-mobile-head">
+            <span className="customer-role">{user?.role || 'CUSTOMER'}</span>
+            <strong>{user?.name || 'Khách hàng'}</strong>
+          </div>
+          <nav className="customer-nav" aria-label="Điều hướng khách hàng di động">{navLinks(true)}</nav>
+          <div className="customer-sidebar-foot">
+            <button className="customer-logout" type="button" onClick={handleLogout}><Icon name="logout" size={17} /> Đăng xuất</button>
+          </div>
         </div>
-        <nav className="customer-nav" aria-label="Điều hướng khách hàng di động">{navLinks(true)}</nav>
-        <div className="customer-sidebar-foot">
-          <button className="customer-logout" type="button" onClick={handleLogout}><Icon name="logout" size={17} /> Đăng xuất</button>
-        </div>
-      </div>
+      </Overlay>
     </div>
   );
 }

@@ -1,112 +1,27 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import '../../styles/landing.css';
-import { useAsync } from '../../lib/useAsync.js';
-import { fetchAllStations, fetchAllVehicles, fetchStationPage, resolveStationNames, stationNameMap } from '../catalog/stationCatalog.js';
-import { Icon } from '../../lib/icons.jsx';
 import { useReveal } from '../../lib/hooks.js';
 import Navbar from './Navbar.jsx';
 import Hero from './Hero.jsx';
-import QuickFinder from './QuickFinder.jsx';
-import StationsSection from './StationsSection.jsx';
+import { StationsExplorer } from './StationsSection.jsx';
 import StationDrawer from './StationDrawer.jsx';
 import VehiclesSection from './VehiclesSection.jsx';
-import { ClosingCta, FaqSection, Footer, HowSection, PricingSection, PromotionsSection, ValueSection } from './ContentSections.jsx';
-
-function readFilters() {
-  const params = new URLSearchParams(window.location.search);
-  return {
-    q: params.get('q') || '',
-    hasAvailableVehicles: params.get('available') === '1',
-    hasReturnSpace: params.get('return') === '1',
-  };
-}
+import { FaqSection, HowSection, LandingClosingFooter, PricingSection, PromotionsSection, ValueSection } from './ContentSections.jsx';
+import { useLandingVehicles } from './useLandingVehicles.js';
 
 export default function LandingPage() {
-  const [filters, setFilters] = useState(readFilters);
   const [stationId, setStationId] = useState(null);
-
-  const filterKey = JSON.stringify(filters);
-
-  useEffect(() => {
-    const params = new URLSearchParams();
-    if (filters.q) params.set('q', filters.q);
-    if (filters.hasAvailableVehicles) params.set('available', '1');
-    if (filters.hasReturnSpace) params.set('return', '1');
-    const search = params.toString();
-    window.history.replaceState(null, '', `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`);
-  }, [filterKey]);
-
-  const stationCatalogQuery = useAsync(({ signal }) => fetchAllStations({ signal }), []);
-  const stationCatalog = {
-    loading: stationCatalogQuery.loading,
-    data: stationCatalogQuery.data ?? [],
-    error: stationCatalogQuery.error,
-  };
-  const stationsQuery = useAsync(
-    ({ signal }) => fetchStationPage({
-      q: filters.q,
-      filter: filters,
-      signal,
-    }),
-    [filterKey],
-  );
-  const stationsState = {
-    loading: stationsQuery.loading,
-    data: stationsQuery.data ?? [],
-    meta: stationsQuery.meta ?? {},
-    error: stationsQuery.error,
-  };
-  const vehiclesQuery = useAsync(
-    ({ signal }) => fetchAllVehicles({ signal }),
-    [],
-  );
-  const vehiclesState = {
-    loading: vehiclesQuery.loading,
-    data: vehiclesQuery.data ?? [],
-    error: vehiclesQuery.error,
-  };
+  const {
+    vehiclesState,
+    catalogStations,
+    stationNames,
+    priceRange,
+    reloadVehicles,
+  } = useLandingVehicles();
 
   useReveal();
 
   const closeStation = useCallback(() => setStationId(null), []);
-
-  const catalogStationNames = useMemo(
-    () => stationNameMap(stationCatalog.data),
-    [stationCatalog.data],
-  );
-
-  // Vehicle cards reference station ids that may fall outside the first catalog page.
-  const missingStationIds = useMemo(() => {
-    if (stationCatalog.loading || vehiclesState.loading) return [];
-    return Array.from(new Set(
-      vehiclesState.data.map((vehicle) => vehicle.current_station_id).filter(Boolean),
-    )).filter((id) => !catalogStationNames[id]);
-  }, [catalogStationNames, stationCatalog.loading, vehiclesState.data, vehiclesState.loading]);
-  const missingStationKey = missingStationIds.join(',');
-  const missingNamesQuery = useAsync(
-    ({ signal }) => resolveStationNames(missingStationIds, { signal }),
-    [missingStationKey],
-    { enabled: missingStationIds.length > 0 },
-  );
-  const missingNamesQueryData = missingNamesQuery.data;
-
-  const stationNames = useMemo(
-    () => ({ ...(missingNamesQueryData ?? {}), ...catalogStationNames }),
-    [catalogStationNames, missingNamesQueryData],
-  );
-
-  const priceRange = useMemo(() => {
-    const source = vehiclesState.data.filter((vehicle) => vehicle.status === 'AVAILABLE');
-    const pool = source.length ? source : vehiclesState.data;
-    const prices = pool.map((vehicle) => Number(vehicle.first_30_minutes_price)).filter((n) => Number.isFinite(n) && n > 0);
-    if (!prices.length) return null;
-    return { min: Math.min(...prices), max: Math.max(...prices) };
-  }, [vehiclesState.data]);
-
-  const scrollToStations = () => {
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    document.getElementById('stations')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
-  };
 
   return (
     <div className="landing">
@@ -114,36 +29,24 @@ export default function LandingPage() {
       <Navbar />
       <main id="main">
         <Hero priceRange={priceRange} />
-        <QuickFinder
-          filters={filters}
-          onChange={setFilters}
-          onSearch={scrollToStations}
-          loading={stationsState.loading}
-        />
-        <StationsSection
-          state={stationsState}
-          total={stationsState.meta.total}
-          onOpen={setStationId}
-          onRetry={() => stationsQuery.reload()}
-        />
+        <StationsExplorer onOpenStation={setStationId} />
         <VehiclesSection
           state={vehiclesState}
           stationNames={stationNames}
-          onRetry={() => vehiclesQuery.reload()}
+          onRetry={reloadVehicles}
         />
-        <HowSection stations={stationCatalog.data} vehicles={vehiclesState.data} stationNames={stationNames} />
+        <HowSection stations={catalogStations} vehicles={vehiclesState.data} stationNames={stationNames} />
         <PricingSection
           vehicles={vehiclesState.data}
           loading={vehiclesState.loading}
           error={vehiclesState.error}
-          onRetry={() => vehiclesQuery.reload()}
+          onRetry={reloadVehicles}
         />
         <ValueSection />
         <PromotionsSection />
         <FaqSection />
       </main>
-      <ClosingCta />
-      <Footer />
+      <LandingClosingFooter />
       <StationDrawer stationId={stationId} onClose={closeStation} />
     </div>
   );

@@ -103,7 +103,7 @@ export default function AuthModal() {
     const target = returnTo;
     setReturnTo(null);
     closeAuth();
-    if (typeof target === 'string' && target.startsWith('/app')) {
+    if (typeof target === 'string' && (target === '/app' || target.startsWith('/app/') || target.startsWith('/app?') || target.startsWith('/app#'))) {
       navigate(target);
       return;
     }
@@ -275,7 +275,6 @@ export default function AuthModal() {
           {formError && <div className={`form-alert ${resultSuccess(formError) ? 'is-success' : ''}`} role="alert"><Icon name="info" size={17} /> {formError}</div>}
 
           <div className="auth-actions">
-            <button className="btn btn-ghost auth-cancel" type="button" onClick={dismiss} disabled={locked}>Hủy</button>
             <button className="btn btn-primary auth-submit" type="submit" disabled={locked} aria-busy={busy}>
               <span className={`auth-submit-content${busy ? ' is-hidden' : ''}`}>
                 {isRegister ? 'Tạo tài khoản' : 'Đăng nhập'}

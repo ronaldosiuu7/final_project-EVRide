@@ -179,10 +179,10 @@ npm run build
 ## 9. Landing page khách hàng (Issue #15)
 
 - `/` là landing page công khai, truy cập trực tiếp (không redirect sang `/login`). Các route `/admin/*` giữ nguyên cho Issue #16.
-- Các section: Navbar sticky + auth modal trong trang, Hero + thanh tìm nhanh, trạm xe, dòng xe (auth gate khi bấm `Chọn xe`), 4 bước sử dụng, bảng giá, ưu đãi, FAQ và footer web-only.
+- Các section: Navbar + auth modal trong trang (tìm trạm nhanh nằm ở Navbar, gửi qua event `evride:station-search` tới `StationsExplorer`), Hero toàn màn hình (`hero-pixel-station.png`, fallback `hero-evride.jpg`), trạm xe (`#stations`), dòng xe (`#vehicles`, auth gate khi bấm `Chọn xe`), 3 bước sử dụng (`#how`), bảng giá (`#pricing`), ưu đãi (`#offers`), FAQ (`#faq`) và closing footer hợp nhất: CTA "Tìm trạm xe" → `/map` cùng footer 4 cột trên một nền halftone đất liền dùng chung (`.landing-closing-shell`, `LandingClosingFooter`).
 - API public (`/stations`, `/vehicles`, `/faq`) được gọi khi tải trang. `/promotions` chỉ gọi sau khi đã đăng nhập; `/prices`, `/rentals`, `/admin/*`, `/analytics/*`, `/chatbot/messages` không được gọi từ landing page.
 - `Chọn xe` chỉ mở auth modal kèm ngữ cảnh — landing page không gọi `POST /rentals`. Luồng giữ xe/thuê xe nằm ngoài phạm vi landing page.
-- Thiết kế: `design-system/evride/MASTER.md` và `design-system/evride/pages/landing.md` (được sinh bởi `ui-ux-pro-max`; bảng màu/font được điều chỉnh theo brief Eco Teal/Warm Amber).
+- Thiết kế: `design-system/evride/MASTER.md` và `design-system/evride/pages/landing.md` (gốc do `ui-ux-pro-max` sinh, đã cập nhật 11/12/2026 theo implementation hiện tại). Token runtime nằm ở `frontend/src/styles/evride-tokens.css` (palette forest/lime `#0D3524`/`#C5F063`, font Plus Jakarta Sans + Inter), scope theo surface, không đặt trên `:root`.
 
 ## 10. Route khách hàng & bản đồ (Issue #15, đủ 6 pha)
 
@@ -200,7 +200,7 @@ npm run build
 | `/app/support` | Chatbot FAQ, ticket, báo cáo sự cố |
 
 - Bản đồ dùng `leaflet` trực tiếp (`useRef`/`useEffect`), tile OpenStreetMap; tìm địa điểm qua `https://nominatim.openstreetmap.org/search` (debounce 400ms, abort khi đổi từ khóa/rời trang). Lỗi Nominatim được bỏ qua âm thầm, vẫn giữ kết quả trạm cục bộ.
-- `/admin/*` nằm ngoài `AuthProvider`, không gọi `auth/refresh`; CSS map/landing/customer scope trong `.ev-map`, `.landing`, `.customer-app`, `.overlay`, không đưa biến ra `:root`.
+- `/admin/*` nằm ngoài `AuthProvider`, không gọi `auth/refresh`; CSS map/landing/customer scope trong `.ev-map`/`.ev-explorer`, `.landing`, `.customer-app`, `.overlay` (token định nghĩa tại `evride-tokens.css` theo các surface này), không đưa biến ra `:root`.
 - Biến môi trường: `VITE_API_BASE_URL` (xem `.env.example`). Backend cần `AUTH_ORIGINS` chứa origin FE, `DEMO_PAYMENTS_ENABLED=true` để nạp demo, `DEMO_GPS_ENABLED=true` + `APP_ENV=development|test|demo` để ghi GPS (chỉ STAFF/MANAGER).
 - Quyền nghiệp vụ: CUSTOMER giữ/hủy xe, báo giá, xem hóa đơn, gửi ticket, chat FAQ, đánh giá; pickup/return/GPS write chỉ STAFF/MANAGER theo hợp đồng backend.
 

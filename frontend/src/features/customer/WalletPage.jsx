@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { api } from '../../lib/api.js';
 import { useAsync } from '../../lib/useAsync.js';
+import { useSubmit } from '../../lib/useSubmit.js';
 import { invalidateWallet, useWallet } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
@@ -19,7 +20,6 @@ const STATUS_LABELS = { PENDING: 'Đang xử lý', SUCCESS: 'Thành công', FAIL
 
 export default function WalletPage() {
   const [amount, setAmount] = useState('50000');
-  const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
   const [type, setType] = useState('');
   const [status, setStatus] = useState('');
@@ -41,30 +41,31 @@ export default function WalletPage() {
   const txLoading = txQuery.loading;
   const txError = txQuery.error;
 
-  const topUp = async () => {
-    if (busy) return;
+  const topUpForm = useSubmit(
+    () => api.topUpWallet({ amount: Number(amount).toFixed(2) }, { scope: 'topup:me' }),
+    {
+      onSuccess: (data) => {
+        invalidateWallet();
+        setNotice({ tone: 'success', text: `Đã nạp demo ${formatMoney(data?.wallet_transaction?.amount || Number(amount).toFixed(2))}.` });
+        if (page === 1) txQuery.reload();
+        setPage(1);
+      },
+      messageForError: (error) => (error?.code === 'FEATURE_NOT_ENABLED'
+        ? 'Nạp tiền demo đang bị tắt ở máy chủ. Liên hệ quản trị để bật DEMO_PAYMENTS_ENABLED.'
+        : error?.message || 'Không nạp được tiền. Bấm lại để retry với cùng khóa an toàn.'),
+    },
+  );
+  const topUp = () => {
     const value = Number(amount);
     if (!Number.isFinite(value) || value <= 0 || value > 9999999999.99 || Math.abs(value - Number(value.toFixed(2))) > 1e-9) {
-      setNotice({ tone: 'error', text: 'Nhập số tiền từ 0,01 đến 9.999.999.999,99 với tối đa 2 chữ số thập phân.' });
-      return;
+      topUpForm.setFormError('Nhập số tiền từ 0,01 đến 9.999.999.999,99 với tối đa 2 chữ số thập phân.');
+      return undefined;
     }
-    setBusy(true);
     setNotice(null);
-    try {
-      const data = await api.topUpWallet({ amount: value.toFixed(2) }, { scope: 'topup:me' });
-      invalidateWallet();
-      setNotice({ tone: 'success', text: `Đã nạp demo ${formatMoney(data?.wallet_transaction?.amount || value.toFixed(2))}.` });
-      if (page === 1) txQuery.reload();
-      setPage(1);
-    } catch (error) {
-      const text = error?.code === 'FEATURE_NOT_ENABLED'
-        ? 'Nạp tiền demo đang bị tắt ở máy chủ. Liên hệ quản trị để bật DEMO_PAYMENTS_ENABLED.'
-        : error?.message || 'Không nạp được tiền. Bấm lại để retry với cùng khóa an toàn.';
-      setNotice({ tone: 'error', text });
-    } finally {
-      setBusy(false);
-    }
+    return topUpForm.submit();
   };
+  const busy = topUpForm.busy;
+  const alert = notice ?? (topUpForm.formError ? { tone: 'error', text: topUpForm.formError } : null);
 
   const totalPages = Math.max(1, Math.ceil(Number(meta.total || 0) / WALLET_TRANSACTIONS_PAGE_SIZE));
 
@@ -107,7 +108,7 @@ export default function WalletPage() {
             <Icon name="wallet" size={16} /> {busy ? 'Đang nạp…' : 'Nạp tiền demo'}
           </button>
         </div>
-        {notice && <div className={`wal-alert ${notice.tone === 'success' ? 'is-success' : ''}`} role={notice.tone === 'error' ? 'alert' : 'status'}>{notice.text}</div>}
+        {alert && <div className={`wal-alert ${alert.tone === 'success' ? 'is-success' : ''}`} role={alert.tone === 'error' ? 'alert' : 'status'}>{alert.text}</div>}
       </section>
 
       <section className="wal-card">

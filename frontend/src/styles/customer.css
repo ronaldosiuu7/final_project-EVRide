@@ -2,21 +2,24 @@
    Palette/font mirror .landing, .overlay without touching :root. */
 
 .customer-app {
-  --c-line-strong: #99F6E4;
+  --c-line-strong: #CFE8AE;
   --c-danger: #B91C1C;
   --c-danger-soft: #FEF2F2;
   --c-danger-line: #FECACA;
   --c-danger-ink: #991B1B;
   --c-sidebar: #0B1F1D;
-  --c-on-dark: #CCFBF1;
+  --c-on-dark: #E7F5C8;
   display: flex;
-  min-height: 100vh;
+  /* Fixed app shell: height is locked to the viewport and only
+     .customer-body scrolls, so the sidebar (outside that scroller)
+     never moves when the adjacent content is scrolled. */
+  height: 100dvh;
   background: var(--c-bg);
   color: var(--c-ink);
   font-family: var(--font-body);
   font-size: 16px;
   line-height: 1.6;
-  overflow-x: clip;
+  overflow: hidden;
 }
 
 .customer-app,
@@ -33,7 +36,7 @@
 .customer-app button, .customer-app input, .customer-app select { font: inherit; }
 
 .customer-app :focus-visible {
-  outline: 2px solid #14B8A6;
+  outline: 2px solid #639B06;
   outline-offset: 3px;
   border-radius: 4px;
 }
@@ -46,10 +49,7 @@
 .customer-sidebar {
   width: 256px;
   flex: 0 0 256px;
-  position: sticky;
-  top: 0;
-  height: 100dvh;
-  align-self: flex-start;
+  min-height: 0;
   background: var(--c-sidebar);
   color: #C7D5D2;
   display: flex;
@@ -131,8 +131,9 @@
 }
 .customer-logout:hover { background: rgba(255, 255, 255, .1); color: #fff; }
 
-.customer-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.customer-body { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
 .customer-topbar {
+  position: sticky; top: 0; z-index: 1100; flex: 0 0 auto;
   height: 72px; display: flex; align-items: center; gap: 14px;
   padding: 0 32px; background: rgba(255, 255, 255, .92);
   border-bottom: 1px solid var(--c-line-soft);
@@ -209,25 +210,19 @@
 .customer-mobile-head { display: grid; gap: 4px; padding: 8px 8px 20px; }
 .customer-mobile-head strong { font-family: var(--font-display); }
 
-.customer-mobile-nav {
-  /* Leaflet panes use z-index 400-700; the drawer must stay above them. */
-  position: fixed; inset: 0 0 0 auto; z-index: 1500;
-  width: min(320px, 88vw); padding: 20px;
-  background: var(--c-sidebar); color: #C7D5D2;
-  display: none; flex-direction: column; gap: 12px;
-  transform: translateX(100%); visibility: hidden;
-  transition: transform 280ms var(--ease-out), visibility 280ms;
+/* Mobile nav drawer rides the shared Overlay (sheet variant, right side);
+   overlay z-index 2000 keeps it above Leaflet panes (400-700). */
+.overlay .overlay-panel.customer-drawer-panel {
+  width: min(320px, 88vw);
+  background: var(--c-sidebar);
+  color: #C7D5D2;
 }
-.customer-mobile-nav.is-open { transform: translateX(0); visibility: visible; }
+.customer-mobile-nav {
+  display: flex; flex-direction: column; gap: 12px;
+  padding: 20px; color: #C7D5D2;
+}
 .customer-mobile-nav .customer-nav-link { color: #9FB3AF; }
 .customer-mobile-nav .customer-nav-link.is-active { color: #fff; }
-.customer-drawer-backdrop {
-  position: fixed; inset: 0; z-index: 1499; border: 0;
-  background: rgba(15, 23, 42, .45); cursor: pointer;
-  opacity: 0; visibility: hidden; pointer-events: none;
-  transition: opacity 220ms ease, visibility 220ms;
-}
-.customer-drawer-backdrop.is-open { opacity: 1; visibility: visible; pointer-events: auto; }
 
 /* ── Profile / documents / password ── */
 .customer-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; border-bottom: 1px solid var(--c-line); }
@@ -474,7 +469,6 @@
 @media (max-width: 767px) {
   .customer-sidebar { display: none; }
   .customer-menu-toggle { display: inline-flex; }
-  .customer-mobile-nav { display: flex; }
   .customer-topbar { padding: 0 16px; }
   .customer-content { padding-bottom: 104px; }
   .customer-app .toast { bottom: 92px; }
@@ -591,7 +585,7 @@
 .customer-app .dash-kpi.ev-spotlight::after {
   content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0;
   transition: opacity 200ms ease;
-  background: radial-gradient(300px circle at var(--mx, 50%) var(--my, 50%), rgba(20, 184, 166, .10), transparent 65%);
+  background: radial-gradient(300px circle at var(--mx, 50%) var(--my, 50%), rgba(101, 163, 13, .10), transparent 65%);
 }
 @media (hover: hover) and (pointer: fine) {
   .customer-app a.dash-kpi:hover { transform: translateY(-2px); }
