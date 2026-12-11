@@ -8,3 +8,8 @@ Tài liệu ghi lại những phần AI đã hỗ trợ trong dự án EVRide. B
 
 - Đồng bộ phạm vi EVRide thành dịch vụ cho thuê xe máy điện trong README, kiến trúc, yêu cầu, thiết kế CSDL và hợp đồng API.
 - Rà soát thuật ngữ phương tiện trong các file dự án và văn bản trích xuất từ sơ đồ ERD.
+
+## Ghi nhận hỗ trợ AI cho Frontend
+
+Xem chi tiết nhật ký hỗ trợ AI cho phân hệ Frontend tại [frontend/AI_USAGE.md](frontend/AI_USAGE.md).
+
