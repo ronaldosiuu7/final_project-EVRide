@@ -6,6 +6,7 @@ import { formatMoney } from '../../lib/format.js';
 import { Overlay } from '../../lib/overlay.jsx';
 import { Icon } from '../../lib/icons.jsx';
 import { labelForRentalStatus, selectActiveRental } from './rentalLifecycle.js';
+import { ThemeToggle } from '../../lib/theme.jsx';
 import { HoldCountdown } from './shared.jsx';
 
 const navItems = [
@@ -34,10 +35,11 @@ export default function CustomerLayout() {
   const rentalsQuery = useRentals();
   const walletBalance = walletQuery.data?.balance ?? null;
   const documents = documentsQuery.data;
+  const kycVerified = documents != null && documents.some((d) => d.verified_status === 'VERIFIED');
   const kycBadge = documents == null
     ? null
-    : (documents.some((d) => d.verified_status === 'VERIFIED')
-      ? null
+    : (kycVerified
+      ? 'Đã xác minh'
       : (documents.some((d) => d.verified_status === 'PENDING') ? 'Chờ duyệt' : 'Chưa xác minh'));
   const activeRental = rentalsQuery.data ? selectActiveRental(rentalsQuery.data) : null;
   const loadSnapshot = useCallback(() => {
@@ -101,7 +103,7 @@ export default function CustomerLayout() {
             <span className="customer-user-avatar" aria-hidden="true">{(user?.name || 'K')[0].toUpperCase()}</span>
             <span className="customer-user-meta">
               <strong>{user?.name || 'Khách hàng'}</strong>
-              <small>{kycBadge || 'Khách hàng EVRide'}</small>
+              <small>{documents != null && !kycVerified ? kycBadge : 'Khách hàng EVRide'}</small>
             </span>
           </div>
           <button className="customer-logout" type="button" onClick={handleLogout}><Icon name="logout" size={17} /> <span className="customer-nav-label">Đăng xuất</span></button>
@@ -133,10 +135,11 @@ export default function CustomerLayout() {
               </Link>
             )}
             {kycBadge && (
-              <Link className="customer-kyc-badge" to="/app/profile?tab=documents">
+              <Link className={`customer-kyc-badge${kycVerified ? ' is-verified' : ''}`} to="/app/profile?tab=documents">
                 <Icon name="shield" size={14} /> {kycBadge}
               </Link>
             )}
+            <ThemeToggle />
             <Link className="customer-wallet-pill" to="/app/wallet" aria-label="Đi tới Ví và giao dịch">
               <Icon name="wallet" size={16} />
               <strong>{walletBalance != null ? formatMoney(walletBalance) : '—'}</strong>

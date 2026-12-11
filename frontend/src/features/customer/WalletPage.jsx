@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api.js';
 import { useAsync } from '../../lib/useAsync.js';
 import { useSubmit } from '../../lib/useSubmit.js';
@@ -48,6 +48,13 @@ export default function WalletPage() {
   const [cardLast4, setCardLast4] = useState('4820');
   const [cardError, setCardError] = useState('');
   const [appliedPromo, setAppliedPromo] = useState(null);
+
+  // Overview's "Áp dụng mã ưu đãi" deep-links here via #vouchers.
+  useEffect(() => {
+    if (window.location.hash === '#vouchers') {
+      document.getElementById('vouchers')?.scrollIntoView();
+    }
+  }, []);
 
   const walletQuery = useWallet();
   const wallet = walletQuery.data;
@@ -232,7 +239,7 @@ export default function WalletPage() {
           {alert && <div className={`wal-alert ${alert.tone === 'success' ? 'is-success' : ''}`} role={alert.tone === 'error' ? 'alert' : 'status'}>{alert.text}</div>}
         </section>
 
-        <section className="wal-card" aria-label="Thanh toán và ưu đãi">
+        <section className="wal-card" id="vouchers" aria-label="Thanh toán và ưu đãi">
           <h2>Thanh toán &amp; Ưu đãi</h2>
           <h3 className="wal-subhead">Phương thức thanh toán</h3>
           <div className="wal-pay-row">

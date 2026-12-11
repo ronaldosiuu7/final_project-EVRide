@@ -1,11 +1,11 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../lib/api.js';
 import { useAsync } from '../../lib/useAsync.js';
 import { invalidateDocuments, invalidateRentals, invalidateWallet, useDocuments, useRentals, useWallet } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
-import { directionsUrlForStation, fetchAllVehicles, fetchStationById, vehicleNameMap } from '../catalog/stationCatalog.js';
+import { directionsUrlForStation, fetchAllVehicles, fetchStationById, resolveStationNames, vehicleNameMap } from '../catalog/stationCatalog.js';
 import { ErrorState } from '../../lib/primitives.jsx';
 import { HoldCountdown, StatusBadge } from './shared.jsx';
 import { isActiveRentalStatus, isIncidentRentalStatus, selectActiveRental } from './rentalLifecycle.js';
@@ -18,6 +18,25 @@ function promoDiscount(promo) {
     : `Giảm ${formatMoney(promo.discount_value)}`;
 }
 
+// Live elapsed-clock label for the active-ride pill; `HH:MM:SS` once past an hour.
+function formatElapsedClock(totalSeconds) {
+  const s = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const pad = (n) => String(n).padStart(2, '0');
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s % 60)}` : `${pad(m)}:${pad(s % 60)}`;
+}
+
+// Running fare estimate from the rental's pricing snapshot, mirroring the
+// backend quote: first-30-minutes price + ceil(extra minutes) × per-minute.
+function estimateRunningFare(rental, elapsedSeconds) {
+  const first30 = Number(rental?.first_30_minutes_price_snapshot);
+  const extraPerMin = Number(rental?.extra_minute_price_snapshot);
+  if (!Number.isFinite(first30) || !Number.isFinite(extraPerMin) || elapsedSeconds == null) return null;
+  const extraMinutes = Math.ceil(Math.max(0, Number(elapsedSeconds) - 1800) / 60);
+  return first30 + extraMinutes * extraPerMin;
+}
+
 export function CustomerOverview() {
   const rentalsQuery = useRentals();
   const walletQuery = useWallet();
@@ -27,7 +46,7 @@ export function CustomerOverview() {
     [],
   );
   const vehicleNamesQuery = useAsync(
-    async ({ signal }) => vehicleNameMap(await fetchAllVehicles({ signal })),
+    async ({ signal }) => fetchAllVehicles({ signal }),
     [],
   );
 
@@ -38,7 +57,8 @@ export function CustomerOverview() {
   const documents = documentsQuery.data ?? null;
   const promotions = promotionsQuery.data ?? [];
   const promosOk = promotionsQuery.data != null && !promotionsQuery.error;
-  const vehicleNames = vehicleNamesQuery.data ?? {};
+  const allVehicles = vehicleNamesQuery.data ?? [];
+  const vehicleNames = vehicleNameMap(allVehicles);
   const rentalsOk = rentalsQuery.data != null && !rentalsQuery.error;
   const rentalsError = rentalsQuery.error;
   const loading = [rentalsQuery, walletQuery, documentsQuery, promotionsQuery, vehicleNamesQuery]
@@ -62,7 +82,37 @@ export function CustomerOverview() {
   );
   const origin = originQuery.loading ? null : originQuery.data ?? null;
 
-  const recentTrips = rentals.filter((item) => !isActiveRentalStatus(item.status)).slice(0, 5);
+  const recentTrips = rentals.filter((item) => !isActiveRentalStatus(item.status)).slice(0, 3);
+  const recentStationIds = recentTrips.map((item) => item.pickup_station_id).filter(Boolean).join(',');
+  const recentStationsQuery = useAsync(
+    ({ signal }) => resolveStationNames(recentStationIds ? recentStationIds.split(',') : [], { signal }),
+    [recentStationIds],
+    { enabled: Boolean(recentStationIds) },
+  );
+  const recentStationNames = recentStationsQuery.data ?? {};
+
+  // Live ride clock: ticks from the server-stamped start time while a ride is
+  // actually rolling, so the pill/fare advance without a refetch.
+  const rideStartMs = activeRental?.actual_start_time ? Date.parse(activeRental.actual_start_time) : NaN;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!Number.isFinite(rideStartMs)) return undefined;
+    setNowMs(Date.now());
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [rideStartMs]);
+  const liveElapsedSeconds = Number.isFinite(rideStartMs)
+    ? Math.max(0, Math.floor((nowMs - rideStartMs) / 1000))
+    : (activeRental?.elapsed_seconds ?? null);
+  const isRolling = activeRental?.status === 'IN_RENT' || activeRental?.status === 'RETURN_PENDING';
+  const runningFare = isRolling ? estimateRunningFare(activeRental, liveElapsedSeconds) : null;
+  const batteryPercent = activeRental
+    ? (() => {
+      const raw = allVehicles.find((v) => String(v.id) === String(activeRental.vehicle_id))?.battery_percent;
+      const n = Number(raw);
+      return raw != null && Number.isFinite(n) ? Math.min(100, Math.max(0, Math.round(n))) : null;
+    })()
+    : null;
   const verified = documents?.some((doc) => doc.verified_status === 'VERIFIED');
   const pendingKyc = documents?.some((doc) => doc.verified_status === 'PENDING');
   const directionsUrl = directionsUrlForStation(origin);
@@ -75,9 +125,6 @@ export function CustomerOverview() {
           <h1>Tổng quan</h1>
           <p>Trạng thái chuyến xe, số dư ví và giấy tờ xác minh</p>
         </div>
-        {rentalsOk && !activeRental && !loading && (
-          <Link className="customer-primary-link" to="/app/map"><Icon name="pin" size={16} /> Tìm trạm & xe</Link>
-        )}
       </header>
 
       {loading && (
@@ -100,13 +147,48 @@ export function CustomerOverview() {
       {!loading && rentalsOk && activeRental && (
         <section className={`dash-hero${activeIncident ? ' is-incident' : ''}`} aria-label="Chuyến xe đang hoạt động">
           <div className="dash-hero-main">
-            <StatusBadge status={activeRental.status} />
-            <h2>{activeRental.vehicle_name || 'Xe của bạn'} · Mã chuyến {activeRental.id}</h2>
+            {isRolling && liveElapsedSeconds != null ? (
+              <span className="customer-status-badge dash-live-pill">
+                <span className="dash-live-dot" aria-hidden="true" />
+                Đang trong chuyến đi • {formatElapsedClock(liveElapsedSeconds)}
+              </span>
+            ) : (
+              <StatusBadge status={activeRental.status} />
+            )}
+            <h2>{activeRental.vehicle_name || vehicleNames[String(activeRental.vehicle_id)] || 'Xe của bạn'}</h2>
             <p className="dash-hero-sub">
-              {origin?.name ? `${origin.name}${origin.address ? ` · ${origin.address}` : ''}` : `Trạm nhận xe #${activeRental.pickup_station_id}`}
-              {activeRental.actual_start_time ? ` · Bắt đầu ${formatDateTime(activeRental.actual_start_time)}` : ''}
-              {activeRental.elapsed_seconds != null && activeRental.status !== 'RESERVED' ? ` · Đã đi ${Math.round(activeRental.elapsed_seconds / 60)} phút` : ''}
+              {isRolling ? (
+                <>
+                  {origin?.name ? `Nhận xe tại ${origin.name}` : `Nhận xe tại trạm #${activeRental.pickup_station_id}`}
+                  {runningFare != null ? ` • Chi phí tạm tính: ${formatMoney(runningFare)}` : ''}
+                  {activeRental.actual_start_time ? ` • Bắt đầu ${formatDateTime(activeRental.actual_start_time)}` : ''}
+                </>
+              ) : (
+                <>
+                  {origin?.name ? `${origin.name}${origin.address ? ` · ${origin.address}` : ''}` : `Trạm nhận xe #${activeRental.pickup_station_id}`}
+                  {activeRental.actual_start_time ? ` · Bắt đầu ${formatDateTime(activeRental.actual_start_time)}` : ''}
+                </>
+              )}
             </p>
+            {isRolling && batteryPercent != null && (
+              <div className="dash-meter">
+                <span className="dash-meter-label">
+                  <Icon name="battery" size={16} /> {batteryPercent}% Pin
+                </span>
+                <div
+                  className="dash-meter-bar"
+                  role="progressbar"
+                  aria-label="Pin xe"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={batteryPercent}
+                >
+                  {Array.from({ length: 10 }, (_, i) => (
+                    <span key={i} className={`dash-meter-seg${i < Math.round(batteryPercent / 10) ? ' is-filled' : ''}`} />
+                  ))}
+                </div>
+              </div>
+            )}
             {activeIncident && (
               <p className="dash-hero-sub">
                 Chuyến này đang bị chặn thuê mới cho đến khi hồ sơ sự cố được giải quyết. Nghĩa vụ bồi thường (nếu có) được nhân viên chốt theo quy trình. Liên hệ Hỗ trợ để biết chi tiết hồ sơ của bạn.
@@ -114,15 +196,20 @@ export function CustomerOverview() {
             )}
             <div className="dash-hero-actions">
               {activeIncident ? (
-                <Link className="customer-primary-link" to="/app/support"><Icon name="messageCircle" size={16} /> Liên hệ Hỗ trợ về sự cố</Link>
+                <Link className="btn btn-primary" to="/app/support"><Icon name="messageCircle" size={16} /> Liên hệ Hỗ trợ về sự cố</Link>
+              ) : activeRental.status === 'IN_RENT' ? (
+                <>
+                  <Link className="btn btn-primary" to="/app/rentals" title="Mở chuyến đi để thao tác với xe"><Icon name="key" size={16} /> Tạm khóa xe</Link>
+                  <Link className="btn btn-outline" to="/app/rentals"><Icon name="pin" size={16} /> Trả xe tại trạm</Link>
+                </>
               ) : (
-                <Link className="customer-primary-link" to="/app/rentals">
-                  {activeRental.status === 'IN_RENT' ? 'Xem chuyến đi / Trả xe' : 'Xem chuyến đi'} <Icon name="arrowRight" size={16} />
+                <Link className="btn btn-primary" to="/app/rentals">
+                  Xem chuyến đi <Icon name="arrowRight" size={16} />
                 </Link>
               )}
               {activeRental.status === 'RESERVED' && directionsUrl && (
                 <a
-                  className="customer-secondary-link"
+                  className="btn btn-outline"
                   href={directionsUrl}
                   target="_blank" rel="noopener noreferrer"
                 >
@@ -144,8 +231,8 @@ export function CustomerOverview() {
             <h2>Thuê một chiếc xe mới</h2>
             <p className="dash-hero-sub">Chọn xe trên bản đồ, xe được giữ 30 phút tới khi nhân viên bàn giao</p>
             <div className="dash-hero-actions">
-              <Link className="customer-primary-link" to="/app/map"><Icon name="pin" size={16} /> Tìm trạm & xe</Link>
-              <Link className="customer-secondary-link" to="/app/rentals"><Icon name="bike" size={16} /> Thuê xe ngay</Link>
+              <Link className="btn btn-primary" to="/app/map"><Icon name="pin" size={16} /> Tìm trạm & xe</Link>
+              <Link className="btn btn-outline" to="/app/rentals"><Icon name="bike" size={16} /> Thuê xe ngay</Link>
             </div>
           </div>
           <div className="dash-hero-side" aria-hidden="true">
@@ -157,15 +244,15 @@ export function CustomerOverview() {
       {!loading && (
         <>
           <div className="dash-kpis ev-stagger" aria-label="Chỉ số cá nhân">
-            <Link className="dash-kpi ev-spotlight" to="/app/wallet" {...cardPointerFx}>
+            <Link className="dash-kpi dash-kpi--balance ev-spotlight" to="/app/wallet" {...cardPointerFx}>
               <span className="dash-kpi-label">Số dư ví</span>
               <strong>{walletOk && wallet ? formatMoney(wallet.balance) : '—'}</strong>
-              <small>{walletOk ? (wallet?.status || 'Khả dụng') : 'Xem tại Ví'}</small>
+              <small>{walletOk ? (wallet?.status || 'ACTIVE') : 'Xem tại Ví'}</small>
             </Link>
-            <Link className="dash-kpi ev-spotlight" to="/app/profile?tab=documents" {...cardPointerFx}>
+            <Link className={`dash-kpi dash-kpi--kyc ev-spotlight${verified ? ' is-verified' : ''}`} to="/app/profile?tab=documents" {...cardPointerFx}>
               <span className="dash-kpi-label">Giấy tờ KYC</span>
-              <strong>{documents == null ? '—' : verified ? 'Đã xác minh' : pendingKyc ? 'Chờ duyệt' : 'Chưa có'}</strong>
-              <small>{verified ? 'Đủ điều kiện thuê xe' : 'Hoàn thiện để thuê xe'}</small>
+              <strong>{documents == null ? '—' : verified ? 'Đã duyệt' : pendingKyc ? 'Chờ duyệt' : 'Chưa có'}</strong>
+              <small>{verified ? 'Sẵn sàng thuê xe' : pendingKyc ? 'Đang chờ nhân viên duyệt' : 'Hoàn thiện để thuê xe'}</small>
             </Link>
             <Link className="dash-kpi ev-spotlight" to="/app/history" {...cardPointerFx}>
               <span className="dash-kpi-label">Chuyến đã thuê</span>
@@ -187,25 +274,10 @@ export function CustomerOverview() {
               </div>
               {recentTrips.length === 0 ? (
                 <div className="dash-empty">
-                  <p className="customer-muted">Chưa có chuyến hoàn tất nào. Chuyến đầu tiên của bạn sẽ hiện tại đây.</p>
-                  <ul className="dash-next-steps">
-                    <li className={verified ? 'is-done' : ''}>
-                      <Icon name={verified ? 'checkCircle' : 'idCard'} size={18} />
-                      <span>
-                        <strong>Giấy tờ xác minh</strong>
-                        <small>{verified ? 'Đã xác minh — đủ điều kiện thuê xe' : pendingKyc ? 'Đang chờ duyệt' : 'Cần hoàn thiện trước lần thuê đầu tiên'}</small>
-                      </span>
-                      {!verified && <Link to="/app/profile?tab=documents">Hoàn thiện</Link>}
-                    </li>
-                    <li className={walletOk && wallet && Number(wallet.balance) > 0 ? 'is-done' : ''}>
-                      <Icon name="wallet" size={18} />
-                      <span>
-                        <strong>Số dư ví</strong>
-                        <small>{walletOk && wallet ? `Hiện có ${formatMoney(wallet.balance)}` : 'Chưa tải được số dư'}</small>
-                      </span>
-                      <Link to="/app/wallet">Xem ví</Link>
-                    </li>
-                  </ul>
+                  <span className="dash-empty-icon" aria-hidden="true"><Icon name="bike" size={22} /></span>
+                  <h3>Chưa có chuyến đi nào</h3>
+                  <p>Chọn một chiếc xe trên bản đồ trạm để bắt đầu hành trình</p>
+                  <Link className="btn btn-outline" to="/app/map"><Icon name="pin" size={16} /> Mở bản đồ trạm</Link>
                 </div>
               ) : (
                 <ul className="dash-recent">
@@ -214,7 +286,7 @@ export function CustomerOverview() {
                       <Link className="dash-recent-row" to={`/app/history?rentalId=${encodeURIComponent(String(item.id))}`}>
                         <span className="dash-recent-main">
                           <strong>{item.vehicle_name || vehicleNames[String(item.vehicle_id)] || item.vehicle_id}</strong>
-                          <small>{formatDateTime(item.created_at)}</small>
+                          <small>{recentStationNames[String(item.pickup_station_id)] || formatDateTime(item.created_at)}</small>
                         </span>
                         <StatusBadge status={item.status} />
                         <strong className="dash-recent-amount">{formatMoney(item.total_price)}</strong>
@@ -225,25 +297,15 @@ export function CustomerOverview() {
               )}
             </section>
 
-            <div className="dash-rail">
-              <section className="customer-card dash-panel" aria-label="Thao tác nhanh">
-                <h2>Thao tác nhanh</h2>
-                <div className="dash-actions">
-                  <Link to="/app/map"><Icon name="pin" size={18} /><span>Bản đồ trạm</span></Link>
-                  <Link to="/app/wallet"><Icon name="wallet" size={18} /><span>Ví & nạp demo</span></Link>
-                  {!verified && <Link to="/app/profile?tab=documents"><Icon name="idCard" size={18} /><span>Hoàn thiện KYC</span></Link>}
-                  <Link to="/app/support"><Icon name="messageCircle" size={18} /><span>Hỗ trợ</span></Link>
-                </div>
-              </section>
-
-              {promotions.length > 0 && (
-                <section className="customer-card dash-panel dash-promo" aria-label="Ưu đãi nổi bật">
-                  <h2><Icon name="gift" size={16} /> Ưu đãi nổi bật</h2>
-                  <p className="customer-muted">{promotions[0].description || 'Ưu đãi cho chuyến xe điện của bạn.'}</p>
-                  <Link className="dash-panel-link" to="/app/map">{promoDiscount(promotions[0])} — xem xe phù hợp <Icon name="arrowRight" size={14} /></Link>
-                </section>
-              )}
-            </div>
+            <section className="customer-card dash-panel" aria-label="Thao tác nhanh">
+              <h2>Thao tác nhanh</h2>
+              <div className="dash-actions">
+                <Link to="/app/wallet"><Icon name="wallet" size={18} /><span>Nạp tiền vào ví</span><Icon name="chevronRight" size={16} className="dash-action-chevron" /></Link>
+                <Link to="/app/profile"><Icon name="idCard" size={18} /><span>Xác minh giấy tờ KYC</span><Icon name="chevronRight" size={16} className="dash-action-chevron" /></Link>
+                <Link to="/app/wallet#vouchers"><Icon name="gift" size={18} /><span>Áp dụng mã ưu đãi</span><Icon name="chevronRight" size={16} className="dash-action-chevron" /></Link>
+                <Link to="/app/support"><Icon name="messageCircle" size={18} /><span>Hỗ trợ &amp; báo cáo sự cố</span><Icon name="chevronRight" size={16} className="dash-action-chevron" /></Link>
+              </div>
+            </section>
           </div>
         </>
       )}
