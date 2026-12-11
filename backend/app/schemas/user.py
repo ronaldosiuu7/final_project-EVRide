@@ -2,7 +2,7 @@
 from __future__ import annotations
 from datetime import datetime
 from typing import Literal
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, field_validator
 # ── Response ──────────────────────────────────────────────
 class UserOut(BaseModel):
     """Schema trả về cho User — KHÔNG BAO GIỜ trả password."""
@@ -41,6 +41,7 @@ class WalletOut(BaseModel):
         )
 # ── Request ───────────────────────────────────────────────
 class UpdateProfileRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: str
     @field_validator("name")
     @classmethod
@@ -51,6 +52,7 @@ class UpdateProfileRequest(BaseModel):
         return v
 class CreateStaffRequest(BaseModel):
     """MANAGER tạo tài khoản STAFF hoặc MANAGER."""
+    model_config = ConfigDict(extra="forbid")
     name: str
     email: EmailStr
     password: str
@@ -70,6 +72,7 @@ class CreateStaffRequest(BaseModel):
         return v
 class UpdateUserRequest(BaseModel):
     """MANAGER cập nhật tài khoản khác."""
+    model_config = ConfigDict(extra="forbid")
     name: str | None = None
     status: Literal["ACTIVE", "INACTIVE", "BLOCKED", "BLACKLISTED"] | None = None
     role: Literal["CUSTOMER", "STAFF", "MANAGER"] | None = None

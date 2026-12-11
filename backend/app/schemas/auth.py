@@ -1,6 +1,7 @@
 """Schemas cho đăng ký, đăng nhập, đổi mật khẩu."""
 from pydantic import BaseModel, ConfigDict, EmailStr, field_validator
 class RegisterRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: str
     email: EmailStr
     password: str
