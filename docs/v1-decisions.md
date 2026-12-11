@@ -2,7 +2,7 @@
 
 Tài liệu này tổng hợp các quy tắc và đề xuất trong [hợp đồng API](./api-contract.md) để backend, frontend, database và kiểm thử cùng tham chiếu. Đây là bản ghi trạng thái, không tự phê duyệt thay cho nhóm.
 
-- **Nguồn:** `docs/api-contract.md`, soạn ngày 21/10/2026; cập nhật chính sách KH01 (mục 1–7) theo phiên bản `EVRIDE_DEMO_V1_20261102_R2` ngày 02/11/2026.
+- **Nguồn:** `docs/api-contract.md`, soạn ngày 21/10/2026; cập nhật chính sách KH01 (mục 1–7) theo phiên bản `EVRIDE_V1_20261102_R2` ngày 02/11/2026.
 - **Lịch sử phê duyệt:** Nguyễn Đức Anh duyệt lần đầu ngày 01/11/2026; chốt cập nhật mục 1–7 (R2), phạm vi demo tại mục 9 và quyền nhân viên tại mục 11 ngày 02/11/2026. Các yêu cầu khuyến mãi được bổ sung ngày 08/11/2026.
 - **Cập nhật chính sách sự cố:** Người dùng chốt các quyết định A–F và các bổ sung về mất/trộm/bỏ xe, thu hồi và quyết toán ngày 12/11/2026; nội dung tại mục 12. Các trường hợp còn thiếu quy định được ghi riêng tại mục 12.4. Việc chốt chính sách không đồng nghĩa backend đã triển khai.
 - **Phạm vi cập nhật R2:** Cho thuê **xe máy điện theo trạm**, giữ xe 30 phút, nhân viên bàn giao/nhận lại, trả tại trạm bất kỳ còn chỗ. Tiền trong các ví dụ là tiền demo. Các mục 8 trở đi chỉ được cập nhật theo quyết định/yêu cầu ghi rõ (báo giá có hiệu lực 10 phút, khóa cước khi kiểm tra trả xe và các thuộc tính khuyến mãi ngày 08/11); các chính sách khác chưa được coi là đã chốt.
@@ -138,17 +138,9 @@ Ví dụ: khách giữ lúc giá 10.000đ/30 phút đầu + 350đ/phút thêm, s
   thu thêm nếu thiếu và hoàn phần cọc dư nếu thừa.
   Thiếu phần thu thêm thì không cấn cọc dở hoặc đánh dấu
   đã thanh toán.
-- Quyết toán sự cố: cọc ưu tiên cấn tiền thuê. Phần còn lại
-  tiếp tục giữ để xử lý bồi thường, không tự hoàn ngay sau
-  khi quyết toán tiền thuê.
-- Khi nghĩa vụ tài chính đã được xác định đầy đủ, xử lý
-  phần cọc còn giữ và hoàn phần dư theo mục 12.5.
-- Theo dõi riêng cọc đã cấn tiền thuê, cọc đã cấn bồi thường,
-  cọc đã hoàn và cọc còn giữ. Cọc đã thu không được trừ
-  khỏi ví lần thứ hai khi cấn vào nghĩa vụ.
-- Không giữ giấy tờ bản gốc làm cọc. Không tự khấu trừ
-  khoản bồi thường chưa được xác nhận đủ căn cứ hoặc
-  đang tranh chấp.
+- Quyết toán sự cố (thu gọn 13/11/2026): cọc chỉ dùng cấn tiền thuê qua `settle-rent`; phần cọc dư được hoàn về ví qua `deposit/refund`, **không** giữ hoặc cấn cọc vào bồi thường (bồi thường thực hiện ngoài hệ thống theo mục 12.4–12.5).
+- Cọc đã thu không được trừ khỏi ví lần thứ hai khi cấn vào nghĩa vụ.
+- Không giữ giấy tờ bản gốc làm cọc. Không tự khấu trừ khoản bồi thường chưa được xác nhận đủ căn cứ hoặc đang tranh chấp.
 
 Công thức và bảng ví dụ dưới đây áp dụng cho quyết toán trả xe
 thông thường. Không dùng công thức deposit_refund này để tự
@@ -313,9 +305,7 @@ trạng thái xe đang phục vụ một chuyến mới.
 
 Ví dụ: nhân viên tiếp nhận sau 5 giờ 30 phút, phí cố định 115.000đ; cọc 100.000đ, ví còn 10.000đ thì cần thu thêm 15.000đ, thiếu 5.000đ. Xe ở trạm và rental RETURN_PENDING. Khách nạp thêm 5.000đ sau 12 phút: quote đầu đã hết hạn, lấy quote mới vẫn có phí thuê 115.000đ nếu không thay khuyến mãi; quyết toán xong ví còn 0đ. Không cộng 12 phút chờ vào cước.
 
-Backend hiện đã có mã xử lý RETURN_PENDING, tiếp nhận trả xe,
-báo giá và quyết toán thông thường. Luồng hồ sơ tài chính sự cố
-tại mục 12 chưa được triển khai.
+Backend hiện đã triển khai đầy đủ cả luồng `RETURN_PENDING`/quyết toán thông thường lẫn luồng hồ sơ tài chính sự cố thu gọn tại mục 12 (cập nhật 13/11/2026).
 
 Đối với chuyến thông thường, giữ quy tắc báo cáo hiện có:
 doanh thu thuê tính từ rental COMPLETED có hóa đơn PAID;
@@ -390,11 +380,7 @@ Giữ nguyên để hỏi ý kiến các thành viên; lần cập nhật này k
 ngày 12/11/2026. Đây là chính sách demo V1, sử dụng tiền mô phỏng.
 Các trường hợp chưa đủ quy định được ghi riêng tại mục 12.4.
 
-**Trạng thái triển khai:** Chưa triển khai luồng hồ sơ tài chính sự cố
-chuyên biệt. Ticket, ảnh bằng chứng, bảo trì, ví và giao dịch hiện có
-là các thành phần được tận dụng; không đồng nghĩa luồng này đã hoàn thành.
-
-### 12.1. Phát hiện và tiếp nhận
+**Trạng thái triển khai:** Đã triển khai theo phạm vi thu gọn ngày 13/11/2026 (`rental_check_ins.py`, `incidents.py`, `incident_recovery.py`, `incident_finance.py`, `incident_completion.py`), tận dụng ticket, ảnh bằng chứng, bảo trì dùng chung (`incident_id`), ví và giao dịch hiện có.
 
 ### 12.1. Tiếp nhận và kiểm tra 24 giờ (thu gọn 13/11/2026)
 
@@ -423,7 +409,7 @@ là các thành phần được tận dụng; không đồng nghĩa luồng này
 
 - MANAGER duyệt kết quả xác minh, lưu người duyệt, thời điểm,
   lý do và căn cứ.
-- Báo nhầm và khách tiếp tục sử dụng (`FALSE_ALARM`, `continue_rental=true`):
+- Báo nhầm và khách tiếp tục sử dụng (`FALSE_ALARM`, bắt buộc kèm `next_check_at`):
   xe trở lại RENTED, rental tiếp tục IN_RENT, đồng bộ `next_check_at` nhất quán và tính cước bình thường.
 - Xác nhận mất/trộm: xe và rental chuyển STOLEN.
 - Xác định bỏ xe: tổ chức thu hồi và xử lý theo nhánh bỏ xe (`INCIDENT_PENDING`).
@@ -454,10 +440,10 @@ là các thành phần được tận dụng; không đồng nghĩa luồng này
 ### 12.4. Bồi thường và tài sản thu hồi (đã thu gọn sang ngoài hệ thống ngày 13/11/2026)
 
 > **[Đã thay thế bởi phạm vi thu gọn 13/11/2026]:** Các quy tắc định giá tài sản, đề xuất/tranh chấp nhiều vòng và tự tính/hoàn bồi thường qua ví (trong đó có các nhánh hoàn khi thu hồi ngày 12/11/2026) đã được đưa ra **ngoài hệ thống**.
-> - Hệ thống chỉ ghi nhận **kết quả bồi thường cuối cùng và trạng thái thanh toán ngoài hệ thống** thông qua một endpoint duy nhất `POST /rental-incidents/{id}/compensation/external-settlement`:
->   - `assessed_amount = null`: chưa xác định (không cho phép đóng hồ sơ).
->   - `assessed_amount = 0.00`: xác nhận không phải bồi thường (`agreement_status = "NOT_REQUIRED"`, không kèm thông tin thanh toán).
->   - `assessed_amount > 0`: bắt buộc `agreement_status` thuộc `AGREED` | `AUTHORITY_DECISION`, kèm lý do, bằng chứng (`evidence_ticket_id`), phương thức/mã/thời điểm thanh toán ngoài hệ thống.
+> - Hệ thống chỉ ghi nhận **kết quả bồi thường cuối cùng và trạng thái thanh toán ngoài hệ thống** thông qua một endpoint duy nhất `POST /rental-incidents/{id}/compensation/external-settlement` (trường request `amount`, lưu vào cột `compensation_assessed_amount`):
+>   - `compensation_assessed_amount = null`: chưa xác định (không cho phép đóng hồ sơ).
+>   - `amount = 0.00`: xác nhận không phải bồi thường (`agreement_status = "NOT_REQUIRED"`, không kèm thông tin thanh toán).
+>   - `amount > 0`: bắt buộc `agreement_status` thuộc `AGREED` | `AUTHORITY_DECISION`, kèm lý do, bằng chứng (`evidence_ticket_id`), phương thức/mã/thời điểm thanh toán ngoài hệ thống.
 > - Ghi nhận bồi thường ngoài hệ thống **không** thay đổi ví (`wallets.balance`), tiền cọc (`deposit_held`) hay doanh thu thuê. Mọi hoàn trả/điều chỉnh bồi thường nếu phát sinh sau thu hồi cũng thực hiện ngoài hệ thống.
 
 ### 12.5. Cọc, quyết toán tiền thuê và đóng hồ sơ (thu gọn 13/11/2026)

@@ -9,7 +9,7 @@ Tài liệu này là nguồn hợp đồng API chính của EVRide V1, đối ch
 | --- | --- |
 | Auth (Rolling Session & Refresh Rotation), người dùng, giấy tờ eKYC | Đã triển khai (`auth.py`, `users.py`, `documents.py`) |
 | Trạm, xe, bảng giá theo xe, điều chuyển | Đã triển khai (`fleet.py`) |
-| Ví mô phỏng, khuyến mãi, giữ xe / nhận / trả / quyết toán thường | Đã triển khai (`wallets.py`, `promotions.py`, `rentals.py`) |
+| Ví mô phỏng, khuyến mãi, giữ xe / nhận / trả / quyết toán thường | Đã triển khai (`wallets.py`, `rentals.py`) |
 | Ticket hỗ trợ, bảo trì (`incident_id` tùy chọn), GPS demo, đánh giá, 12 FAQ | Đã triển khai (`operations.py`) |
 | Tải lên/tải xuống file cục bộ & đính kèm bằng chứng ticket | Đã triển khai (`files.py`, `operations.py`); luồng presigned URL (`upload-intents`/`complete`) là mở rộng dự kiến |
 | Kiểm tra chuyến 24 giờ & phân hệ sự cố thu gọn (bồi thường ngoài hệ thống) | Đã triển khai (`rental_check_ins.py`, `incidents.py`, `incident_recovery.py`, `incident_finance.py`, `incident_completion.py`) |
@@ -249,8 +249,8 @@ Với `file_attachments`, `owner_id` là trường response suy ra từ đúng m
 | PATCH `/users/me` | C/S/M | `{name}` | User |
 | POST `/users/me/change-password` | C/S/M (Web CSRF) | `{current_password, new_password}`; header `Origin`, `X-EVRide-CSRF: 1` | 200 `{changed: true, reauthenticate: true}` |
 | GET `/users/me/documents` | C/S/M | Phân trang | Document[] |
-| POST `/users/me/documents` | C/S/M | `{document_type, document_number, front_file_id, back_file_id?, expires_on?, birth_date?}` | 201 Document, trạng thái PENDING |
-| GET `/user-documents/{id}/sensitive` | Owner/S/M | — | `{id, document_number, front_download_url, back_download_url?, urls_expire_at}` |
+| POST `/users/me/documents` | C/S/M | `{document_type, document_number, front_file_id, back_file_id, expires_on?, birth_date?}` | 201 Document, trạng thái PENDING |
+| GET `/user-documents/{id}/sensitive` | Owner/S/M | — | `{id, document_number, document_type, front_download_url, back_download_url}` |
 | PATCH `/user-documents/{id}/verification` | S/M | `{verified_status: "VERIFIED" hoặc "REJECTED", verified_birth_date?, expires_on?}` | Document |
 | GET `/users` | S/M | `role?, status?, q?`, phân trang | User[] |
 | GET `/users/{id}` | S/M | — | User |
@@ -278,7 +278,7 @@ Upload/download cục bộ đã có code; upload intent, URL ký và storage pro
 | GET `/stations` | Public | `q?, has_available_vehicles?, has_return_space?`, phân trang | Station[] ACTIVE |
 | GET `/stations/{id}` | Public | — | Station ACTIVE |
 | GET `/stations/{id}/vehicles` | Public | `model?`, phân trang | Vehicle[] có thể đặt tại trạm |
-| GET `/vehicles` | Public hoặc S/M | `station_id?, model?, status?`, phân trang | Vehicle[]; Public chỉ AVAILABLE đủ điều kiện |
+| GET `/vehicles` | Public hoặc S/M | `station_id?, model?, status?, q?` (S/M thêm `min_battery?, max_battery?`), phân trang | Vehicle[]; Public chỉ AVAILABLE đủ điều kiện |
 | GET `/vehicles/{id}` | Public hoặc S/M | — | Vehicle; Public chỉ xe đang cho phép đặt, còn lại 404 |
 | GET `/admin/stations` | S/M | `status?, q?`, phân trang | Station[] mọi trạng thái |
 | POST `/stations` | M | `{name, address, latitude, longitude, capacity, opens_at?, closes_at?}` | 201 Station ACTIVE |
@@ -306,7 +306,7 @@ Vehicle có trường `model` để chỉ mẫu xe; không có trường `type`.
 
 | Method / path | Quyền | Request | Thành công |
 | --- | --- | --- | --- |
-| POST `/files/upload` *(đã triển khai)* | C/S/M | `multipart/form-data` (`file`: JPEG/PNG/WebP, 1B–10MiB) | 201 `{file_id, original_filename, content_type, size_bytes, sha256, status: "READY", created_at}` |
+| POST `/files/upload` *(đã triển khai)* | C/S/M | `multipart/form-data` (`file`: JPEG/PNG/WebP, 1B–10MiB) | 201 `{file_id, original_filename, content_type, size_bytes, sha256, status: "READY"}` |
 | GET `/files/{id}/download` *(đã triển khai)* | Owner/S/M | — | Luồng tải nhị phân (`FileResponse`) sau khi kiểm tra quyền trên tài nguyên gắn kết |
 | POST `/files/{id}/attachments` *(đã triển khai)* | Owner/S/M, I | `{purpose, support_ticket_id, ...}` (code hiện hỗ trợ `TICKET_EVIDENCE`, schema DB hỗ trợ 5 loại owner) | 201 FileAttachment |
 | GET `/files/attachments` *(đã triển khai)* | Owner/S/M | `owner_type`, `owner_id`, phân trang | FileAttachment[] |
@@ -652,7 +652,7 @@ ReturnQuote trả đủ các trường sau. Ví dụ không dùng khuyến mãi:
   "quote_expires_at": "2026-11-02T05:11:00Z",
   "elapsed_seconds": 7200,
   "currency": "VND",
-  "pricing_policy_version": "EVRIDE_DEMO_V1_20261102_R2",
+  "pricing_policy_version": "EVRIDE_V1_20261102_R2",
   "rental_fee": "41500.00",
   "discount_amount": "0.00",
   "total_amount": "41500.00",
@@ -686,6 +686,7 @@ Gọi initiate-return lần nữa với cùng dữ liệu trả phiên đã có,
 | POST `/wallet-topup-requests/{id}/approve` | S/M, I | `{}` (tùy chọn, `extra="forbid"`) | 200 `{...TopUpRequest, wallet_transaction: WalletTransaction, wallet: Wallet}` |
 | POST `/wallet-topup-requests/{id}/reject` | S/M, I | `{reason}` (khác rỗng, tối đa 2000 ký tự, `extra="forbid"`) | 200 TopUpRequest (`status: "REJECTED"`) |
 | GET `/users/{id}/wallet` | M | — | Wallet |
+| GET `/users/{id}/wallet/transactions` | M | `type?, status?, from?, to?`, phân trang | WalletTransaction[] |
 | PATCH `/wallets/{id}/status` | M | `{status: "ACTIVE" hoặc "FROZEN" hoặc "LOCKED"}` | Wallet |
 | GET `/rentals/{id}/invoice` | Owner/S/M | — | Invoice; chưa phát hành trả 404 |
 | GET `/rentals/{id}/transactions` | Owner/S/M | `kind?, status?`, phân trang | Transaction[] |
@@ -744,7 +745,7 @@ Chính sách mục 12 đã được thu gọn ngày 13/11/2026: thay workflow c�
 | POST `/rentals/{id}/review` | C sở hữu | `{rating, comment?}` | 201 Review |
 | GET `/rentals/{id}/review` | Owner/S/M | — | Review hoặc 404 |
 
-Code ticket hiện nhận IN_RENT/RETURN_PENDING/STOLEN/COMPLETED. Assignee phải STAFF/MANAGER ACTIVE; IN_PROGRESS cần người phụ trách, RESOLVED cần resolution_note. OPEN → IN_PROGRESS → RESOLVED → CLOSED, không chuyển ngược. Trên COMPLETED chỉ lưu phản ánh/bằng chứng; không mở hồ sơ tài chính, mở lại rental, sửa hóa đơn hoặc thu hồi khuyến mãi. Kiểm tra/bảo trì vẫn được phép theo điều kiện vận hành.
+Code ticket hiện nhận IN_RENT/RETURN_PENDING/INCIDENT_PENDING/STOLEN/COMPLETED. Assignee phải STAFF/MANAGER ACTIVE; IN_PROGRESS cần người phụ trách, RESOLVED cần resolution_note. OPEN → IN_PROGRESS → RESOLVED → CLOSED, không chuyển ngược. Trên COMPLETED chỉ lưu phản ánh/bằng chứng; không mở hồ sơ tài chính, mở lại rental, sửa hóa đơn hoặc thu hồi khuyến mãi. Kiểm tra/bảo trì vẫn được phép theo điều kiện vận hành.
 
 `POST /maintenance-orders` (luồng thường, `incident_id=null`) yêu cầu xe ở trạm, `AVAILABLE`/`MAINTENANCE`, không có rental `RESERVED`/`IN_RENT`/`RETURN_PENDING`/`STOLEN`. Khi truyền `incident_id`, backend mở phiếu bảo trì dùng chung cho xe sự cố đã về trạm (`MAINTENANCE`, `condition` là `INTACT` hoặc `REPAIRABLE`, chưa có rental khác chặn xe). Một phiếu `OPEN`/`IN_PROGRESS` mỗi xe; `OPEN → IN_PROGRESS → COMPLETED`; chỉ `OPEN` được hủy. Hoàn tất/hủy không tự đặt xe `AVAILABLE`; `MANAGER` gọi `POST /rental-incidents/{id}/release-vehicle` sau khi hoàn tất phiếu bảo trì sự cố.
 
@@ -755,9 +756,9 @@ Ticket không tự dừng chuyến, tự hoàn tiền hoặc đổi xe MAINTENAN
 Các endpoint dưới đây đã có code tại `backend/app/api/v1/` (`rental_check_ins.py`, `incidents.py`, `incident_recovery.py`, `incident_finance.py`, `incident_completion.py`).
 
 - **Danh sách cần kiểm tra (`rental-check-ins`)**: `GET /rental-check-ins` là thao tác chỉ đọc (không tự đánh dấu đã xem/xử lý). Lần đầu đến lịch khi `server_time >= actual_start_time + 24h`; các lần tiếp theo dùng `rentals.next_check_at`. Chuyến có hồ sơ sự cố chưa `DISMISSED` hoặc không còn `IN_RENT` sẽ không xuất hiện. `POST /rental-check-ins/{rental_id}` hỗ trợ 3 hành động: `CONTINUE_RENTAL` (đặt `next_check_at`), `NO_ANSWER` (ghi lịch thử lại vào `next_check_at`), hoặc `ESCALATE` (tạo ticket + mở hồ sơ sự cố `SUSPECTED_STOLEN` nguyên tử trong cùng transaction).
-- **Xác minh sự cố (không còn bước `assign`)**: `POST /rentals/{id}/incident/intake` mở thẳng hồ sơ ở trạng thái `INVESTIGATING` mà không yêu cầu `assigned_to`; nếu `verify` kết luận `FALSE_ALARM` và `continue_rental=true`, hồ sơ chuyển `DISMISSED` và cập nhật `rentals.next_check_at` nhất quán.
+- **Xác minh sự cố (không còn bước `assign`)**: `POST /rentals/{id}/incident/intake` mở thẳng hồ sơ ở trạng thái `INVESTIGATING` mà không yêu cầu `assigned_to`; nếu `verify` kết luận `FALSE_ALARM` (bắt buộc kèm `next_check_at`), hồ sơ chuyển `DISMISSED` và cập nhật `rentals.next_check_at` nhất quán.
 - **Thu hồi & về trạm gộp kiểm tra ban đầu**: `POST /rental-incidents/{id}/recovery` giữ tách biệt với `arrival`; `POST /rental-incidents/{id}/arrival` nhận `station_id`, `arrived_at` (lưu vào `arrived_station_at`), `inspected_at?` và đánh giá ban đầu `condition` (`INTACT` | `REPAIRABLE` | `UNREPAIRABLE`), không còn endpoint `/inspection` riêng và `/rental-incidents/{id}/maintenance-orders` riêng.
-- **Bồi thường xử lý ngoài hệ thống (1 endpoint duy nhất)**: Định giá xe/sửa chữa, thương lượng, tranh chấp và thanh toán/hoàn trả bồi thường diễn ra **ngoài hệ thống**. `POST /rental-incidents/{id}/compensation/external-settlement` ghi nhận trọn vẹn kết quả xác nhận (`assessed_amount`: `0.00` = xác nhận không phải bồi thường; `> 0` bắt buộc kèm phương thức/mã/thời điểm thanh toán ngoài hệ thống), `agreement_status`, lý do và bằng chứng vào `rental_incidents` + `AuditLog`. Ghi nhận bồi thường ngoài hệ thống **không** thay đổi `wallets.balance`, `rentals.deposit_held` hay doanh thu thuê; không còn `external-result`, `recovery-finance/apply` hay `compensation/refund`.
+- **Bồi thường xử lý ngoài hệ thống (1 endpoint duy nhất)**: Định giá xe/sửa chữa, thương lượng, tranh chấp và thanh toán/hoàn trả bồi thường diễn ra **ngoài hệ thống**. `POST /rental-incidents/{id}/compensation/external-settlement` ghi nhận trọn vẹn kết quả xác nhận (`amount`: `0.00` = xác nhận không phải bồi thường; `> 0` bắt buộc kèm phương thức/mã/thời điểm thanh toán ngoài hệ thống), `agreement_status`, lý do và bằng chứng vào `rental_incidents` + `AuditLog`. Ghi nhận bồi thường ngoài hệ thống **không** thay đổi `wallets.balance`, `rentals.deposit_held` hay doanh thu thuê; không còn `external-result`, `recovery-finance/apply` hay `compensation/refund`.
 - **Điều kiện đóng hồ sơ (`close`)**: Bắt buộc đã quyết toán tiền thuê (`rent_settled_at`), đã hoàn hết cọc dư (`deposit_held = 0.00`), và đã ghi nhận kết quả + thanh toán bồi thường ngoài hệ thống (`compensation_assessed_amount` không null — không coi chưa xác định là 0, và `compensation_settled_at` không null). Đóng hồ sơ chuyển `rental.status = CLOSED_INCIDENT` và không tự đổi `vehicle.status = AVAILABLE`.
 
 | Method / path | Quyền | Mục đích |
@@ -766,7 +767,7 @@ Các endpoint dưới đây đã có code tại `backend/app/api/v1/` (`rental_c
 | POST `/rental-check-ins/{rental_id}` | S/M, I | Ghi kết quả kiểm tra (`CONTINUE_RENTAL` / `NO_ANSWER` / `ESCALATE`) |
 | POST `/rentals/{id}/incident/intake` | S/M, I | Tiếp nhận nghi mất (`SUSPECTED_STOLEN`, trạng thái `INVESTIGATING`), chưa chốt cutoff/tài chính |
 | GET `/rental-incidents`, `/{id}`, `/{id}/events` | S/M | Tra cứu hồ sơ sự cố và lịch sử `AuditLog` |
-| POST `/rental-incidents/{id}/verify` | M, I | Kết luận `FALSE_ALARM` / `LOSS_THEFT` / `ABANDONMENT` (`FALSE_ALARM` có thể kèm `next_check_at`) |
+| POST `/rental-incidents/{id}/verify` | M, I | Kết luận `FALSE_ALARM` / `LOSS_THEFT` / `ABANDONMENT` (`FALSE_ALARM` bắt buộc kèm `next_check_at`) |
 | POST `/rental-incidents/{id}/evidence-tickets` | S/M, I | Tạo ticket bằng chứng sự cố |
 | POST `/rental-incidents/{id}/recovery` | S/M, I | Ghi nhận đã thu hồi xe thực địa (chốt `recovered_at`; với `ABANDONMENT` đang mở cập nhật `billing_cutoff_at`) |
 | POST `/rental-incidents/{id}/arrival` | S/M, I | Ghi nhận xe về trạm kèm `condition` (`INTACT` \| `REPAIRABLE` \| `UNREPAIRABLE`), chuyển xe sang `MAINTENANCE` nếu cần |
@@ -779,7 +780,7 @@ Các endpoint dưới đây đã có code tại `backend/app/api/v1/` (`rental_c
 
 ## 10. GPS và chatbot
 
-GPS mô phỏng đã có code operations, chỉ ghi khi DEMO_GPS_ENABLED bật và APP_ENV thuộc development/test/demo. Ngưỡng hiện có 60 giây; tích hợp thiết bị thật chưa nằm trong V1. Code demo không phê duyệt thiết bị/kho ảnh production.
+GPS mô phỏng đã có code operations, chỉ ghi khi DEMO_GPS_ENABLED bật và APP_ENV thuộc development/test. Ngưỡng hiện có 60 giây; tích hợp thiết bị thật chưa nằm trong V1. Code demo không phê duyệt thiết bị/kho ảnh production.
 
 | Method / path | Quyền | Request | Thành công |
 | --- | --- | --- | --- |
