@@ -564,6 +564,91 @@
 .hist-review { display: grid; gap: 10px; }
 .hist-review textarea { min-height: 90px; padding: 10px 12px; border: 1px solid var(--line-btn); border-radius: 10px; font: inherit; resize: vertical; }
 
+/* ── History redesign: KPI row, frame toolbar, trips table, invoice dialog ── */
+.customer-app .hist-page { display: grid; gap: 20px; align-content: start; }
+.customer-app .hist-kpi-value--primary { color: var(--primary); }
+.customer-app .hist-frame h2 { margin-bottom: 0; }
+.customer-app .hist-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+}
+.customer-app .hist-toolbar .wal-segmented.is-filter button { min-height: 44px; }
+.customer-app .hist-seg-count {
+  padding: 1px 7px; border-radius: 999px; background: var(--surface-3);
+  color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums;
+}
+.customer-app .hist-toolbar .wal-segmented button.is-active .hist-seg-count { color: var(--primary); }
+.customer-app .hist-toolbar-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.customer-app .hist-month-select {
+  min-height: 44px; padding: 8px 12px;
+  border: 1px solid var(--line-input); border-radius: 999px;
+  background: var(--surface); color: var(--ink); font: inherit; font-size: .875rem; font-weight: 600;
+  cursor: pointer;
+}
+.customer-app .hist-month-select:focus { border-color: var(--primary-mid); box-shadow: 0 0 0 3px var(--focus-ring); outline: none; }
+.customer-app .hist-search { min-height: 44px; }
+.customer-app .hist-table { min-width: 760px; }
+.customer-app .hist-trip-id {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 6px 4px;
+  border: 0; background: transparent; color: var(--ink);
+  font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer;
+}
+.customer-app .hist-trip-id:hover { color: var(--primary); }
+.customer-app .hist-route strong { font-size: .875rem; overflow-wrap: anywhere; }
+.customer-app .hist-table-note { margin: 0; }
+.customer-app .hist-invoice-link {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 6px 4px;
+  border: 0; background: transparent; color: var(--primary);
+  font-weight: 700; font-size: .875rem; white-space: nowrap; cursor: pointer;
+}
+.customer-app .hist-invoice-link:active { transform: scale(.98); }
+.customer-app .hist-invoice-dash { color: var(--muted); }
+.customer-app .hist-frame .state-block { padding: 32px 24px; }
+@media (max-width: 760px) {
+  .customer-app .hist-frame { padding: 16px; }
+  .customer-app .hist-toolbar-controls { flex: 1 1 100%; }
+  .customer-app .hist-month-select { flex: 1 1 auto; }
+  .customer-app .hist-search { flex: 1 1 100%; width: 100%; }
+}
+/* Higher specificity than the .dash-kpis ≤520px rules above. */
+@media (max-width: 520px) {
+  .customer-app .hist-page .dash-kpis.hist-kpis { grid-template-columns: 1fr; }
+}
+
+/* Invoice dialog rides the shared Overlay portal (tokens come from .overlay). */
+.overlay .hist-invoice { padding: 24px; display: grid; gap: 16px; }
+.overlay .hist-invoice h2 { margin: 0; }
+.overlay .hist-invoice-summary,
+.overlay .hist-invoice-lines { display: grid; gap: 8px; margin: 0; }
+.overlay .hist-invoice-summary div,
+.overlay .hist-invoice-lines div {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; font-size: .875rem;
+}
+.overlay .hist-invoice-summary dt,
+.overlay .hist-invoice-lines dt { color: var(--muted); }
+.overlay .hist-invoice-summary dd,
+.overlay .hist-invoice-lines dd { margin: 0; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.overlay .hist-invoice-lines dd small { display: block; color: var(--muted); font-weight: 500; font-size: .75rem; }
+.overlay .hist-invoice-lines .is-total {
+  padding-top: 10px; border-top: 1px solid var(--line);
+  font-size: 1rem;
+}
+.overlay .hist-invoice-lines .is-total dd { color: var(--primary); }
+
+@media print {
+  body:has(.hist-invoice-panel) .customer-app,
+  body:has(.hist-invoice-panel) .overlay-backdrop,
+  body:has(.hist-invoice-panel) .hist-invoice-actions,
+  body:has(.hist-invoice-panel) .hist-invoice-close { display: none !important; }
+  body:has(.hist-invoice-panel) .overlay { position: static; padding: 0; display: block; }
+  body:has(.hist-invoice-panel) .overlay .overlay-panel.hist-invoice-panel {
+    position: static; width: 100%; max-height: none; overflow: visible;
+    opacity: 1; transform: none; box-shadow: none; border: 0;
+    --surface: #FFFFFF; --surface-2: #F4F4F4; --ink: #111111; --muted: #444444;
+    --line: #CCCCCC; --line-soft: #DDDDDD; --primary: #175C2E;
+    background: #FFFFFF; color: #111111;
+  }
+}
+
 @media (max-width: 760px) {
   .wal-form label, .wal-quick button { flex: 1 1 100%; }
   .hist-item { align-items: flex-start; }
