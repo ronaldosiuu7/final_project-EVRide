@@ -7,6 +7,7 @@ import { Overlay } from '../../lib/overlay.jsx';
 import { Icon } from '../../lib/icons.jsx';
 import { labelForRentalStatus, selectActiveRental } from './rentalLifecycle.js';
 import { ThemeToggle } from '../../lib/theme.jsx';
+import { Skeleton } from '../../lib/primitives.jsx';
 import { HoldCountdown } from './shared.jsx';
 
 const navItems = [
@@ -19,6 +20,39 @@ const navItems = [
   { to: '/app/support', label: 'Hỗ trợ & FAQ', icon: 'messageCircle', group: 'Tài khoản' },
 ];
 
+
+export function CustomerShellSkeleton() {
+  return (
+    <div className="customer-app">
+      <aside className="customer-sidebar" aria-hidden="true">
+        <span className="customer-brand">
+          <span className="customer-brand-mark"><Icon name="bolt" size={21} /></span>
+          <span className="customer-brand-text">EVRide</span>
+        </span>
+        <div className="customer-skel-nav">
+          {navItems.map((item, index) => (
+            <span key={item.to} className={`customer-skel-bar${index === 0 ? ' is-active' : ''}`} />
+          ))}
+        </div>
+      </aside>
+      <div className="customer-body">
+        <header className="customer-topbar" aria-hidden="true">
+          <span className="customer-skel-pill" />
+        </header>
+        <main className="customer-content">
+          <div className="customer-session-loading" role="status" aria-live="polite">
+            <span className="customer-session-spinner"><Icon name="refresh" size={24} /></span>
+            <p>Đang khôi phục phiên của bạn…</p>
+          </div>
+          <div aria-hidden="true"><Skeleton count={3} /></div>
+        </main>
+      </div>
+      <div className="customer-skel-bottomnav" aria-hidden="true">
+        {navItems.slice(0, 5).map((item) => <span key={item.to} className="customer-skel-bar" />)}
+      </div>
+    </div>
+  );
+}
 
 export default function CustomerLayout() {
   const { user, signOut } = useAuth();
@@ -79,10 +113,6 @@ export default function CustomerLayout() {
     });
   };
 
-  const pageTitle = [...navItems]
-    .filter((item) => (item.end ? location.pathname === item.to : location.pathname.startsWith(item.to)))
-    .sort((a, b) => b.to.length - a.to.length)[0]?.label || 'Khu vực khách hàng';
-
   const bottomItems = [
     { ...navItems[0], short: 'Tổng quan' },
     { ...navItems[1], short: 'Bản đồ' },
@@ -121,7 +151,6 @@ export default function CustomerLayout() {
           >
             <Icon name={drawerOpen ? 'close' : 'menu'} size={21} />
           </button>
-          <span className="customer-topbar-title">{pageTitle}</span>
           <span className="customer-topbar-actions">
             {activeRental && (
               <Link className="customer-active-chip" to="/app/rentals">

@@ -254,7 +254,7 @@ export function CustomerOverview() {
               {
                 label: 'Số dư ví',
                 value: walletOk && wallet ? formatMoney(wallet.balance) : '—',
-                detail: walletOk ? (wallet?.status || 'ACTIVE') : 'Xem tại Ví',
+                detail: walletOk ? (wallet?.status === 'ACTIVE' ? 'Ví đang hoạt động' : wallet?.status || 'Ví đang hoạt động') : 'Xem tại Ví',
                 href: '/app/wallet',
                 modifier: 'balance',
                 spotlight: true,
@@ -277,7 +277,7 @@ export function CustomerOverview() {
               },
               {
                 label: 'Ưu đãi',
-                value: promosOk ? promotions.length : '—',
+                value: promosOk ? `${promotions.length} mã` : '—',
                 detail: !promosOk ? 'Không tải được' : (promotions.length ? promoDiscount(promotions[0]) : 'Chưa có ưu đãi'),
               },
             ]}

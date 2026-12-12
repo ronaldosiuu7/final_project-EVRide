@@ -162,7 +162,6 @@
   min-width: 44px; min-height: 44px; border-radius: 12px;
   border: 1px solid var(--line-btn); background: var(--c-surface); color: var(--c-ink); cursor: pointer;
 }
-.customer-topbar-title { font-weight: 700; }
 .customer-user-chip {
   margin-left: auto; display: inline-flex; align-items: center; gap: 8px; min-height: 44px;
   padding: 8px 12px; border-radius: 999px;
@@ -208,6 +207,19 @@
   animation: customer-spin 1.4s linear infinite;
 }
 @keyframes customer-spin { to { transform: rotate(360deg); } }
+.customer-skel-nav { display: grid; gap: 4px; }
+.customer-skel-bar { display: block; height: 44px; border-radius: 12px; background: rgba(255, 255, 255, .07); }
+.customer-skel-bar.is-active { background: rgba(255, 255, 255, .16); }
+.customer-skel-pill { display: block; width: 180px; height: 36px; margin-left: auto; border-radius: 999px; background: var(--surface-3); }
+.customer-skel-bottomnav { display: none; }
+@media (max-width: 767px) {
+  .customer-skel-bottomnav {
+    position: fixed; inset: auto 0 0; z-index: 1400; display: flex; gap: 8px;
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+    background: var(--bg-glass); border-top: 1px solid var(--c-line); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  }
+  .customer-skel-bottomnav .customer-skel-bar { flex: 1 1 0; background: var(--surface-3); }
+}
 
 .customer-status-page {
   margin: auto; max-width: 680px; padding: 48px 28px; text-align: center;

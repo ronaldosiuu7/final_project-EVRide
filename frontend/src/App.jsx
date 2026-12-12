@@ -7,7 +7,7 @@ import RoleGuard from './lib/RoleGuard.jsx';
 import StatusPage from './lib/StatusPage.jsx';
 import LandingPage from './features/landing/LandingPage.jsx';
 import AuthModal from './features/landing/AuthModal.jsx';
-import CustomerLayout from './features/customer/CustomerLayout.jsx';
+import CustomerLayout, { CustomerShellSkeleton } from './features/customer/CustomerLayout.jsx';
 import { CustomerOverview } from './features/customer/CustomerPages.jsx';
 import ProfilePage from './features/customer/ProfilePage.jsx';
 import RentalsPage from './features/customer/RentalsPage.jsx';
@@ -35,6 +35,7 @@ function AppRoutes() {
           loginMessage="Vui lòng đăng nhập tài khoản CUSTOMER để tiếp tục vào khu vực này."
           loginSuccess="Đăng nhập thành công. Đang đưa bạn vào trang đã yêu cầu."
           returnToPrefix="/app"
+          restoringFallback={<CustomerShellSkeleton />}
         ><CustomerLayout /></RoleGuard>
       )}>
         <Route index element={<CustomerOverview />} />

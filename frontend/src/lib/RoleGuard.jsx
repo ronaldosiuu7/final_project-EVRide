@@ -30,6 +30,7 @@ export default function RoleGuard({
   loginMessage,
   loginSuccess,
   returnToPrefix,
+  restoringFallback,
   children,
 }) {
   const { status, user, setReturnTo, openAuth, showNotice } = useAuth();
@@ -60,7 +61,7 @@ export default function RoleGuard({
     }
   }, [status, user?.role, location.pathname, location.search, allow, forbiddenMessage, anonymousAction, loginMessage, loginSuccess, returnToPrefix, setReturnTo, openAuth, showNotice, navigate]);
 
-  if (status === 'idle' || status === 'restoring') return <SessionSkeleton />;
+  if (status === 'idle' || status === 'restoring') return restoringFallback ?? <SessionSkeleton />;
   if (status !== 'authenticated' || !allow(user)) return null;
   return children;
 }
