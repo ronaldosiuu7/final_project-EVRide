@@ -175,8 +175,9 @@
 /* Alignment measured in-browser: glyph range sat exactly 2px above the
    adjacent text range at 14px font. padding-top .14em (= ~2px) inside the
    fixed 1em slot drops the glyph run onto the text baseline without
-   changing slot pitch during the roll. */
-.hero-digit-strip > span { display: block; height: 1em; line-height: 1.06; padding-top: .14em; }
+   changing slot pitch during the roll. line-height must stay 1: at 1.06 the
+   glyph box spills past the slot edge and the neighboring digit peeks in. */
+.hero-digit-strip > span { display: block; height: 1em; line-height: 1; padding-top: .14em; }
 .hero-digit-sep { display: inline-block; height: 1em; line-height: 1.06; padding-top: .14em; vertical-align: baseline; }
 .cta-roll { display: inline-block; height: 1.6em; overflow: hidden; line-height: 1.6; vertical-align: middle; }
 .cta-roll-track { display: flex; flex-direction: column; transition: transform 280ms var(--ease-out); }
