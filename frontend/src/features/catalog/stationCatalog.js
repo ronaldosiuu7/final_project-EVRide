@@ -220,8 +220,108 @@ async function fetchAllPages(listPage, { signal } = {}) {
   return all;
 }
 
+// In-flight dedupe for full sweeps: concurrent identical fetchAll calls
+// (same resource; fetchAllStations/fetchAllVehicles take no params besides
+// `signal`, so the resource key is the whole effective-params key) share one
+// underlying page sequence. Boundary: only these two parameterless sweeps
+// dedupe — fetchStationPage (explicit paging) and the per-id GETs in
+// resolveStationNames never join a sweep. The entry is dropped as soon as
+// the sweep settles, so sequential calls refetch exactly as before (no
+// long-lived cache; a cached list/name would go stale — see
+// resolveStationNames).
+//
+// Abort design (rejected alternatives: passing one caller's signal to the
+// shared sweep — that caller's abort would cancel everyone;
+// AbortSignal.any(signals) — aborts when ANY caller aborts, same flaw;
+// never aborting the sweep — keeps fetching pages after the last caller
+// leaves): the shared sweep runs on an internal AbortController that aborts
+// only when the LAST participant's signal aborts (refcount), and each caller
+// races that shared promise against its own signal. An aborting caller
+// therefore rejects with abortError(its signal) exactly as a solo sweep does
+// today, while other participants continue unaffected. Consequence: the
+// transport no longer receives any one caller's signal; it receives the
+// shared internal signal (identical on every page of a sweep).
+const inFlightSweeps = new Map();
+
+function sharedFetchAll(key, listPage, signal) {
+  throwIfAborted(signal);
+  let entry = inFlightSweeps.get(key);
+  // A settled or internally-aborted entry whose drop microtask has not run
+  // yet must not be joined: replace it so the new caller starts fresh.
+  if (entry && (entry.settled || entry.controller.signal.aborted)) entry = undefined;
+  if (!entry) {
+    const controller = new AbortController();
+    const promise = fetchAllPages(listPage, { signal: controller.signal });
+    entry = { controller, promise, participants: new Set(), settled: false };
+    inFlightSweeps.set(key, entry);
+    const drop = () => {
+      entry.settled = true;
+      if (inFlightSweeps.get(key) === entry) inFlightSweeps.delete(key);
+    };
+    promise.then(drop, drop);
+  }
+  const participant = {};
+  entry.participants.add(participant);
+  // Signals without addEventListener (never produced by useAsync or
+  // browsers) fall back to an abort check when the sweep settles.
+  if (!signal || typeof signal.addEventListener !== 'function') {
+    return entry.promise.then(
+      (items) => {
+        entry.participants.delete(participant);
+        throwIfAborted(signal);
+        // Per-caller copy: one caller mutating its array cannot corrupt peers.
+        return items.slice();
+      },
+      (error) => {
+        entry.participants.delete(participant);
+        throw error;
+      },
+    );
+  }
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener?.('abort', onAbort);
+      entry.participants.delete(participant);
+      if (entry.participants.size === 0) entry.controller.abort(abortError(signal));
+      reject(abortError(signal));
+    };
+    const leave = () => {
+      signal.removeEventListener?.('abort', onAbort);
+      entry.participants.delete(participant);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    if (signal.aborted) {
+      onAbort();
+      return;
+    }
+    entry.promise.then(
+      (items) => {
+        if (settled) return;
+        settled = true;
+        leave();
+        try {
+          throwIfAborted(signal);
+        } catch (error) {
+          reject(error);
+          return;
+        }
+        resolve(items.slice());
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        leave();
+        reject(error);
+      },
+    );
+  });
+}
+
 export async function fetchAllStations({ signal } = {}) {
-  return fetchAllPages((args) => api.listStations(args), { signal });
+  return sharedFetchAll('stations', (args) => api.listStations(args), signal);
 }
 
 export async function fetchStationById(id, { signal } = {}) {
@@ -233,7 +333,7 @@ export async function fetchVehiclesForStation(id, { signal } = {}) {
 }
 
 export async function fetchAllVehicles({ signal } = {}) {
-  return fetchAllPages((args) => api.listVehicles(args), { signal });
+  return sharedFetchAll('vehicles', (args) => api.listVehicles(args), signal);
 }
 
 // Best-effort name lookup: an id that fails to load is simply omitted

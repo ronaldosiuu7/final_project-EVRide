@@ -290,7 +290,7 @@ describe('fetch intents', () => {
     expect(vehicleNameMap(undefined)).toEqual({});
   });
 
-  it('fetchAllStations sweeps pages until meta.total is collected, forwarding signal on every page', async () => {
+  it('fetchAllStations sweeps pages until meta.total is collected, using one shared internal signal on every page', async () => {
     const before = calls.length;
     const controller = new AbortController();
     handler = (url) => {
@@ -305,7 +305,11 @@ describe('fetch intents', () => {
     const pageCalls = calls.slice(before);
     expect(pageCalls.map((c) => new URL(c.url).searchParams.get('page'))).toEqual(['1', '2', '3']);
     expect(pageCalls.every((c) => c.url.includes('page_size=100'))).toBe(true);
-    expect(pageCalls.every((c) => c.init.signal === controller.signal)).toBe(true);
+    // Deduped sweeps run on a shared internal signal (refcounted across
+    // callers, see sharedFetchAll), not on any one caller's signal.
+    expect(pageCalls[0].init.signal).toBeDefined();
+    expect(pageCalls.every((c) => c.init.signal === pageCalls[0].init.signal)).toBe(true);
+    expect(pageCalls[0].init.signal).not.toBe(controller.signal);
   });
 
   it('fetchAllVehicles sweeps a second page when total exceeds the first', async () => {
@@ -362,6 +366,82 @@ describe('fetch intents', () => {
     handler = () => ({ status: 200, body: { data: [], meta: { total: 0, page: 1, page_size: 100 } } });
     await expect(fetchAllVehicles({ signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
     expect(calls.slice(before)).toHaveLength(0);
+  });
+
+  it('concurrent fetchAllStations calls share one underlying page sequence', async () => {
+    const before = calls.length;
+    handler = (url) => {
+      const page = Number(new URL(url).searchParams.get('page'));
+      const all = Array.from({ length: 150 }, (_, i) => ({ id: String(i + 1) }));
+      return { status: 200, body: { data: all.slice((page - 1) * 100, page * 100), meta: { total: 150, page, page_size: 100 } } };
+    };
+    const [first, second] = await Promise.all([fetchAllStations(), fetchAllStations()]);
+    expect(first).toHaveLength(150);
+    expect(second).toEqual(first);
+    // Per-caller copies: distinct arrays, equal contents.
+    expect(second).not.toBe(first);
+    const pageCalls = calls.slice(before);
+    expect(pageCalls.map((c) => new URL(c.url).searchParams.get('page'))).toEqual(['1', '2']);
+    expect(pageCalls.every((c) => c.init.signal === pageCalls[0].init.signal)).toBe(true);
+  });
+
+  it('sequential fetchAllStations calls refetch (no long-lived cache)', async () => {
+    const before = calls.length;
+    handler = () => ({ status: 200, body: { data: [{ id: '7' }], meta: { total: 1, page: 1, page_size: 100 } } });
+    await expect(fetchAllStations()).resolves.toEqual([{ id: '7' }]);
+    await expect(fetchAllStations()).resolves.toEqual([{ id: '7' }]);
+    expect(calls.slice(before)).toHaveLength(2);
+  });
+
+  it('stations and vehicles sweeps do not dedupe against each other', async () => {
+    const before = calls.length;
+    handler = (url) => (url.includes('/vehicles')
+      ? { status: 200, body: { data: [{ id: 'v1' }], meta: { total: 1, page: 1, page_size: 100 } } }
+      : { status: 200, body: { data: [{ id: 's1' }], meta: { total: 1, page: 1, page_size: 100 } } });
+    const [stations, vehicles] = await Promise.all([fetchAllStations(), fetchAllVehicles()]);
+    expect(stations).toEqual([{ id: 's1' }]);
+    expect(vehicles).toEqual([{ id: 'v1' }]);
+    const requests = calls.slice(before);
+    expect(requests).toHaveLength(2);
+    expect(requests.filter((c) => c.url.includes('/stations?'))).toHaveLength(1);
+    expect(requests.filter((c) => c.url.includes('/vehicles'))).toHaveLength(1);
+  });
+
+  it('aborting one of two concurrent callers rejects only that caller; the other completes the shared sweep', async () => {
+    const before = calls.length;
+    const controller = new AbortController();
+    handler = (url) => {
+      const page = Number(new URL(url).searchParams.get('page'));
+      // Abort on page 2: by then the second caller has joined the sweep.
+      if (page === 2) controller.abort();
+      const all = Array.from({ length: 150 }, (_, i) => ({ id: String(i + 1) }));
+      return { status: 200, body: { data: all.slice((page - 1) * 100, page * 100), meta: { total: 150, page, page_size: 100 } } };
+    };
+    const aborting = fetchAllStations({ signal: controller.signal });
+    const surviving = fetchAllStations();
+    await expect(aborting).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(surviving).resolves.toHaveLength(150);
+    // Exactly one shared sequence (pages 1 and 2, once each).
+    expect(calls.slice(before).map((c) => new URL(c.url).searchParams.get('page'))).toEqual(['1', '2']);
+  });
+
+  it('a caller joining after the sole caller aborted the shared sweep starts a fresh sweep', async () => {
+    const before = calls.length;
+    const controller = new AbortController();
+    handler = (url) => {
+      const page = Number(new URL(url).searchParams.get('page'));
+      if (page === 1) controller.abort();
+      const all = Array.from({ length: 150 }, (_, i) => ({ id: String(i + 1) }));
+      return { status: 200, body: { data: all.slice((page - 1) * 100, page * 100), meta: { total: 150, page, page_size: 100 } } };
+    };
+    // The handler aborts `controller` synchronously during page 1 of the
+    // first call, before the second call below runs in the same tick.
+    const aborting = fetchAllStations({ signal: controller.signal });
+    const fresh = fetchAllStations();
+    await expect(aborting).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(fresh).resolves.toHaveLength(150);
+    // First sweep died after page 1; the fresh sweep re-requested pages 1-2.
+    expect(calls.slice(before).map((c) => new URL(c.url).searchParams.get('page'))).toEqual(['1', '1', '2']);
   });
 
   it('fetchVehiclesForStation returns items', async () => {

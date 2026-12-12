@@ -76,7 +76,9 @@ function getChannel() {
         // different account: a leftover tab on a shared browser would
         // otherwise start acting as whoever signed in elsewhere.
         const grantId = data.grant?.user?.id != null ? String(data.grant.user.id) : null;
-        if (currentId && grantId && currentId !== grantId) return;
+        // A signed-in tab must never adopt a user-less grant: there is no way
+        // to tell it belongs to this account, so it reads as a mismatch.
+        if (currentId && currentId !== grantId) return;
         if (!grantId && state.epoch && data.epoch && data.epoch !== state.epoch) return;
         applyGrant(data.grant, false);
       } else if (data.type === 'logout') {
@@ -85,6 +87,9 @@ function getChannel() {
         // keep acting as a user who signed out elsewhere, and logging out
         // one account must never kill a different account's tab.
         const logoutId = data.userId != null ? String(data.userId) : null;
+        // A tab that never held a grant must not be able to log peers out:
+        // both identifiers null means the sender owned no session to end.
+        if (!logoutId && !data.epoch) return;
         if (logoutId && currentId) {
           if (logoutId === currentId) clearSession(false);
         } else if (!data.epoch || !state.epoch || data.epoch === state.epoch) {
@@ -105,28 +110,41 @@ function withAuthLock(task) {
 
 function applyGrant(grant, broadcast = true) {
   if (!grant?.access_token) throw new ApiError(401, 'SESSION_INVALID', 'Phiên đăng nhập không hợp lệ.');
+  const previousUserId = state.user?.id != null ? String(state.user.id) : null;
+  const nextUserId = grant.user?.id != null ? String(grant.user.id) : null;
   state.accessToken = grant.access_token;
   state.sessionId = grant.session_id || state.sessionId || null;
   state.user = grant.user || state.user || null;
   state.epoch = state.epoch || readMeta().epoch || randomEpoch();
   state.status = 'authenticated';
+  // Intents belong to the previous account: a different account signing in
+  // (directly, or adopted here with no prior user) must never reuse them.
+  if (nextUserId && nextUserId !== previousUserId) clearAllIntents();
   writeMeta({ session_id: state.sessionId, epoch: state.epoch, logged_out: false });
   emit();
   if (broadcast) getChannel()?.postMessage({ type: 'session', tabId: TAB_ID, epoch: state.epoch, grant });
 }
 
-function clearSession(broadcast = true) {
-  const previousEpoch = state.epoch;
-  const previousUserId = state.user?.id ?? null;
+function resetSessionState() {
   state.accessToken = null;
   state.user = null;
   state.sessionId = null;
   state.epoch = null;
   state.status = 'anonymous';
+}
+
+function clearSession(broadcast = true) {
+  const previousEpoch = state.epoch;
+  const previousUserId = state.user?.id ?? null;
+  resetSessionState();
   clearAllIntents();
   try { localStorage.setItem(SESSION_KEY, JSON.stringify({ logged_out: true })); } catch { /* storage disabled */ }
   emit();
-  if (broadcast) getChannel()?.postMessage({ type: 'logout', tabId: TAB_ID, epoch: previousEpoch, userId: previousUserId });
+  // A tab that never held a grant (both identifiers null) owns no session to
+  // end, so it must not broadcast a logout that peers would accept.
+  if (broadcast && (previousEpoch != null || previousUserId != null)) {
+    getChannel()?.postMessage({ type: 'logout', tabId: TAB_ID, epoch: previousEpoch, userId: previousUserId });
+  }
 }
 
 // Serializers should return strings; coerce stray numeric ids so JS never treats them as numbers.
@@ -220,10 +238,25 @@ async function rawRequest(path, options = {}) {
 // Best-effort user sync. Uses rawRequest (not request) to avoid refresh recursion.
 async function syncUser() {
   if (!state.accessToken) return;
+  const identity = {
+    accessToken: state.accessToken,
+    sessionId: state.sessionId,
+    epoch: state.epoch,
+    userId: state.user?.id != null ? String(state.user.id) : null,
+  };
   try {
     const result = await rawRequest('/users/me', { auth: true });
     const user = result?.data;
     if (user && typeof user === 'object' && user.id) {
+      // Discard if the session or user changed while the request was in
+      // flight (logout, a different account adopted, a peer rotation):
+      // the response describes the old identity, not the current one.
+      if (state.accessToken !== identity.accessToken
+        || state.sessionId !== identity.sessionId
+        || state.epoch !== identity.epoch) return;
+      const currentId = state.user?.id != null ? String(state.user.id) : null;
+      if (identity.userId && identity.userId !== currentId) return;
+      if (currentId && String(user.id) !== currentId) return;
       state.user = user;
       emit();
     }
@@ -232,6 +265,8 @@ async function syncUser() {
 
 export function applyUser(user) {
   if (!user || typeof user !== 'object') return;
+  const currentId = state.user?.id != null ? String(state.user.id) : null;
+  if (currentId && user.id != null && String(user.id) !== currentId) return;
   state.user = user;
   emit();
 }
@@ -319,11 +354,36 @@ async function request(path, options = {}) {
 
 function refreshSession() {
   if (refreshPromise) return refreshPromise;
+  // Join the channel before waiting on the lock so a peer rotation or logout
+  // broadcast raised while we wait is adopted (or clears us) instead of missed.
+  getChannel();
   const tokenBeforeLock = state.accessToken;
+  const sessionIdBeforeLock = state.sessionId || readMeta().session_id || null;
+  const epochBeforeLock = state.epoch || readMeta().epoch || null;
   refreshPromise = withAuthLock(async () => {
     // Another tab may have rotated the session while we waited for the lock.
     if (state.accessToken && state.accessToken !== tokenBeforeLock) {
       return { access_token: state.accessToken, session_id: state.sessionId, user: state.user };
+    }
+    // Recheck fresh meta too: a broadcast may have been missed (no channel,
+    // or a peer that wrote meta without this tab ever joining in time).
+    const freshMeta = readMeta();
+    if (freshMeta.logged_out) {
+      clearSession(false);
+      throw new ApiError(401, 'SESSION_INVALID', 'Không tìm thấy phiên đăng nhập.');
+    }
+    const sessionChanged = sessionIdBeforeLock && freshMeta.session_id
+      && String(freshMeta.session_id) !== String(sessionIdBeforeLock);
+    const epochChanged = epochBeforeLock && freshMeta.epoch
+      && String(freshMeta.epoch) !== String(epochBeforeLock);
+    if (sessionChanged || epochChanged) {
+      // A fresher session exists in meta but its grant was not adopted here:
+      // never POST a refresh pinned to the stale session, and never wipe the
+      // fresher meta. Settle locally to anonymous instead.
+      resetSessionState();
+      clearAllIntents();
+      emit();
+      throw new ApiError(401, 'SESSION_INVALID', 'Phiên đăng nhập đã thay đổi.');
     }
     const sessionId = state.sessionId || readMeta().session_id;
     if (!sessionId) {
@@ -479,8 +539,13 @@ export const api = {
   chat: (message, options = {}) => request('/chatbot/messages', { method: 'POST', body: { message }, auth: true, ...options }),
   refresh: refreshSession,
   restore: async () => {
+    // Join before any refresh below waits on the auth lock.
+    getChannel();
     const meta = readMeta();
     if (meta.logged_out || !meta.session_id) {
+      // Intents from a previous account in this tab (e.g. before a reload)
+      // must not survive into the next account that signs in here.
+      clearAllIntents();
       state.status = 'anonymous';
       emit();
       return;

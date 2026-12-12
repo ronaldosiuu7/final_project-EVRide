@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api } from '../../lib/api.js';
-import { useRentals, useTicketAttachments, useTicketDetail, useTickets } from '../../lib/customerResources.js';
+import { api, getSnapshot } from '../../lib/api.js';
+import { invalidateForEvent, useRentals, useTicketAttachments, useTicketDetail, useTickets } from '../../lib/customerResources.js';
 import { formatDateTime } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
@@ -200,6 +200,20 @@ export function TicketForm({ mode, rentals, onCreated, initialRentalId = '' }) {
       setErrors({ description: 'Vui lòng mô tả sự cố để nhân viên tiếp nhận đúng.' });
       return;
     }
+    // Identity continuity across awaited steps: abort the chain instead of
+    // continuing the previous account's flow under a replaced session.
+    const startSnapshot = getSnapshot();
+    const identity = {
+      userId: startSnapshot.user?.id != null ? String(startSnapshot.user.id) : null,
+      sessionId: startSnapshot.sessionId,
+      epoch: startSnapshot.epoch,
+    };
+    const isSameIdentity = () => {
+      const snapshot = getSnapshot();
+      return (snapshot.user?.id != null ? String(snapshot.user.id) : null) === identity.userId
+        && snapshot.sessionId === identity.sessionId
+        && snapshot.epoch === identity.epoch;
+    };
     setBusy(true);
     setErrors({});
     setNotice('');
@@ -221,9 +235,12 @@ export function TicketForm({ mode, rentals, onCreated, initialRentalId = '' }) {
       } else {
         payload = { title: title.trim(), description: description.trim() };
       }
+      if (!isSameIdentity()) { setNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return; }
       const { data } = await api.createTicket(rentalId, payload);
+      if (!isSameIdentity()) { setNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return; }
       if (file) {
         const fileId = await uploadImage(file);
+        if (!isSameIdentity()) { setNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return; }
         await api.attachTicketEvidence(fileId, { purpose: 'TICKET_EVIDENCE', support_ticket_id: String(data.id) });
       }
       if (incident) {
@@ -232,8 +249,11 @@ export function TicketForm({ mode, rentals, onCreated, initialRentalId = '' }) {
       } else {
         setTitle(''); setDescription(''); setFile(null);
         setNotice('Đã gửi ticket hỗ trợ.');
-        onCreated?.();
       }
+      // Both modes create a ticket, so both notify exactly once here (after
+      // the full create + evidence chain succeeded); an incident report
+      // must reach the ticket list just like a normal ticket.
+      onCreated?.();
     } catch (err) {
       const fields = err?.fieldErrors ?? {};
       if (Object.keys(fields).length) setErrors(fields);
@@ -304,7 +324,7 @@ function TicketsTab({ rentals, onCreate, initialRentalId = '' }) {
       <section className="wal-card">
         <h2>Tạo ticket mới</h2>
         <p className="wal-hint">Backend không có trường danh mục; hãy ghi rõ chủ đề và mô tả. Ticket gắn với một chuyến thuê.</p>
-        <TicketForm mode="ticket" rentals={rentals} initialRentalId={initialRentalId} onCreated={() => { ticketsQuery.reload(); onCreate?.(); }} />
+        <TicketForm mode="ticket" rentals={rentals} initialRentalId={initialRentalId} onCreated={() => { invalidateForEvent('ticket-created'); onCreate?.(); }} />
       </section>
 
       <section className="wal-card">
@@ -354,7 +374,7 @@ function IncidentTab({ rentals, onOpenTickets, initialRentalId = '' }) {
     <section className="wal-card">
       <h2>Báo cáo sự cố qua ticket</h2>
       <p className="wal-alert">Backend không có endpoint cho khách tạo hồ sơ sự cố trực tiếp. Báo cáo được gửi dưới dạng ticket kèm ảnh; nhân viên STAFF/MANAGER sẽ tiếp nhận.</p>
-      <TicketForm mode="incident" rentals={rentals} initialRentalId={initialRentalId} />
+      <TicketForm mode="incident" rentals={rentals} initialRentalId={initialRentalId} onCreated={() => invalidateForEvent('ticket-created')} />
       <button type="button" className="rent-secondary" onClick={onOpenTickets}>Xem ticket của tôi</button>
       {!rentals.length && <p className="wal-hint">Chưa có chuyến để báo cáo. <Link to="/app/history">Xem lịch sử chuyến</Link></p>}
     </section>

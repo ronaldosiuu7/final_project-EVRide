@@ -6,6 +6,7 @@ import { TicketForm } from './SupportPage.jsx';
 
 const RENTALS = [{ id: 'r1', vehicle_name: 'VinFast Evo' }];
 const calls = [];
+let handlerOverride = null;
 
 function json(status, body) {
   return new Response(JSON.stringify(body), {
@@ -31,7 +32,7 @@ beforeAll(async () => {
   localStorage.clear();
   restoreTransport = setTransportForTests(async (url, init) => {
     calls.push({ url, init });
-    return defaultHandler(url, init);
+    return handlerOverride ? handlerOverride(url, init) : defaultHandler(url, init);
   });
   // Authenticated intents refresh the session when no token is held; sign in
   // through the same transport seam (as lib/api.test.js does) and reset calls.
@@ -168,6 +169,78 @@ describe('TicketForm', () => {
       });
     } finally {
       restoreGeo();
+    }
+  });
+
+  it('aborts the evidence chain when identity changes after ticket creation', async () => {
+    const onCreated = vi.fn();
+    let resolveTicket;
+    const ticketGate = new Promise((resolve) => {
+      resolveTicket = () => resolve(json(200, { data: { id: 't1' } }));
+    });
+    handlerOverride = (url) => {
+      if (url.includes('/support-tickets')) return ticketGate;
+      if (url.includes('/auth/login')) {
+        return json(200, { data: { access_token: 'tokB', session_id: 's2', user: { id: '2', role: 'CUSTOMER' } } });
+      }
+      if (url.includes('/users/me')) return json(200, { data: { id: '2', role: 'CUSTOMER' } });
+      return json(200, { data: null });
+    };
+    try {
+      const { container } = render(<TicketForm mode="ticket" rentals={RENTALS} onCreated={onCreated} />);
+
+      fireEvent.change(screen.getByLabelText('Chủ đề'), { target: { value: 'Hỏi' } });
+      fireEvent.change(screen.getByLabelText('Mô tả'), { target: { value: 'Mô tả' } });
+      const evidence = new File(['x'], 'evidence.png', { type: 'image/png' });
+      fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [evidence] } });
+      submitForm(container);
+      await waitFor(() => expect(calls.some((call) => call.url.includes('/support-tickets'))).toBe(true));
+
+      // A different account signs in while ticket creation is still pending.
+      await api.login({ email: 'b@b.c', password: 'secret' });
+      resolveTicket();
+
+      expect(await screen.findByText('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.')).not.toBeNull();
+      expect(calls.some((call) => call.url.includes('/files/upload'))).toBe(false);
+      expect(calls.some((call) => call.url.includes('/attachments'))).toBe(false);
+      expect(onCreated).not.toHaveBeenCalled();
+    } finally {
+      handlerOverride = null;
+    }
+  });
+
+  it('incident mode fires onCreated exactly once after a successful report', async () => {
+    const onCreated = vi.fn();
+    const { container } = render(<TicketForm mode="incident" rentals={RENTALS} onCreated={onCreated} />);
+
+    fireEvent.change(screen.getByLabelText('Mô tả'), { target: { value: ' Xe hết pin ' } });
+    submitForm(container);
+
+    expect(await screen.findByText('Đã gửi báo cáo sự cố dưới dạng ticket. Nhân viên sẽ tiếp nhận.')).not.toBeNull();
+    expect(paths()).toEqual(['/rentals/r1/support-tickets']);
+    expect(onCreated).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('Mô tả').value).toBe('');
+  });
+
+  it('incident mode does not fire onCreated when ticket creation fails', async () => {
+    const onCreated = vi.fn();
+    handlerOverride = (url) => {
+      if (url.includes('/support-tickets')) {
+        return json(500, { error: { code: 'SERVER', message: 'Máy chủ lỗi' } });
+      }
+      return json(200, { data: null });
+    };
+    try {
+      const { container } = render(<TicketForm mode="incident" rentals={RENTALS} onCreated={onCreated} />);
+
+      fireEvent.change(screen.getByLabelText('Mô tả'), { target: { value: ' Xe hết pin ' } });
+      submitForm(container);
+
+      expect(await screen.findByText('Máy chủ lỗi')).not.toBeNull();
+      expect(paths()).toEqual(['/rentals/r1/support-tickets']);
+      expect(onCreated).not.toHaveBeenCalled();
+    } finally {
+      handlerOverride = null;
     }
   });
 });

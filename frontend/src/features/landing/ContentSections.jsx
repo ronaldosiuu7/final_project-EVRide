@@ -281,13 +281,16 @@ export function PricingSection({ vehicles, loading = false, error = null, onRetr
 }
 
 export function PromotionsSection() {
-  const { status, openAuth } = useAuth();
+  const { status, user, openAuth } = useAuth();
   const [claimNotice, setClaimNotice] = useState(null);
   const [claiming, setClaiming] = useState(null);
+  // ownerKey: this section stays mounted across logout -> login as another
+  // user, so the previous owner's codes must not render (claimable) while
+  // the new owner's fetch is loading or after it fails.
   const promotionsQuery = useAsync(
     ({ signal }) => api.promotions(undefined, { signal }),
     [status],
-    { enabled: status === 'authenticated' },
+    { enabled: status === 'authenticated', ownerKey: user?.id ?? null },
   );
   const state = {
     loading: promotionsQuery.loading,

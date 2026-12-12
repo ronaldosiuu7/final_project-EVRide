@@ -172,6 +172,16 @@ export function formatElapsedClock(totalSeconds) {
   return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
 }
 
+// Compact variant for the overview live pill: the leading hours field is
+// omitted while under an hour (`24:18`, becoming `01:24:18` at one hour).
+// Validation/flooring stay canonical via formatElapsedClock — invalid,
+// negative, or non-number input is null, never a clamped `00:00`.
+export function formatElapsedPillClock(totalSeconds) {
+  const clock = formatElapsedClock(totalSeconds);
+  if (clock === null) return null;
+  return clock.startsWith('00:') ? clock.slice(3) : clock;
+}
+
 // Display-only range estimate: no range field exists on the vehicle contract,
 // so this derives ~0.68 km per battery percent (86% ≈ 58 km, 100% ≈ 68 km).
 export const RANGE_KM_PER_BATTERY_PERCENT = 0.68;

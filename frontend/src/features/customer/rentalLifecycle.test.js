@@ -11,6 +11,7 @@ import {
   estimateFareVnd,
   estimateRangeKm,
   formatElapsedClock,
+  formatElapsedPillClock,
   formatHoldCountdown,
   holdRemainingMs,
   isActiveRentalStatus,
@@ -289,6 +290,22 @@ describe('live-trip telemetry helpers', () => {
     expect(formatElapsedClock(-1)).toBeNull();
     expect(formatElapsedClock(Number.NaN)).toBeNull();
     expect(formatElapsedClock(undefined)).toBeNull();
+  });
+
+  it('formats the compact pill clock: hours omitted under one hour, canonical validation', () => {
+    expect(formatElapsedPillClock(0)).toBe('00:00');
+    expect(formatElapsedPillClock(59)).toBe('00:59');
+    expect(formatElapsedPillClock(1458)).toBe('24:18');
+    expect(formatElapsedPillClock(3599)).toBe('59:59');
+    expect(formatElapsedPillClock(3600)).toBe('01:00:00');
+    expect(formatElapsedPillClock(3661.9)).toBe('01:01:01');
+    expect(formatElapsedPillClock(-1)).toBeNull();
+    expect(formatElapsedPillClock(Number.NaN)).toBeNull();
+    expect(formatElapsedPillClock(undefined)).toBeNull();
+    expect(formatElapsedPillClock(null)).toBeNull();
+    // Seconds are never coerced, exactly as formatElapsedClock.
+    expect(formatElapsedPillClock('600')).toBeNull();
+    expect(formatElapsedPillClock(Infinity)).toBeNull();
   });
 
   it('estimates fare like the server quote: flat 30 min, extra minutes rounded up', () => {

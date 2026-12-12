@@ -7,12 +7,15 @@ import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
 import { useVehicleGate } from '../../lib/vehicleGate.js';
 import {
+  applyStationFilter,
   directionsUrlForStation,
   fetchAllStations,
   fetchAllVehicles,
   fetchVehiclesForStation,
   normalizeText,
   photoForVehicle,
+  searchStationsByText,
+  sortStationsByDistance,
 } from '../catalog/stationCatalog.js';
 import { requiredBalanceForVehicle } from '../catalog/vehiclePricing.js';
 import StationMap from '../map/StationMap.jsx';
@@ -94,24 +97,25 @@ export default function StationMapPage() {
   }, []);
 
   const visibleStations = useMemo(() => {
-    const term = normalizeText(query);
-    let list = stations;
-    if (term) {
-      list = list.filter((station) => normalizeText(`${station.name || ''} ${station.address || ''}`).includes(term));
-    }
+    // Canonical text search; it returns [] for an empty normalized term, so
+    // keep the unfiltered list when the query normalizes to ''.
+    let list = normalizeText(query) ? searchStationsByText(stations, query) : stations;
     if (activeFilter === 'pin80') {
-      list = list.filter((station) => (
-        allVehiclesQuery.data
-          ? highBatteryStationIds.has(String(station.id))
-          : Number(station.available_vehicle_count) > 0
-      ));
+      // Genuine divergence from the canonical predicate: pin80 is a
+      // fleet-level join (a station with an AVAILABLE vehicle over 80%
+      // battery, above), which stationFilterPredicate cannot express from
+      // station counts alone. Without fleet data yet, fall back to the
+      // canonical has-available-vehicles predicate (previous behavior).
+      list = allVehiclesQuery.data
+        ? list.filter((station) => highBatteryStationIds.has(String(station.id)))
+        : applyStationFilter(list, { hasAvailableVehicles: true });
     } else if (activeFilter === 'charging') {
-      list = list.filter((station) => Number(station.available_spaces) > 0);
+      list = applyStationFilter(list, { hasReturnSpace: true });
     }
-    if (activeFilter === 'nearest' && userPosition) {
-      list = [...list].sort((a, b) => (
-        (haversine(userPosition, toLatLng(a)) ?? Infinity) - (haversine(userPosition, toLatLng(b)) ?? Infinity)
-      ));
+    // Canonical nearest-sort takes the user position as its reference and
+    // leaves the order unchanged when there is none (previous behavior).
+    if (activeFilter === 'nearest') {
+      list = sortStationsByDistance(list, userPosition);
     }
     return list;
   }, [stations, query, activeFilter, userPosition, highBatteryStationIds, allVehiclesQuery.data]);

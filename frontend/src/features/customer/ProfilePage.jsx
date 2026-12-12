@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { api } from '../../lib/api.js';
-import { invalidateDocuments, useDocuments } from '../../lib/customerResources.js';
+import { api, getSnapshot } from '../../lib/api.js';
+import { invalidateForEvent, useDocuments } from '../../lib/customerResources.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
@@ -128,9 +128,28 @@ export default function ProfilePage() {
     if (key === 'front') setFrontFile(file); else setBackFile(file);
   };
 
+  // Identity continuity across awaited steps: if the signed-in account or
+  // session changes mid-chain (another tab), abort instead of continuing
+  // the previous account's multi-step flow under the new session.
+  const captureIdentity = () => {
+    const snapshot = getSnapshot();
+    return {
+      userId: snapshot.user?.id != null ? String(snapshot.user.id) : null,
+      sessionId: snapshot.sessionId,
+      epoch: snapshot.epoch,
+    };
+  };
+  const isSameIdentity = (identity) => {
+    const snapshot = getSnapshot();
+    return (snapshot.user?.id != null ? String(snapshot.user.id) : null) === identity.userId
+      && snapshot.sessionId === identity.sessionId
+      && snapshot.epoch === identity.epoch;
+  };
+
   const submitDocument = async (event) => {
     event.preventDefault();
     if (uploadBusy) return;
+    const identity = captureIdentity();
     const local = {};
     if (!docNumber.trim()) local.document_number = 'Vui lòng nhập số giấy tờ.';
     if (!frontFile && !uploaded.front) local.front_file_id = 'Vui lòng chọn ảnh mặt trước.';
@@ -145,11 +164,13 @@ export default function ProfilePage() {
       if (!front) {
         setUploadStage('Đang tải ảnh mặt trước…');
         front = await uploadImage(frontFile);
+        if (!isSameIdentity(identity)) { showNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return; }
         setUploaded((current) => ({ ...current, front }));
       }
       if (!back) {
         setUploadStage('Đang tải ảnh mặt sau…');
         back = await uploadImage(backFile);
+        if (!isSameIdentity(identity)) { showNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return; }
         setUploaded((current) => ({ ...current, back }));
       }
       setUploadStage('Đang lưu giấy tờ…');
@@ -165,7 +186,7 @@ export default function ProfilePage() {
       setDocNumber(''); setBirthDate(''); setExpiresOn(''); setFrontFile(null); setBackFile(null);
       setUploadErrors({});
       showNotice('Đã nộp giấy tờ. Trạng thái sẽ chuyển sang Chờ duyệt.');
-      invalidateDocuments();
+      invalidateForEvent('document-submitted');
     } catch (error) {
       const fields = error?.fieldErrors ?? {};
       if (Object.keys(fields).length) setUploadErrors(fields);
@@ -202,6 +223,7 @@ export default function ProfilePage() {
   const submitPassword = async (event) => {
     event.preventDefault();
     if (passBusy) return;
+    const identity = captureIdentity();
     setPassErrors({});
     const local = {};
     if (!currentPassword) local.current_password = 'Vui lòng nhập mật khẩu hiện tại.';
@@ -216,6 +238,8 @@ export default function ProfilePage() {
     setPassBusy(true);
     try {
       await api.changePassword({ current_password: currentPassword, new_password: newPassword });
+      // Never sign out (or navigate) a session that replaced ours mid-flight.
+      if (!isSameIdentity(identity)) { showNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return; }
       setCurrentPassword(''); setNewPassword(''); setConfirmPassword('');
       showNotice('Đã đổi mật khẩu. Vui lòng đăng nhập lại.');
       try { await signOut(); } catch { /* backend already revoked the session */ }

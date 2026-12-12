@@ -7,8 +7,9 @@ import { useAsync } from './useAsync.js';
 // (list/detail/attachments). Sits above useAsync (whose contract is
 // untouched): useAsync still owns per-component loading/error/previous-data
 // state, this module owns the keyed cache, in-flight dedupe and explicit
-// invalidation. Mutations stay in pages (ADR-0001); pages call invalidate*
-// after their own mutations.
+// invalidation. Mutations stay in pages (ADR-0001); pages call the grouped
+// invalidateForEvent (or a granular invalidate* for non-event refreshes)
+// only after their own mutation succeeds.
 //
 // Deliberately EXCLUDED (caching semantics would be wrong, do not force in):
 // - GPS latest/history (RentalsPage): live in-trip telemetry. A cached
@@ -22,6 +23,20 @@ import { useAsync } from './useAsync.js';
 //   change and could replay an expired URL; it has no concurrent subscribers
 //   to dedupe. Stays an imperative api call in the page.
 //
+// Promotions deliberately stay OUT of this store (reload-local useAsync at
+// the landing ContentSections, CustomerPages overview and WalletPage):
+// - The landing section is mounted across logout -> login as another user
+//   and already guards that with useAsync ownerKey (Candidate 2); the two
+//   customer pages unmount on sign-out navigation. Pulling promotions in
+//   would churn that just-landed wiring for no invalidation gain.
+// - No domain event below busts promotions: the only promotions mutation
+//   (landing claim) already reloads its own query on success, and no
+//   pairing tuple at any mutation site includes them. Deletion test:
+//   moving them into the store would delete only three identical
+//   `api.promotions` loaders while adding a fetcher, a hook and owner
+//   wiring — locality gained: none. Revisit only if an event must bust
+//   promotions.
+//
 // Cache keys are `${resource}|${ownerId}|${params}`. Including the owner
 // namespaces entries per account, and setOwner() additionally clears
 // everything (and aborts in-flight fetches) when the signed-in user
@@ -29,7 +44,11 @@ import { useAsync } from './useAsync.js';
 // resolution from the previous owner cannot repopulate the cache.
 // Errors are not cached: a failed fetch evicts the entry so the next
 // subscriber retries, while already-mounted hooks keep previous data
-// via useAsync.
+// via useAsync for same-owner refetches. On an owner change the store
+// notify below only bumps the epoch (a retaining refetch), so useEntry
+// also passes the store owner as useAsync's ownerKey: retained hook
+// state is then cleared on owner change instead of rendering the
+// previous owner's data during the new owner's loading/error.
 
 function stableStringify(value) {
   if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
@@ -145,7 +164,7 @@ export function createCustomerResourceStore(fetchers) {
       () => fetchEntry(resource, JSON.parse(paramsKey)),
       [resource, paramsKey],
     );
-    const query = useAsync(loader, [paramsKey, epoch], { enabled });
+    const query = useAsync(loader, [paramsKey, epoch], { enabled, ownerKey: ownerId });
 
     // Reload-through-resource: invalidating own key refetches every
     // subscriber of it (layout included) with one deduped fetch.
@@ -185,6 +204,34 @@ export function createCustomerResourceStore(fetchers) {
   const invalidateDetail = (resource, id) =>
     (id === undefined ? invalidate(resource) : invalidate(resource, detailParams(id)));
 
+  // Domain-event grouped invalidation: the post-mutation pairing tuples
+  // that pages used to hand-write stay local to this read store (the pages
+  // still own the mutations and fire the event only after success — never
+  // on failure or identity-abort paths; ADR-0001). Each entry busts every
+  // cached variant of its resources, exactly like the granular calls it
+  // replaces. Manual refresh-all call sites (overview/layout reloads) are
+  // not domain events and keep the granular invalidators below.
+  // Review submission deliberately has NO event: HistoryPage's ReviewBlock
+  // intentionally does not invalidate after a successful review (see the
+  // comment there), so no 'review-submitted' entry exists.
+  // An unknown event name is a safe no-op returning false: a typo must
+  // never throw into a page's already-committed success path. Known
+  // events return true.
+  const DOMAIN_EVENT_RESOURCES = {
+    'rental-created': ['rentals', 'wallet'],
+    'rental-cancelled': ['rentals', 'wallet'],
+    'rental-expired': ['rentals', 'wallet'],
+    'wallet-topped-up': ['wallet', 'walletTransactions'],
+    'ticket-created': ['tickets'],
+    'document-submitted': ['documents'],
+  };
+  function invalidateForEvent(eventName) {
+    const resources = DOMAIN_EVENT_RESOURCES[eventName];
+    if (!resources) return false;
+    resources.forEach((resource) => invalidate(resource));
+    return true;
+  }
+
   return {
     useWallet,
     useRentals,
@@ -215,6 +262,7 @@ export function createCustomerResourceStore(fetchers) {
         ? undefined
         : { owner_type: 'SUPPORT_TICKET', owner_id: String(ticketId) },
     ),
+    invalidateForEvent,
     clear: () => setOwner(null),
   };
 }
@@ -256,3 +304,4 @@ export const invalidateReview = customerResources.invalidateReview;
 export const invalidateTickets = customerResources.invalidateTickets;
 export const invalidateTicketDetail = customerResources.invalidateTicketDetail;
 export const invalidateTicketAttachments = customerResources.invalidateTicketAttachments;
+export const invalidateForEvent = customerResources.invalidateForEvent;

@@ -3,14 +3,14 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api.js';
 import { useAsync } from '../../lib/useAsync.js';
 import { useSubmit } from '../../lib/useSubmit.js';
-import { invalidateRentals, invalidateWallet, useInvoice, useRentals, useWallet } from '../../lib/customerResources.js';
+import { invalidateForEvent, useInvoice, useRentals, useWallet } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
 import StationMap from '../map/StationMap.jsx';
 import { directionsUrlForStation, fetchAllStations, fetchStationById, fetchStationPage, fetchVehiclesForStation, photoForVehicle } from '../catalog/stationCatalog.js';
 import { requiredBalanceForVehicle } from '../catalog/vehiclePricing.js';
-import { formatDistance, haversine, toLatLng } from '../map/mapUtils.js';
+import { formatDistance, haversine, toLatLng, trailDistanceMeters } from '../map/mapUtils.js';
 import { Photo } from '../../lib/primitives.jsx';
 import { HoldCountdown, InvoiceSummary, StatusBadge } from './shared.jsx';
 import { RETURN_CHECKLIST_STEPS, buildQuoteBreakdown, estimateFareVnd, estimateRangeKm, formatElapsedClock, isIncidentRentalStatus, labelForRentalStatus, messageForRentalError, selectActiveRental, stepIndexForStatus, useHoldCountdown } from './rentalLifecycle.js';
@@ -196,24 +196,10 @@ export default function RentalsPage() {
     [rental?.id],
     { enabled: Boolean(rental?.id) && (tripStatus === 'IN_RENT' || tripStatus === 'RETURN_PENDING') },
   );
-  const gpsDistanceMeters = useMemo(() => {
-    const points = Array.isArray(gpsHistoryQuery.data) ? gpsHistoryQuery.data : [];
-    let total = 0;
-    let prev = null;
-    let counted = false;
-    points.forEach((point) => {
-      const lat = Number(point?.latitude);
-      const lng = Number(point?.longitude);
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-      const cursor = [lat, lng];
-      if (prev) {
-        const step = haversine(prev, cursor);
-        if (step != null) { total += step; counted = true; }
-      }
-      prev = cursor;
-    });
-    return counted ? total : null;
-  }, [gpsHistoryQuery.data]);
+  const gpsDistanceMeters = useMemo(
+    () => trailDistanceMeters(gpsHistoryQuery.data),
+    [gpsHistoryQuery.data],
+  );
 
   // Nearest valid return stations for the drop-off rail + return dialog.
   const returnStationsQuery = useAsync(
@@ -284,8 +270,7 @@ export default function RentalsPage() {
         { vehicle_id: String(targetVehicle), pickup_station_id: String(pickupStation) },
         { scope: `rental:${targetVehicle}` },
       );
-      invalidateRentals();
-      invalidateWallet();
+      invalidateForEvent('rental-created');
       setMessage({ text: 'Đã giữ xe 30 phút. Vui lòng đến trạm nhận xe.', tone: 'success' });
     } catch (error) {
       const conflict = messageForRentalError(error);
@@ -305,8 +290,7 @@ export default function RentalsPage() {
     try {
       await api.cancelRental(rental.id);
       setCancelOpen(false);
-      invalidateRentals();
-      invalidateWallet();
+      invalidateForEvent('rental-cancelled');
     } catch (error) {
       setMessage({ text: error?.message || 'Không hủy được lượt giữ.', tone: 'error' });
     } finally {
@@ -333,7 +317,7 @@ export default function RentalsPage() {
   const rangeKm = estimateRangeKm(batteryPercent ?? undefined);
   const holdCountdown = useHoldCountdown(
     status === 'RESERVED' ? rental?.expires_at : null,
-    { onExpired: () => { invalidateRentals(); invalidateWallet(); } },
+    { onExpired: () => invalidateForEvent('rental-expired') },
   );
   const vehicleTitle = [rental?.vehicle_model_snapshot || vehicleDetail?.model, rental?.vehicle_name || vehicleDetail?.name]
     .filter(Boolean)
@@ -549,7 +533,7 @@ export default function RentalsPage() {
             </span>
             <span className="rent-muted">Giữ xe 30 phút</span>
           </div>
-          <HoldCountdown variant="timer" expiresAt={rental.expires_at} onExpired={() => { invalidateRentals(); invalidateWallet(); }} />
+          <HoldCountdown variant="timer" expiresAt={rental.expires_at} onExpired={() => invalidateForEvent('rental-expired')} />
           <div className="rent-vehicle-id">
             <Photo className="rent-vehicle-photo" src={photoForVehicle(vehicleDetail || rental.vehicle_id)} alt={vehicleTitle} ratio="4 / 3" />
             <div className="rent-vehicle-copy">

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api.js';
 import { useAsync } from '../../lib/useAsync.js';
 import { useSubmit } from '../../lib/useSubmit.js';
-import { invalidateWallet, invalidateWalletTransactions, useWallet, useWalletTransactions } from '../../lib/customerResources.js';
+import { invalidateForEvent, useWallet, useWalletTransactions } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
@@ -85,10 +85,9 @@ export default function WalletPage() {
     () => api.topUpWallet({ amount: Number(amount).toFixed(2) }, { scope: 'topup:me' }),
     {
       onSuccess: (data) => {
-        invalidateWallet();
-        // Bust every cached filter/page variant (the reload of the current
-        // entry alone would leave a stale page 1 to remount into).
-        invalidateWalletTransactions();
+        // Grouped event busts wallet + every transactions filter/page
+        // variant (a current-entry reload alone would leave stale pages).
+        invalidateForEvent('wallet-topped-up');
         setNotice({ tone: 'success', text: `Đã nạp demo ${formatMoney(data?.wallet_transaction?.amount || Number(amount).toFixed(2))}.` });
         setPage(1);
       },

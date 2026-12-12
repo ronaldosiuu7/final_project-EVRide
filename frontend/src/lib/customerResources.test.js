@@ -160,6 +160,45 @@ describe('customerResources', () => {
     expect(hook.result.current.loading).toBe(false);
   });
 
+  it('clears mounted hook data on owner switch while the new owner fetch is in flight', async () => {
+    const runB = deferred();
+    const wallet = vi.fn()
+      .mockResolvedValueOnce({ data: { balance: 10 }, meta: {} })
+      .mockReturnValueOnce(runB.promise);
+    const store = makeStore({ wallet });
+    store.setOwner('u1');
+
+    const hook = renderHook(() => store.useWallet());
+    await waitFor(() => expect(hook.result.current.data).toEqual({ balance: 10 }));
+
+    act(() => { store.setOwner('u2'); });
+    await waitFor(() => expect(wallet).toHaveBeenCalledTimes(2));
+    expect(hook.result.current.data).toBeNull();
+    expect(hook.result.current.loading).toBe(true);
+
+    await act(async () => { runB.resolve({ data: { balance: 20 }, meta: {} }); });
+    await waitFor(() => expect(hook.result.current.data).toEqual({ balance: 20 }));
+    expect(wallet).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not keep the previous owner data when the new owner fetch fails', async () => {
+    const failure = new Error('u2-boom');
+    const wallet = vi.fn()
+      .mockResolvedValueOnce({ data: { balance: 10 }, meta: {} })
+      .mockRejectedValueOnce(failure);
+    const store = makeStore({ wallet });
+    store.setOwner('u1');
+
+    const hook = renderHook(() => store.useWallet());
+    await waitFor(() => expect(hook.result.current.data).toEqual({ balance: 10 }));
+
+    act(() => { store.setOwner('u2'); });
+    await waitFor(() => expect(hook.result.current.error).toBe(failure));
+    expect(hook.result.current.data).toBeNull();
+    expect(hook.result.current.loading).toBe(false);
+    expect(wallet).toHaveBeenCalledTimes(2);
+  });
+
   it('reload() invalidates through the resource so other subscribers converge', async () => {
     let balance = 1;
     const wallet = vi.fn(async () => ({ data: { balance }, meta: {} }));
@@ -344,5 +383,58 @@ describe('customerResources', () => {
     await waitFor(() => expect(invoice).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(ticketDetail).toHaveBeenCalledTimes(2));
     expect(inv.result.current.data).toEqual({ id: 'r1' });
+  });
+
+  it('invalidateForEvent busts only the mapped resources; unknown events are a safe no-op', async () => {
+    const counts = { wallet: 0, rentals: 0, walletTransactions: 0, tickets: 0, documents: 0 };
+    const fetcher = (name) => vi.fn(async () => {
+      counts[name] += 1;
+      return { data: { v: counts[name] }, meta: {} };
+    });
+    const store = makeStore({
+      wallet: fetcher('wallet'),
+      rentals: fetcher('rentals'),
+      walletTransactions: fetcher('walletTransactions'),
+      tickets: fetcher('tickets'),
+      documents: fetcher('documents'),
+    });
+    store.setOwner('u1');
+
+    const wallet = renderHook(() => store.useWallet());
+    const rentals = renderHook(() => store.useRentals());
+    const walletTransactions = renderHook(() => store.useWalletTransactions());
+    const tickets = renderHook(() => store.useTickets());
+    const documents = renderHook(() => store.useDocuments());
+    await waitFor(() => expect(documents.result.current.data).toEqual({ v: 1 }));
+    expect(counts).toEqual({ wallet: 1, rentals: 1, walletTransactions: 1, tickets: 1, documents: 1 });
+
+    act(() => { expect(store.invalidateForEvent('rental-created')).toBe(true); });
+    await waitFor(() => expect(wallet.result.current.data).toEqual({ v: 2 }));
+    await waitFor(() => expect(rentals.result.current.data).toEqual({ v: 2 }));
+    expect(counts).toEqual({ wallet: 2, rentals: 2, walletTransactions: 1, tickets: 1, documents: 1 });
+
+    act(() => { expect(store.invalidateForEvent('wallet-topped-up')).toBe(true); });
+    await waitFor(() => expect(wallet.result.current.data).toEqual({ v: 3 }));
+    await waitFor(() => expect(walletTransactions.result.current.data).toEqual({ v: 2 }));
+    expect(counts).toEqual({ wallet: 3, rentals: 2, walletTransactions: 2, tickets: 1, documents: 1 });
+
+    act(() => { expect(store.invalidateForEvent('ticket-created')).toBe(true); });
+    await waitFor(() => expect(tickets.result.current.data).toEqual({ v: 2 }));
+    expect(counts).toEqual({ wallet: 3, rentals: 2, walletTransactions: 2, tickets: 2, documents: 1 });
+
+    act(() => { expect(store.invalidateForEvent('document-submitted')).toBe(true); });
+    await waitFor(() => expect(documents.result.current.data).toEqual({ v: 2 }));
+    expect(counts).toEqual({ wallet: 3, rentals: 2, walletTransactions: 2, tickets: 2, documents: 2 });
+
+    // Cancelled and expired reservations bust the same rentals+wallet pair.
+    act(() => { expect(store.invalidateForEvent('rental-cancelled')).toBe(true); });
+    await waitFor(() => expect(rentals.result.current.data).toEqual({ v: 3 }));
+    act(() => { expect(store.invalidateForEvent('rental-expired')).toBe(true); });
+    await waitFor(() => expect(rentals.result.current.data).toEqual({ v: 4 }));
+    await waitFor(() => expect(wallet.result.current.data).toEqual({ v: 5 }));
+    expect(counts).toEqual({ wallet: 5, rentals: 4, walletTransactions: 2, tickets: 2, documents: 2 });
+
+    act(() => { expect(store.invalidateForEvent('no-such-event')).toBe(false); });
+    expect(counts).toEqual({ wallet: 5, rentals: 4, walletTransactions: 2, tickets: 2, documents: 2 });
   });
 });

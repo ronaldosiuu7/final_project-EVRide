@@ -8,32 +8,13 @@ import { Icon } from '../../lib/icons.jsx';
 import { directionsUrlForStation, fetchAllVehicles, fetchStationById, resolveStationNames, vehicleNameMap } from '../catalog/stationCatalog.js';
 import { ErrorState } from '../../lib/primitives.jsx';
 import { HoldCountdown, KpiRow, StatusBadge } from './shared.jsx';
-import { isActiveRentalStatus, isIncidentRentalStatus, selectActiveRental } from './rentalLifecycle.js';
+import { estimateFareVnd, formatElapsedPillClock, isActiveRentalStatus, isIncidentRentalStatus, selectActiveRental } from './rentalLifecycle.js';
 
 function promoDiscount(promo) {
   if (!promo) return '';
   return promo.discount_type === 'PERCENTAGE'
     ? `Giảm ${Number(promo.discount_value)}%`
     : `Giảm ${formatMoney(promo.discount_value)}`;
-}
-
-// Live elapsed-clock label for the active-ride pill; `HH:MM:SS` once past an hour.
-function formatElapsedClock(totalSeconds) {
-  const s = Math.max(0, Math.floor(Number(totalSeconds) || 0));
-  const pad = (n) => String(n).padStart(2, '0');
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s % 60)}` : `${pad(m)}:${pad(s % 60)}`;
-}
-
-// Running fare estimate from the rental's pricing snapshot, mirroring the
-// backend quote: first-30-minutes price + ceil(extra minutes) × per-minute.
-function estimateRunningFare(rental, elapsedSeconds) {
-  const first30 = Number(rental?.first_30_minutes_price_snapshot);
-  const extraPerMin = Number(rental?.extra_minute_price_snapshot);
-  if (!Number.isFinite(first30) || !Number.isFinite(extraPerMin) || elapsedSeconds == null) return null;
-  const extraMinutes = Math.ceil(Math.max(0, Number(elapsedSeconds) - 1800) / 60);
-  return first30 + extraMinutes * extraPerMin;
 }
 
 export function CustomerOverview() {
@@ -104,7 +85,16 @@ export function CustomerOverview() {
     ? Math.max(0, Math.floor((nowMs - rideStartMs) / 1000))
     : (activeRental?.elapsed_seconds ?? null);
   const isRolling = activeRental?.status === 'IN_RENT' || activeRental?.status === 'RETURN_PENDING';
-  const runningFare = isRolling ? estimateRunningFare(activeRental, liveElapsedSeconds) : null;
+  // Live pill clock/fare go through the canonical rentalLifecycle/billing
+  // derivations (display-only estimates; the server settles at return).
+  const liveElapsedClock = formatElapsedPillClock(liveElapsedSeconds);
+  const runningFare = isRolling ? estimateFareVnd(
+    {
+      first30MinutesPrice: activeRental?.first_30_minutes_price_snapshot,
+      extraMinutePrice: activeRental?.extra_minute_price_snapshot,
+    },
+    liveElapsedSeconds ?? undefined,
+  ) : null;
   const batteryPercent = activeRental
     ? (() => {
       const raw = allVehicles.find((v) => String(v.id) === String(activeRental.vehicle_id))?.battery_percent;
@@ -142,10 +132,10 @@ export function CustomerOverview() {
       {!loading && rentalsOk && activeRental && (
         <section className={`dash-hero${activeIncident ? ' is-incident' : ''}`} aria-label="Chuyến xe đang hoạt động">
           <div className="dash-hero-main">
-            {isRolling && liveElapsedSeconds != null ? (
+            {isRolling && liveElapsedClock != null ? (
               <span className="customer-status-badge dash-live-pill">
                 <span className="dash-live-dot" aria-hidden="true" />
-                Đang trong chuyến đi • {formatElapsedClock(liveElapsedSeconds)}
+                Đang trong chuyến đi • {liveElapsedClock}
               </span>
             ) : (
               <StatusBadge status={activeRental.status} />

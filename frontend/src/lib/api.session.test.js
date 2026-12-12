@@ -1,0 +1,301 @@
+// @vitest-environment jsdom
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api, applyUser, getSnapshot, setTransportForTests } from './api.js';
+
+// Same-name fake BroadcastChannel bus: instances deliver synchronously to
+// every other instance, standing in for a peer tab. The api module keeps a
+// singleton channel; `peer` below is the other tab.
+class FakeBroadcastChannel {
+  static instances = [];
+
+  static peers = new Map();
+
+  constructor(name) {
+    this.name = name;
+    this.onmessage = null;
+    FakeBroadcastChannel.instances.push(this);
+    if (!FakeBroadcastChannel.peers.has(name)) FakeBroadcastChannel.peers.set(name, new Set());
+    FakeBroadcastChannel.peers.get(name).add(this);
+  }
+
+  postMessage(data) {
+    FakeBroadcastChannel.peers.get(this.name)?.forEach((peer) => {
+      if (peer !== this && peer.onmessage) peer.onmessage({ data });
+    });
+  }
+
+  close() {
+    FakeBroadcastChannel.peers.get(this.name)?.delete(this);
+  }
+}
+
+const USER_A = { id: '1', name: 'An', email: 'a@b.c', role: 'CUSTOMER' };
+const USER_B = { id: '2', name: 'Bình', email: 'b@b.c', role: 'CUSTOMER' };
+const GRANT_A = { access_token: 'tokA', session_id: 'sA', user: USER_A };
+const GRANT_B = { access_token: 'tokB', session_id: 'sB', user: USER_B };
+const SESSION_KEY = 'evride.session';
+const IDEM_PREFIX = 'evride:idem:';
+
+const calls = [];
+const peerReceived = [];
+let peer = null;
+let restoreTransport;
+let nextLoginGrant = GRANT_A;
+let refreshGate = null;
+let deferredMe = null;
+let topupStatus = 500;
+
+function json(status, body) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+function handler(url, init) {
+  if (url.includes('/auth/login')) return json(200, { data: nextLoginGrant });
+  if (url.includes('/auth/logout')) return json(200, { data: null });
+  if (url.includes('/auth/refresh')) {
+    if (refreshGate) {
+      const gate = refreshGate;
+      refreshGate = null;
+      return gate;
+    }
+    return json(200, { data: GRANT_A });
+  }
+  if (url.includes('/users/me')) {
+    if (deferredMe) {
+      const gate = deferredMe;
+      deferredMe = null;
+      return gate;
+    }
+    const auth = init?.headers?.Authorization || '';
+    return json(200, { data: auth.includes('tokB') ? USER_B : USER_A });
+  }
+  if (url.includes('/wallets/me/topups')) {
+    return topupStatus === 200
+      ? json(200, { data: { id: 'top1' } })
+      : json(500, { error: { code: 'SERVER_ERROR', message: 'boom' } });
+  }
+  return json(200, { data: null });
+}
+
+async function loginAs(grant) {
+  nextLoginGrant = grant;
+  await api.login({ email: grant.user.email, password: 'secret' });
+}
+
+function intentKeys() {
+  return Object.keys(sessionStorage).filter((key) => key.startsWith(IDEM_PREFIX));
+}
+
+function refreshCalls() {
+  return calls.filter((call) => call.url.includes('/auth/refresh'));
+}
+
+beforeAll(() => {
+  Object.defineProperty(globalThis, 'BroadcastChannel', {
+    configurable: true,
+    writable: true,
+    value: FakeBroadcastChannel,
+  });
+  peer = new FakeBroadcastChannel('evride-auth');
+  peer.onmessage = ({ data }) => peerReceived.push(data);
+  restoreTransport = setTransportForTests(async (url, init) => {
+    calls.push({ url, init });
+    return handler(url, init);
+  });
+});
+
+beforeEach(async () => {
+  refreshGate = null;
+  deferredMe = null;
+  topupStatus = 500;
+  nextLoginGrant = GRANT_A;
+  await api.logout().catch(() => {});
+  peerReceived.length = 0;
+  localStorage.clear();
+  sessionStorage.clear();
+  calls.length = 0;
+});
+
+afterAll(() => {
+  restoreTransport();
+  delete globalThis.BroadcastChannel;
+});
+
+describe('channel join and null logout', () => {
+  it('joins the BroadcastChannel before the restore refresh completes', async () => {
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ session_id: 's1', epoch: 'e1' }));
+    let resolveRefresh;
+    refreshGate = new Promise((resolve) => {
+      resolveRefresh = () => resolve(json(200, { data: GRANT_A }));
+    });
+    const instancesBefore = FakeBroadcastChannel.instances.length;
+
+    const restoring = api.restore();
+
+    // The api channel exists while the refresh is still pending, so a peer
+    // rotation broadcast raised during the lock wait cannot be missed.
+    expect(FakeBroadcastChannel.instances.length).toBeGreaterThan(instancesBefore);
+    resolveRefresh();
+    await restoring;
+    expect(getSnapshot().status).toBe('authenticated');
+    expect(getSnapshot().user).toEqual(USER_A);
+  });
+
+  it('never broadcasts a logout when the tab never held a grant, but a real logout does', async () => {
+    refreshGate = Promise.resolve(json(401, { error: { code: 'REFRESH_INVALID', message: 'no' } }));
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ session_id: 'sX', epoch: 'eX' }));
+
+    await expect(api.refresh()).rejects.toMatchObject({ status: 401 });
+    expect(peerReceived.filter((data) => data.type === 'logout')).toEqual([]);
+
+    await loginAs(GRANT_A);
+    peerReceived.length = 0;
+    await api.logout();
+    expect(peerReceived).toContainEqual(expect.objectContaining({ type: 'logout', userId: '1' }));
+  });
+
+  it('rejects peer logout messages carrying neither userId nor epoch', async () => {
+    await loginAs(GRANT_A);
+
+    peer.postMessage({ type: 'logout', tabId: 'peer-tab', userId: null, epoch: null });
+    expect(getSnapshot().status).toBe('authenticated');
+    expect(getSnapshot().user).toEqual(USER_A);
+
+    peer.postMessage({ type: 'logout', tabId: 'peer-tab', userId: '1', epoch: getSnapshot().epoch });
+    expect(getSnapshot().status).toBe('anonymous');
+    expect(getSnapshot().user).toBeNull();
+  });
+});
+
+describe('broadcast session adoption', () => {
+  it('rejects a user-less grant while signed in and accepts a same-user grant (control)', async () => {
+    await loginAs(GRANT_A);
+    calls.length = 0;
+
+    peer.postMessage({
+      type: 'session',
+      tabId: 'peer-tab',
+      epoch: getSnapshot().epoch,
+      grant: { access_token: 'tokX', session_id: 'sX' },
+    });
+    expect(getSnapshot().user).toEqual(USER_A);
+    await api.me();
+    expect(calls.at(-1).init.headers.Authorization).toBe('Bearer tokA');
+
+    // Control: a user-carrying grant for the same account is still adopted.
+    peer.postMessage({
+      type: 'session',
+      tabId: 'peer-tab',
+      epoch: getSnapshot().epoch,
+      grant: { access_token: 'tokA2', session_id: 'sA2', user: USER_A },
+    });
+    await api.me();
+    expect(calls.at(-1).init.headers.Authorization).toBe('Bearer tokA2');
+    expect(getSnapshot().user).toEqual(USER_A);
+
+    // Control: a user-carrying grant for a different account stays rejected.
+    peer.postMessage({
+      type: 'session',
+      tabId: 'peer-tab',
+      epoch: getSnapshot().epoch,
+      grant: GRANT_B,
+    });
+    await api.me();
+    expect(calls.at(-1).init.headers.Authorization).toBe('Bearer tokA2');
+    expect(getSnapshot().user).toEqual(USER_A);
+  });
+});
+
+describe('post-await writeback', () => {
+  it('syncUser discards a stale /users/me response after the identity switched', async () => {
+    let resolveMe;
+    deferredMe = new Promise((resolve) => {
+      resolveMe = () => resolve(json(200, { data: USER_A }));
+    });
+
+    nextLoginGrant = GRANT_A;
+    const loggingIn = api.login({ email: USER_A.email, password: 'secret' });
+    await vi.waitFor(() => {
+      expect(calls.some((call) => call.url.includes('/users/me'))).toBe(true);
+    });
+
+    // Logout, then sign in as B, all while A's /users/me is still in flight.
+    await api.logout();
+    nextLoginGrant = GRANT_B;
+    await api.login({ email: USER_B.email, password: 'secret' });
+    expect(getSnapshot().user).toEqual(USER_B);
+
+    resolveMe();
+    await loggingIn;
+    expect(getSnapshot().user).toEqual(USER_B);
+    expect(getSnapshot().sessionId).toBe('sB');
+  });
+
+  it('applyUser rejects a different id but accepts a same-id profile update', async () => {
+    await loginAs(GRANT_A);
+
+    applyUser({ id: '2', name: 'Kẻ khác', role: 'CUSTOMER' });
+    expect(getSnapshot().user).toEqual(USER_A);
+
+    applyUser({ id: '1', name: 'An Mới', email: 'a@b.c', role: 'CUSTOMER' });
+    expect(getSnapshot().user).toEqual({ id: '1', name: 'An Mới', email: 'a@b.c', role: 'CUSTOMER' });
+  });
+});
+
+describe('idempotency intents across identity change', () => {
+  it('clears intents when applyGrant switches to a different user', async () => {
+    await loginAs(GRANT_A);
+    calls.length = 0;
+    await expect(api.topUpWallet({ amount: '10.00' }, { scope: 'topup:session-test' }))
+      .rejects.toMatchObject({ status: 500 });
+    const keyA = calls.at(-1).init.headers['Idempotency-Key'];
+    expect(intentKeys()).toHaveLength(1);
+
+    await loginAs(GRANT_B);
+    expect(intentKeys()).toEqual([]);
+
+    await expect(api.topUpWallet({ amount: '10.00' }, { scope: 'topup:session-test' }))
+      .rejects.toMatchObject({ status: 500 });
+    expect(calls.at(-1).init.headers['Idempotency-Key']).not.toBe(keyA);
+  });
+
+  it('clears intents on the restore logged_out branch', async () => {
+    await loginAs(GRANT_A);
+    await expect(api.topUpWallet({ amount: '10.00' }, { scope: 'topup:restore-test' }))
+      .rejects.toMatchObject({ status: 500 });
+    expect(intentKeys()).toHaveLength(1);
+
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ logged_out: true }));
+    await api.restore();
+
+    expect(intentKeys()).toEqual([]);
+    expect(getSnapshot().status).toBe('anonymous');
+  });
+});
+
+describe('refresh lock meta recheck', () => {
+  it('aborts without POSTing when meta was logged out while waiting', async () => {
+    await loginAs(GRANT_A);
+    calls.length = 0;
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ logged_out: true }));
+
+    await expect(api.refresh()).rejects.toMatchObject({ code: 'SESSION_INVALID' });
+    expect(refreshCalls()).toEqual([]);
+    expect(getSnapshot().status).toBe('anonymous');
+  });
+
+  it('aborts without POSTing or wiping meta when the session changed in meta', async () => {
+    await loginAs(GRANT_A);
+    calls.length = 0;
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ session_id: 'sOther', epoch: 'eOther', logged_out: false }));
+
+    await expect(api.refresh()).rejects.toMatchObject({ code: 'SESSION_INVALID' });
+    expect(refreshCalls()).toEqual([]);
+    expect(getSnapshot().status).toBe('anonymous');
+    // The fresher peer session in meta is not ours to wipe.
+    expect(JSON.parse(localStorage.getItem(SESSION_KEY)).session_id).toBe('sOther');
+  });
+});

@@ -177,4 +177,143 @@ describe('useAsync', () => {
     expect(signal.aborted).toBe(true);
     await act(async () => { run.resolve('late'); });
   });
+
+  it('keeps data and meta on same-owner refetch, including after a failed reload', async () => {
+    const runs = [deferred(), deferred()];
+    let call = 0;
+    const loader = () => runs[call++].promise;
+    const { result, rerender } = renderHook(
+      ({ ownerKey }) => useAsync(loader, [], { ownerKey }),
+      { initialProps: { ownerKey: '1' } },
+    );
+    await act(async () => { runs[0].resolve({ data: 'first', meta: { total: 1 } }); });
+    await waitFor(() => expect(result.current.data).toBe('first'));
+
+    // Same owner expressed as a number: no clear, no fresh run.
+    rerender({ ownerKey: 1 });
+    expect(call).toBe(1);
+    expect(result.current.data).toBe('first');
+
+    act(() => { result.current.reload(); });
+    expect(result.current.loading).toBe(true);
+    expect(result.current.data).toBe('first');
+    expect(result.current.meta).toEqual({ total: 1 });
+
+    const failure = new Error('nope');
+    await act(async () => { runs[1].reject(failure); });
+    expect(result.current.error).toBe(failure);
+    expect(result.current.data).toBe('first');
+    expect(result.current.meta).toEqual({ total: 1 });
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('clears retained data and meta when the owner changes during loading', async () => {
+    const runs = [deferred(), deferred()];
+    let call = 0;
+    const { result, rerender } = renderHook(
+      ({ ownerKey }) => useAsync(() => runs[call++].promise, [], { ownerKey }),
+      { initialProps: { ownerKey: 'u1' } },
+    );
+    await act(async () => { runs[0].resolve({ data: 'a-data', meta: { total: 1 } }); });
+    await waitFor(() => expect(result.current.data).toBe('a-data'));
+
+    rerender({ ownerKey: 'u2' });
+    expect(call).toBe(2);
+    expect(result.current.data).toBeNull();
+    expect(result.current.meta).toBeUndefined();
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(true);
+
+    await act(async () => { runs[1].resolve({ data: 'b-data', meta: { total: 2 } }); });
+    expect(result.current.data).toBe('b-data');
+    expect(result.current.meta).toEqual({ total: 2 });
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('does not surface the previous owner data after the new owner fetch fails', async () => {
+    const runs = [deferred(), deferred()];
+    let call = 0;
+    const { result, rerender } = renderHook(
+      ({ ownerKey }) => useAsync(() => runs[call++].promise, [], { ownerKey }),
+      { initialProps: { ownerKey: 'u1' } },
+    );
+    await act(async () => { runs[0].resolve({ data: 'a-data', meta: { total: 1 } }); });
+    await waitFor(() => expect(result.current.data).toBe('a-data'));
+
+    rerender({ ownerKey: 'u2' });
+    const failure = new Error('b-failed');
+    await act(async () => { runs[1].reject(failure); });
+    expect(result.current.error).toBe(failure);
+    expect(result.current.data).toBeNull();
+    expect(result.current.meta).toBeUndefined();
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('clears retained data when the owner changes while disabled, then fetches for the new owner when enabled', async () => {
+    const runs = [deferred(), deferred()];
+    let call = 0;
+    const { result, rerender } = renderHook(
+      ({ ownerKey, enabled }) => useAsync(() => runs[call++].promise, [], { enabled, ownerKey }),
+      { initialProps: { ownerKey: 'u1', enabled: true } },
+    );
+    await act(async () => { runs[0].resolve({ data: 'a-data', meta: { total: 1 } }); });
+    await waitFor(() => expect(result.current.data).toBe('a-data'));
+
+    rerender({ ownerKey: 'u2', enabled: false });
+    expect(call).toBe(1);
+    expect(result.current.data).toBeNull();
+    expect(result.current.meta).toBeUndefined();
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
+
+    rerender({ ownerKey: 'u2', enabled: true });
+    expect(call).toBe(2);
+    expect(result.current.loading).toBe(true);
+    expect(result.current.data).toBeNull();
+
+    await act(async () => { runs[1].resolve('b-data'); });
+    expect(result.current.data).toBe('b-data');
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('drops a late resolution from the previous owner after an owner change', async () => {
+    const runs = [deferred(), deferred()];
+    let call = 0;
+    const { result, rerender } = renderHook(
+      ({ ownerKey }) => useAsync(() => runs[call++].promise, [], { ownerKey }),
+      { initialProps: { ownerKey: 'u1' } },
+    );
+    expect(result.current.loading).toBe(true);
+
+    rerender({ ownerKey: 'u2' });
+    expect(call).toBe(2);
+
+    await act(async () => { runs[0].resolve('a-late'); });
+    expect(result.current.data).toBeNull();
+    expect(result.current.loading).toBe(true);
+
+    await act(async () => { runs[1].resolve('b-data'); });
+    expect(result.current.data).toBe('b-data');
+  });
+
+  it('preserves legacy retention when no ownerKey is given', async () => {
+    const runs = [deferred(), deferred()];
+    let call = 0;
+    const { result, rerender } = renderHook(
+      ({ dep }) => useAsync(() => runs[call++].promise, [dep]),
+      { initialProps: { dep: 'a' } },
+    );
+    await act(async () => { runs[0].resolve('first'); });
+    await waitFor(() => expect(result.current.data).toBe('first'));
+
+    rerender({ dep: 'b' });
+    expect(result.current.loading).toBe(true);
+    expect(result.current.data).toBe('first');
+
+    const failure = new Error('nope');
+    await act(async () => { runs[1].reject(failure); });
+    expect(result.current.error).toBe(failure);
+    expect(result.current.data).toBe('first');
+    expect(result.current.loading).toBe(false);
+  });
 });
