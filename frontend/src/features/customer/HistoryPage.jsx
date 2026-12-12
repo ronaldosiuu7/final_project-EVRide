@@ -3,40 +3,23 @@ import { useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api.js';
 import { useAsync } from '../../lib/useAsync.js';
 import { useSubmit } from '../../lib/useSubmit.js';
-import { useRentals } from '../../lib/customerResources.js';
+import { useInvoice, useRentalDetail, useRentals, useReview } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
 import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
 import { fetchAllStations, fetchAllVehicles, stationNameMap, vehicleNameMap } from '../catalog/stationCatalog.js';
 import { haversine, toLatLng } from '../map/mapUtils.js';
-import { cardPointerFx } from '../../lib/pointerFx.js';
-import { HISTORY_RENTALS_PAGE_SIZE, InvoiceSummary, Pagination, StatusBadge } from './shared.jsx';
-import { labelForRentalStatus } from './rentalLifecycle.js';
+import { HISTORY_RENTALS_PAGE_SIZE, InvoiceSummary, KpiRow, StatusBadge } from './shared.jsx';
+import { ListShell } from './listShell.jsx';
+import { buildInvoiceBreakdown } from './billing.js';
+import { labelForRentalStatus } from './statusVocabulary.js';
 
 const STATUS_TABS = [
   { value: '', label: 'Tất cả' },
   { value: 'COMPLETED', label: labelForRentalStatus('COMPLETED') },
   { value: 'CANCELLED', label: labelForRentalStatus('CANCELLED') },
 ];
-
-// Backend bills by time, not distance: first-30-minutes price + ceil(extra
-// minutes) × per-minute price, minus any voucher (rentals.py
-// `_quote_financials`). The invoice dialog mirrors that formula from the
-// rental's pricing snapshot so every line is derived, never invented.
-function buildInvoiceBreakdown(rental) {
-  if (!rental) return null;
-  const first30 = Number(rental.first_30_minutes_price_snapshot);
-  const extraPerMin = Number(rental.extra_minute_price_snapshot);
-  const elapsed = Number(rental.elapsed_seconds);
-  const total = Number(rental.total_price);
-  const computable = [first30, extraPerMin, elapsed, total].every(Number.isFinite);
-  if (!computable) return { baseFare: null, extraMinutes: null, extraFee: null, discount: null, total };
-  const extraMinutes = Math.ceil(Math.max(0, elapsed - 1800) / 60);
-  const extraFee = extraMinutes * extraPerMin;
-  const discount = Math.max(0, Math.round(first30 + extraFee - total));
-  return { baseFare: first30, extraMinutes, extraFee, discount, total };
-}
 
 function formatDuration(totalSeconds) {
   const s = Number(totalSeconds);
@@ -102,7 +85,7 @@ function csvCell(value) {
 
 function ReviewBlock({ rentalId }) {
   // A failed load falls back to the review form, same as having no review yet.
-  const reviewQuery = useAsync(({ signal }) => api.getReview(rentalId, { signal }), [rentalId]);
+  const reviewQuery = useReview(rentalId);
   const [submittedReview, setSubmittedReview] = useState(null);
   const review = submittedReview ?? reviewQuery.data;
   const loading = reviewQuery.loading;
@@ -114,6 +97,9 @@ function ReviewBlock({ rentalId }) {
     () => api.createReview(rentalId, { rating, comment: comment.trim() || null }),
     {
       onSuccess: ({ data }) => {
+        // No invalidateReview here: a missing review is a 404 and errors are
+        // not cached, so the next mount refetches; submittedReview covers
+        // this mount (invalidating would flash the loading text over it).
         setSubmittedReview(data);
         setNotice('Đã gửi đánh giá. Cảm ơn bạn!');
       },
@@ -173,12 +159,9 @@ function ReviewBlock({ rentalId }) {
 }
 
 function RentalDetail({ rentalId, onClose, stationNames = {}, vehicleNames = {} }) {
-  const rentalQuery = useAsync(
-    ({ signal }) => api.getRental(rentalId, { signal }),
-    [rentalId],
-  );
+  const rentalQuery = useRentalDetail(rentalId);
   // Invoice is a supplementary panel: its absence (incl. load failure) just hides it.
-  const invoiceQuery = useAsync(({ signal }) => api.getInvoice(rentalId, { signal }), [rentalId]);
+  const invoiceQuery = useInvoice(rentalId);
   const rental = rentalQuery.data;
   const invoice = invoiceQuery.data;
   const error = rentalQuery.error;
@@ -216,11 +199,10 @@ function RentalDetail({ rentalId, onClose, stationNames = {}, vehicleNames = {} 
 }
 
 function InvoiceDialog({ rentalId, onClose, stationNames = {}, stationsById = {}, vehicleNames = {} }) {
-  const rentalQuery = useAsync(
-    ({ signal }) => api.getRental(rentalId, { signal }),
-    [rentalId],
-  );
-  const invoiceQuery = useAsync(({ signal }) => api.getInvoice(rentalId, { signal }), [rentalId]);
+  // Same rentalDetail/invoice entries as RentalDetail: opening one dialog
+  // after the other serves the cache instead of refetching both reads.
+  const rentalQuery = useRentalDetail(rentalId);
+  const invoiceQuery = useInvoice(rentalId);
   const rental = rentalQuery.data;
   const invoice = invoiceQuery.data;
   const loading = rentalQuery.loading && !rental;
@@ -433,28 +415,36 @@ export default function HistoryPage() {
         </button>
       </header>
 
-      <div className="dash-kpis hist-kpis" aria-label="Tổng quan lịch sử chuyến đi">
-        <div className="dash-kpi ev-spotlight" {...cardPointerFx}>
-          <span className="dash-kpi-label">Tổng chuyến đi</span>
-          <strong>{hasTotalsData ? (totalsMeta.total ?? allTrips.length) : '—'}</strong>
-          <small>+{thisMonthCount} chuyến tháng này</small>
-        </div>
-        <div className="dash-kpi ev-spotlight" {...cardPointerFx}>
-          <span className="dash-kpi-label">Tổng quãng đường</span>
-          <strong>{hasTotalsData ? formatKm(totalKm) : '—'}</strong>
-          <small>Tiết kiệm {co2SavedKg.toFixed(1).replace('.', ',')} kg CO₂</small>
-        </div>
-        <div className="dash-kpi ev-spotlight" {...cardPointerFx}>
-          <span className="dash-kpi-label">Tổng chi tiêu</span>
-          <strong className="hist-kpi-value--primary">{hasTotalsData ? formatMoney(totalSpend) : '—'}</strong>
-          <small>Đã áp dụng 5 ưu đãi</small>
-        </div>
-        <div className="dash-kpi ev-spotlight" {...cardPointerFx}>
-          <span className="dash-kpi-label">Hóa đơn điện tử</span>
-          <strong>{hasTotalsData ? completedTrips.length : '—'}</strong>
-          <small>Sẵn sàng tải PDF</small>
-        </div>
-      </div>
+      <KpiRow
+        ariaLabel="Tổng quan lịch sử chuyến đi"
+        items={[
+          {
+            label: 'Tổng chuyến đi',
+            value: hasTotalsData ? (totalsMeta.total ?? allTrips.length) : '—',
+            detail: `+${thisMonthCount} chuyến tháng này`,
+            spotlight: true,
+          },
+          {
+            label: 'Tổng quãng đường',
+            value: hasTotalsData ? formatKm(totalKm) : '—',
+            detail: `Tiết kiệm ${co2SavedKg.toFixed(1).replace('.', ',')} kg CO₂`,
+            spotlight: true,
+          },
+          {
+            label: 'Tổng chi tiêu',
+            value: hasTotalsData ? formatMoney(totalSpend) : '—',
+            detail: 'Đã áp dụng 5 ưu đãi',
+            modifier: 'balance',
+            spotlight: true,
+          },
+          {
+            label: 'Hóa đơn điện tử',
+            value: hasTotalsData ? completedTrips.length : '—',
+            detail: 'Sẵn sàng tải PDF',
+            spotlight: true,
+          },
+        ]}
+      />
 
       <section
         className={`wal-card hist-card wal-history-card hist-frame${loading && hasData ? ' is-refetching' : ''}`}
@@ -499,32 +489,35 @@ export default function HistoryPage() {
           </div>
         </div>
 
-        {loading && !hasData && (
-          <div role="status" aria-label="Đang tải lịch sử">
-            <span className="skeleton-line" /><span className="skeleton-line" /><span className="skeleton-line short" />
-          </div>
-        )}
-        {error && !hasData && <ErrorState error={error} onRetry={() => rentalsQuery.reload()} />}
-        {error && hasData && (
-          <div className="wal-alert" role="alert">
-            Không tải được danh sách mới — đang hiển thị dữ liệu trước đó.{' '}
-            <button type="button" className="wal-alert-retry" onClick={() => rentalsQuery.reload()}>Thử lại</button>
-          </div>
-        )}
-
-        {hasData && visibleItems.length === 0 && hasActiveFilter && (
-          <div className="state-block">
-            <span className="state-icon"><Icon name="search" size={22} /></span>
-            <p className="state-title">Không tìm thấy chuyến đi phù hợp</p>
-            <p className="state-text">Thử thay đổi từ khóa, trạng thái hoặc kỳ sao kê để xem các chuyến khác.</p>
-            <button type="button" className="btn btn-outline btn-sm" onClick={resetFilters}>Đặt lại bộ lọc</button>
-          </div>
-        )}
-        {hasData && visibleItems.length === 0 && !hasActiveFilter && (
-          <EmptyState title="Chưa có chuyến nào" text="Các chuyến thuê của bạn sẽ xuất hiện tại đây." />
-        )}
-
-        {hasData && visibleItems.length > 0 && (
+        <ListShell
+          loading={loading}
+          error={error}
+          hasData={hasData}
+          isEmpty={visibleItems.length === 0}
+          onRetry={() => rentalsQuery.reload()}
+          skeletonVariant="bare"
+          skeletonLabel="Đang tải lịch sử"
+          staleBanner
+          empty={hasActiveFilter ? (
+            <div className="state-block">
+              <span className="state-icon"><Icon name="search" size={22} /></span>
+              <p className="state-title">Không tìm thấy chuyến đi phù hợp</p>
+              <p className="state-text">Thử thay đổi từ khóa, trạng thái hoặc kỳ sao kê để xem các chuyến khác.</p>
+              <button type="button" className="btn btn-outline btn-sm" onClick={resetFilters}>Đặt lại bộ lọc</button>
+            </div>
+          ) : (
+            <EmptyState title="Chưa có chuyến nào" text="Các chuyến thuê của bạn sẽ xuất hiện tại đây." />
+          )}
+          pagination={{
+            page,
+            totalPages,
+            total: meta.total,
+            label: 'chuyến',
+            onPrev: () => setPage((n) => n - 1),
+            onNext: () => setPage((n) => n + 1),
+          }}
+          showPagination={total > HISTORY_RENTALS_PAGE_SIZE}
+        >
           <>
             <div className="wal-table-wrap hist-table-wrap">
               <table className="wal-table hist-table">
@@ -570,9 +563,7 @@ export default function HistoryPage() {
                         <td className="wal-amount">{completed ? formatKm(tripDistanceKm(item, stationsById)) : '—'}</td>
                         <td className="wal-amount">{formatMoney(item.total_price)}</td>
                         <td>
-                          <span className={`badge ${completed ? 'badge-success' : 'badge-neutral'}`}>
-                            {labelForRentalStatus(item.status)}
-                          </span>
+                          <StatusBadge status={item.status} />
                         </td>
                         <td>
                           {completed ? (
@@ -596,18 +587,7 @@ export default function HistoryPage() {
             </div>
             <p className="wal-hint hist-table-note">Quãng đường ước tính theo tọa độ trạm nhận/trả khi có trạm trả.</p>
           </>
-        )}
-
-        {total > HISTORY_RENTALS_PAGE_SIZE && (
-          <Pagination
-            page={page}
-            totalPages={totalPages}
-            total={meta.total}
-            label="chuyến"
-            onPrev={() => setPage((n) => n - 1)}
-            onNext={() => setPage((n) => n + 1)}
-          />
-        )}
+        </ListShell>
       </section>
 
       {openId && <RentalDetail rentalId={openId} onClose={close} stationNames={stationNames} vehicleNames={vehicleNames} />}

@@ -13,18 +13,12 @@ export function normalizeText(value) {
     .trim();
 }
 
-export const VEHICLE_STATUS_LABELS = {
-  AVAILABLE: 'Sẵn sàng',
-  RESERVED: 'Đã giữ xe',
-  IN_RENT: 'Đang thuê',
-  RETURN_PENDING: 'Chờ trả xe',
-  MAINTENANCE: 'Đang bảo trì',
-  INCIDENT_PENDING: 'Sự cố chờ xử lý',
-};
-
-export function labelForVehicleStatus(status) {
-  return VEHICLE_STATUS_LABELS[status] || status || '';
-}
+// Vehicle status labels now live in the canonical status vocabulary;
+// re-exported here so landing/admin/map importers keep working unchanged.
+export {
+  VEHICLE_STATUS_LABELS,
+  labelForVehicleStatus,
+} from '../customer/statusVocabulary.js';
 
 const STATION_PHOTOS = [
   '/images/stations/station-1.jpg',

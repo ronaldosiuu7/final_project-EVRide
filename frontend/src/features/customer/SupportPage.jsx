@@ -1,13 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api.js';
-import { useAsync } from '../../lib/useAsync.js';
-import { useRentals } from '../../lib/customerResources.js';
+import { useRentals, useTicketAttachments, useTicketDetail, useTickets } from '../../lib/customerResources.js';
 import { formatDateTime } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
 import { EmptyState, ErrorState, FaqSourcePanel, faqSourceIdFromUrl } from '../../lib/primitives.jsx';
-import { Pagination, SUPPORT_TICKETS_PAGE_SIZE } from './shared.jsx';
+import { StatusBadge, SUPPORT_TICKETS_PAGE_SIZE } from './shared.jsx';
+import { ListShell } from './listShell.jsx';
+import { labelForTicketStatus } from './statusVocabulary.js';
 import { uploadImage, validateImage } from './upload.js';
 
 // Exact FAQ questions from GET /api/v1/faq so the backend matcher returns a cited answer.
@@ -17,13 +18,6 @@ const QUICK_QUESTIONS = [
   'Tôi có thể trả xe ở trạm khác không?',
   'Tiền cọc được thu khi nào?',
 ];
-
-const TICKET_STATUS = {
-  OPEN: { label: 'Mở', tone: 'warning' },
-  IN_PROGRESS: { label: 'Đang xử lý', tone: 'info' },
-  RESOLVED: { label: 'Đã giải quyết', tone: 'success' },
-  CLOSED: { label: 'Đã đóng', tone: 'neutral' },
-};
 
 function ChatTab({ onOpenTickets }) {
   const [messages, setMessages] = useState([]);
@@ -127,15 +121,9 @@ function ChatTab({ onOpenTickets }) {
 }
 
 function TicketDetail({ ticketId, onClose }) {
-  const ticketQuery = useAsync(
-    ({ signal }) => api.getTicket(ticketId, { signal }),
-    [ticketId],
-  );
+  const ticketQuery = useTicketDetail(ticketId);
   // Attachments are supplementary: a failed load just shows the empty list.
-  const attachmentsQuery = useAsync(
-    ({ signal }) => api.getTicketAttachments({ owner_type: 'SUPPORT_TICKET', owner_id: ticketId }, { signal }),
-    [ticketId],
-  );
+  const attachmentsQuery = useTicketAttachments(ticketId);
   const ticket = ticketQuery.data ?? null;
   const attachments = attachmentsQuery.data ?? [];
   const error = ticketQuery.error;
@@ -150,7 +138,7 @@ function TicketDetail({ ticketId, onClose }) {
         {error && <ErrorState error={error} />}
         {ticket && (
           <>
-            <p><strong>{TICKET_STATUS[ticket.status]?.label || ticket.status}</strong> · {formatDateTime(ticket.created_at)}</p>
+            <p><strong>{labelForTicketStatus(ticket.status)}</strong> · {formatDateTime(ticket.created_at)}</p>
             <p>{ticket.description}</p>
             {ticket.resolution_note && <div className="support-resolution"><strong>Phản hồi:</strong><p>{ticket.resolution_note}</p></div>}
             <div className="support-sources">
@@ -304,14 +292,12 @@ function TicketsTab({ rentals, onCreate, initialRentalId = '' }) {
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState(null);
 
-  const ticketsQuery = useAsync(
-    ({ signal }) => api.getTickets({ page, page_size: SUPPORT_TICKETS_PAGE_SIZE }, { signal }),
-    [page],
-  );
+  const ticketsQuery = useTickets({ page, page_size: SUPPORT_TICKETS_PAGE_SIZE });
   const tickets = ticketsQuery.data ?? [];
   const meta = ticketsQuery.meta ?? {};
   const loading = ticketsQuery.loading;
   const error = ticketsQuery.error;
+  const hasData = ticketsQuery.data != null;
 
   return (
     <div className="support-tickets">
@@ -323,28 +309,40 @@ function TicketsTab({ rentals, onCreate, initialRentalId = '' }) {
 
       <section className="wal-card">
         <h2>Ticket của tôi</h2>
-        {loading && <p className="wal-hint">Đang tải ticket…</p>}
-        {error && <ErrorState error={error} onRetry={() => ticketsQuery.reload()} />}
-        {!loading && !error && tickets.length === 0 && <EmptyState title="Chưa có ticket" text="Các yêu cầu hỗ trợ của bạn sẽ xuất hiện tại đây." />}
-        <div className="wal-list ev-stagger">
+        <ListShell
+          loading={loading}
+          error={error}
+          hasData={hasData}
+          isEmpty={tickets.length === 0}
+          onRetry={() => ticketsQuery.reload()}
+          skeletonVariant="hint"
+          skeletonText="Đang tải ticket…"
+          loadingWithData
+          errorWithData
+          emptyMode="settled"
+          alwaysRenderChildren
+          empty={<EmptyState title="Chưa có ticket" text="Các yêu cầu hỗ trợ của bạn sẽ xuất hiện tại đây." />}
+          pagination={{
+            page,
+            totalPages: Math.max(1, Math.ceil(Number(meta.total || 0) / SUPPORT_TICKETS_PAGE_SIZE)),
+            total: meta.total,
+            label: 'ticket',
+            onPrev: () => setPage((n) => n - 1),
+            onNext: () => setPage((n) => n + 1),
+          }}
+        >
+          <div className="wal-list ev-stagger">
           {tickets.map((item) => (
             <button type="button" className="hist-item" key={item.id} onClick={() => setOpenId(item.id)}>
               <span className="hist-item-main">
                 <strong>{item.title}</strong>
                 <small>{formatDateTime(item.created_at)}</small>
               </span>
-              <span className={`customer-status-badge tone-${TICKET_STATUS[item.status]?.tone || 'neutral'}`}>{TICKET_STATUS[item.status]?.label || item.status}</span>
+              <StatusBadge domain="ticket" status={item.status} />
             </button>
-          ))}
-        </div>
-        <Pagination
-          page={page}
-          totalPages={Math.max(1, Math.ceil(Number(meta.total || 0) / SUPPORT_TICKETS_PAGE_SIZE))}
-          total={meta.total}
-          label="ticket"
-          onPrev={() => setPage((n) => n - 1)}
-          onNext={() => setPage((n) => n + 1)}
-        />
+            ))}
+          </div>
+        </ListShell>
       </section>
       {openId && <TicketDetail ticketId={openId} onClose={() => setOpenId(null)} />}
     </div>

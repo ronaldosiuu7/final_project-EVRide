@@ -2,11 +2,25 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, getSnapshot, subscribe } from './api.js';
 import { useAsync } from './useAsync.js';
 
-// Read-side owner for the customer wallet / rentals / documents resources.
-// Sits above useAsync (whose contract is untouched): useAsync still owns
-// per-component loading/error/previous-data state, this module owns the
-// keyed cache, in-flight dedupe and explicit invalidation. Mutations stay
-// in pages (ADR-0001); pages call invalidate* after their own mutations.
+// Read-side owner for the customer wallet / rentals / documents resources,
+// extended to wallet transactions, rental detail, invoice, review, tickets
+// (list/detail/attachments). Sits above useAsync (whose contract is
+// untouched): useAsync still owns per-component loading/error/previous-data
+// state, this module owns the keyed cache, in-flight dedupe and explicit
+// invalidation. Mutations stay in pages (ADR-0001); pages call invalidate*
+// after their own mutations.
+//
+// Deliberately EXCLUDED (caching semantics would be wrong, do not force in):
+// - GPS latest/history (RentalsPage): live in-trip telemetry. A cached
+//   "latest" point / trail would be served stale on remount for the whole
+//   ownership session, freezing position and distance; freshness there is
+//   per-mount, not per-session. Stays a hand-rolled useAsync read.
+// - getDocumentSensitive (ProfilePage): not a render read but a one-shot
+//   imperative step chained into downloadFile -> object-URL preview, and it
+//   returns short-lived signed URLs for sensitive KYC images. Caching that
+//   envelope would retain sensitive URLs in memory until invalidation/owner
+//   change and could replay an expired URL; it has no concurrent subscribers
+//   to dedupe. Stays an imperative api call in the page.
 //
 // Cache keys are `${resource}|${ownerId}|${params}`. Including the owner
 // namespaces entries per account, and setOwner() additionally clears
@@ -145,11 +159,43 @@ export function createCustomerResourceStore(fetchers) {
   const useWallet = ({ enabled = true } = {}) => useEntry('wallet', undefined, { enabled });
   const useRentals = (params = { page: 1, page_size: 20 }, { enabled = true } = {}) => useEntry('rentals', params, { enabled });
   const useDocuments = (params = { page: 1, page_size: 100 }, { enabled = true } = {}) => useEntry('documents', params, { enabled });
+  const useWalletTransactions = (params = { page: 1, page_size: 20 }, { enabled = true } = {}) => useEntry('walletTransactions', params, { enabled });
+  const useTickets = (params = { page: 1, page_size: 20 }, { enabled = true } = {}) => useEntry('tickets', params, { enabled });
+
+  // Detail resources are keyed by a single id (normalized to string so a
+  // numeric and a string id for the same entity share one entry) and stay
+  // disabled while no id is selected.
+  const detailParams = (id) => ({ id: id == null || id === '' ? null : String(id) });
+  const useDetail = (resource, id, { enabled = true } = {}) =>
+    useEntry(resource, detailParams(id), { enabled: enabled && id != null && id !== '' });
+  const useRentalDetail = (rentalId, options) => useDetail('rentalDetail', rentalId, options);
+  const useInvoice = (rentalId, options) => useDetail('invoice', rentalId, options);
+  const useReview = (rentalId, options) => useDetail('review', rentalId, options);
+  const useTicketDetail = (ticketId, options) => useDetail('ticketDetail', ticketId, options);
+  const useTicketAttachments = (ticketId, { enabled = true } = {}) =>
+    useEntry(
+      'ticketAttachments',
+      { owner_type: 'SUPPORT_TICKET', owner_id: ticketId == null || ticketId === '' ? null : String(ticketId) },
+      { enabled: enabled && ticketId != null && ticketId !== '' },
+    );
+
+  // params/id omitted -> every cached variant of the resource.
+  const invalidateOptional = (resource, params) =>
+    (params === undefined ? invalidate(resource) : invalidate(resource, params));
+  const invalidateDetail = (resource, id) =>
+    (id === undefined ? invalidate(resource) : invalidate(resource, detailParams(id)));
 
   return {
     useWallet,
     useRentals,
     useDocuments,
+    useWalletTransactions,
+    useRentalDetail,
+    useInvoice,
+    useReview,
+    useTickets,
+    useTicketDetail,
+    useTicketAttachments,
     setOwner,
     subscribe,
     fetchEntry,
@@ -157,6 +203,18 @@ export function createCustomerResourceStore(fetchers) {
     invalidateWallet: () => invalidate('wallet'),
     invalidateRentals: () => invalidate('rentals'),
     invalidateDocuments: () => invalidate('documents'),
+    invalidateWalletTransactions: (params) => invalidateOptional('walletTransactions', params),
+    invalidateRentalDetail: (id) => invalidateDetail('rentalDetail', id),
+    invalidateInvoice: (id) => invalidateDetail('invoice', id),
+    invalidateReview: (id) => invalidateDetail('review', id),
+    invalidateTickets: (params) => invalidateOptional('tickets', params),
+    invalidateTicketDetail: (id) => invalidateDetail('ticketDetail', id),
+    invalidateTicketAttachments: (ticketId) => invalidateOptional(
+      'ticketAttachments',
+      ticketId === undefined
+        ? undefined
+        : { owner_type: 'SUPPORT_TICKET', owner_id: String(ticketId) },
+    ),
     clear: () => setOwner(null),
   };
 }
@@ -166,6 +224,13 @@ export const customerResources = createCustomerResourceStore({
   wallet: (_params, { signal }) => api.getWallet({ signal }),
   rentals: (params, { signal }) => api.getRentals(params, { signal }),
   documents: (params, { signal }) => api.getDocuments(params, { signal }),
+  walletTransactions: (params, { signal }) => api.getWalletTransactions(params, { signal }),
+  rentalDetail: (params, { signal }) => api.getRental(params.id, { signal }),
+  invoice: (params, { signal }) => api.getInvoice(params.id, { signal }),
+  review: (params, { signal }) => api.getReview(params.id, { signal }),
+  tickets: (params, { signal }) => api.getTickets(params, { signal }),
+  ticketDetail: (params, { signal }) => api.getTicket(params.id, { signal }),
+  ticketAttachments: (params, { signal }) => api.getTicketAttachments(params, { signal }),
 });
 
 customerResources.setOwner(getSnapshot().user?.id ?? null);
@@ -174,6 +239,20 @@ subscribe((snapshot) => customerResources.setOwner(snapshot.user?.id ?? null));
 export const useWallet = customerResources.useWallet;
 export const useRentals = customerResources.useRentals;
 export const useDocuments = customerResources.useDocuments;
+export const useWalletTransactions = customerResources.useWalletTransactions;
+export const useRentalDetail = customerResources.useRentalDetail;
+export const useInvoice = customerResources.useInvoice;
+export const useReview = customerResources.useReview;
+export const useTickets = customerResources.useTickets;
+export const useTicketDetail = customerResources.useTicketDetail;
+export const useTicketAttachments = customerResources.useTicketAttachments;
 export const invalidateWallet = customerResources.invalidateWallet;
 export const invalidateRentals = customerResources.invalidateRentals;
 export const invalidateDocuments = customerResources.invalidateDocuments;
+export const invalidateWalletTransactions = customerResources.invalidateWalletTransactions;
+export const invalidateRentalDetail = customerResources.invalidateRentalDetail;
+export const invalidateInvoice = customerResources.invalidateInvoice;
+export const invalidateReview = customerResources.invalidateReview;
+export const invalidateTickets = customerResources.invalidateTickets;
+export const invalidateTicketDetail = customerResources.invalidateTicketDetail;
+export const invalidateTicketAttachments = customerResources.invalidateTicketAttachments;

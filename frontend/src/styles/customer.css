@@ -410,8 +410,6 @@
 /* ── Wallet redesign: KPI row, top-up/benefits columns, history table ── */
 .customer-app .wal-page { display: grid; gap: 20px; align-content: start; }
 .customer-app .wal-error-card { padding: 12px 20px; }
-.customer-app .wal-kpis .wal-kpi-balance { color: var(--primary); }
-.customer-app .wal-kpi-balance { color: var(--primary); }
 .customer-app .wal-columns { display: grid; grid-template-columns: 1.6fr 1fr; gap: 20px; align-items: stretch; }
 .customer-app .wal-columns .wal-card { align-content: start; }
 .customer-app .wal-card h2 { margin-bottom: 0; }
@@ -533,19 +531,11 @@
 @media (max-width: 1080px) {
   .customer-app .wal-columns { grid-template-columns: 1fr; }
 }
-@media (max-width: 860px) {
-  .customer-app .wal-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 @media (max-width: 760px) {
   .customer-app .wal-search { min-height: 44px; width: 100%; flex: 1 1 100%; }
   .customer-app .wal-history-controls { flex: 1 1 100%; }
   .customer-app .wal-segmented.is-filter { flex: 1 1 100%; }
 }
-@media (max-width: 480px) {
-  /* Higher specificity than the later .dash-kpis ≤520px rule above. */
-  .customer-app .wal-page .dash-kpis.wal-kpis { grid-template-columns: 1fr; }
-}
-
 .hist-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px; border: 1px solid var(--c-line-soft); border-radius: 14px; background: var(--c-surface); text-align: left; cursor: pointer; }
 .hist-item:hover { border-color: var(--c-primary); }
 .hist-item-main { display: grid; gap: 3px; }
@@ -566,7 +556,6 @@
 
 /* ── History redesign: KPI row, frame toolbar, trips table, invoice dialog ── */
 .customer-app .hist-page { display: grid; gap: 20px; align-content: start; }
-.customer-app .hist-kpi-value--primary { color: var(--primary); }
 .customer-app .hist-frame h2 { margin-bottom: 0; }
 .customer-app .hist-toolbar {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
@@ -609,11 +598,6 @@
   .customer-app .hist-month-select { flex: 1 1 auto; }
   .customer-app .hist-search { flex: 1 1 100%; width: 100%; }
 }
-/* Higher specificity than the .dash-kpis ≤520px rules above. */
-@media (max-width: 520px) {
-  .customer-app .hist-page .dash-kpis.hist-kpis { grid-template-columns: 1fr; }
-}
-
 /* Invoice dialog rides the shared Overlay portal (tokens come from .overlay). */
 .overlay .hist-invoice { padding: 24px; display: grid; gap: 16px; }
 .overlay .hist-invoice h2 { margin: 0; }
@@ -861,7 +845,7 @@
   .customer-app .dash-kpi.ev-spotlight:hover::after { opacity: 1; }
 }
 .customer-app .dash-kpi-label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: .8125rem; font-weight: 700; }
-.customer-app .dash-kpi strong { color: var(--ink); font-size: 1.375rem; font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
+.customer-app .dash-kpi strong { color: var(--ink); font-size: 1.375rem; font-variant-numeric: tabular-nums; letter-spacing: -.03em; overflow-wrap: anywhere; }
 .customer-app .dash-kpi--balance strong { color: var(--primary); }
 .customer-app .dash-kpi--kyc.is-verified strong { color: var(--success); }
 .customer-app .dash-kpi small { color: var(--muted); font-size: .8125rem; }
@@ -909,8 +893,7 @@
 @media (max-width: 1080px) { .customer-app .dash-grid { grid-template-columns: 1fr; } }
 @media (max-width: 860px) { .customer-app .dash-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 520px) {
-  .customer-app .dash-kpis { grid-template-columns: 1fr 1fr; gap: 10px; }
-  .customer-app .dash-page .dash-kpis { grid-template-columns: 1fr; }
+  .customer-app .dash-kpis { grid-template-columns: 1fr; gap: 10px; }
   .customer-app .dash-hero { padding: 20px; }
   .customer-app .dash-hero-side { display: none; }
   .customer-app .dash-countdown { margin-left: 0; text-align: left; width: 100%; }
@@ -974,7 +957,6 @@
 .customer-app *::-webkit-scrollbar { width: 8px; height: 8px; }
 .customer-app *::-webkit-scrollbar-thumb { background: var(--c-line); border-radius: 999px; }
 .customer-app .wal-card.is-featured { background: var(--c-primary-dark); }
-.customer-app .dash-kpi strong { overflow-wrap: anywhere; }
 @media (max-width: 767px) {
   .customer-app .support-chat-form {
     position: sticky; bottom: 84px; z-index: 5;
@@ -987,7 +969,8 @@
   .customer-sidebar, .customer-route-stage, .customer-route-stage.is-map-route {
     animation: none !important; opacity: 1 !important; transform: none !important;
   }
-  .customer-app .dash-kpi.ev-spotlight::after { opacity: 0 !important; }
+  /* Same specificity as the hover rule above (and later), so no !important needed. */
+  .customer-app .dash-kpi.ev-spotlight:hover::after { opacity: 0; }
 }
 
 /* ── Customer station map (Bản đồ trạm) ──

@@ -7,9 +7,8 @@ import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { directionsUrlForStation, fetchAllVehicles, fetchStationById, resolveStationNames, vehicleNameMap } from '../catalog/stationCatalog.js';
 import { ErrorState } from '../../lib/primitives.jsx';
-import { HoldCountdown, StatusBadge } from './shared.jsx';
+import { HoldCountdown, KpiRow, StatusBadge } from './shared.jsx';
 import { isActiveRentalStatus, isIncidentRentalStatus, selectActiveRental } from './rentalLifecycle.js';
-import { cardPointerFx } from '../../lib/pointerFx.js';
 
 function promoDiscount(promo) {
   if (!promo) return '';
@@ -130,11 +129,7 @@ export function CustomerOverview() {
       {loading && (
         <div className="dash-skeleton" role="status" aria-label="Đang tải tổng quan">
           <div className="customer-card dash-loading"><span className="skeleton-line" style={{ width: '45%' }} /><span className="skeleton-line short" /></div>
-          <div className="dash-kpis" aria-hidden="true">
-            {[0, 1, 2, 3].map((i) => (
-              <div className="dash-kpi" key={i}><span className="skeleton-line short" /></div>
-            ))}
-          </div>
+          <KpiRow skeleton count={4} />
         </div>
       )}
 
@@ -243,28 +238,41 @@ export function CustomerOverview() {
 
       {!loading && (
         <>
-          <div className="dash-kpis ev-stagger" aria-label="Chỉ số cá nhân">
-            <Link className="dash-kpi dash-kpi--balance ev-spotlight" to="/app/wallet" {...cardPointerFx}>
-              <span className="dash-kpi-label">Số dư ví</span>
-              <strong>{walletOk && wallet ? formatMoney(wallet.balance) : '—'}</strong>
-              <small>{walletOk ? (wallet?.status || 'ACTIVE') : 'Xem tại Ví'}</small>
-            </Link>
-            <Link className={`dash-kpi dash-kpi--kyc ev-spotlight${verified ? ' is-verified' : ''}`} to="/app/profile?tab=documents" {...cardPointerFx}>
-              <span className="dash-kpi-label">Giấy tờ KYC</span>
-              <strong>{documents == null ? '—' : verified ? 'Đã duyệt' : pendingKyc ? 'Chờ duyệt' : 'Chưa có'}</strong>
-              <small>{verified ? 'Sẵn sàng thuê xe' : pendingKyc ? 'Đang chờ nhân viên duyệt' : 'Hoàn thiện để thuê xe'}</small>
-            </Link>
-            <Link className="dash-kpi ev-spotlight" to="/app/history" {...cardPointerFx}>
-              <span className="dash-kpi-label">Chuyến đã thuê</span>
-              <strong>{!rentalsOk ? '—' : (totalTrips != null && Number.isFinite(totalTrips) ? totalTrips : rentals.length)}</strong>
-              <small>{rentalsOk ? 'Lịch sử & hóa đơn' : 'Chưa tải được'}</small>
-            </Link>
-            <div className="dash-kpi">
-              <span className="dash-kpi-label">Ưu đãi</span>
-              <strong>{promosOk ? promotions.length : '—'}</strong>
-              <small>{!promosOk ? 'Không tải được' : (promotions.length ? promoDiscount(promotions[0]) : 'Chưa có ưu đãi')}</small>
-            </div>
-          </div>
+          <KpiRow
+            className="ev-stagger"
+            ariaLabel="Chỉ số cá nhân"
+            items={[
+              {
+                label: 'Số dư ví',
+                value: walletOk && wallet ? formatMoney(wallet.balance) : '—',
+                detail: walletOk ? (wallet?.status || 'ACTIVE') : 'Xem tại Ví',
+                href: '/app/wallet',
+                modifier: 'balance',
+                spotlight: true,
+              },
+              {
+                label: 'Giấy tờ KYC',
+                value: documents == null ? '—' : verified ? 'Đã duyệt' : pendingKyc ? 'Chờ duyệt' : 'Chưa có',
+                detail: verified ? 'Sẵn sàng thuê xe' : pendingKyc ? 'Đang chờ nhân viên duyệt' : 'Hoàn thiện để thuê xe',
+                href: '/app/profile?tab=documents',
+                modifier: 'kyc',
+                verified: Boolean(verified),
+                spotlight: true,
+              },
+              {
+                label: 'Chuyến đã thuê',
+                value: !rentalsOk ? '—' : (totalTrips != null && Number.isFinite(totalTrips) ? totalTrips : rentals.length),
+                detail: rentalsOk ? 'Lịch sử & hóa đơn' : 'Chưa tải được',
+                href: '/app/history',
+                spotlight: true,
+              },
+              {
+                label: 'Ưu đãi',
+                value: promosOk ? promotions.length : '—',
+                detail: !promosOk ? 'Không tải được' : (promotions.length ? promoDiscount(promotions[0]) : 'Chưa có ưu đãi'),
+              },
+            ]}
+          />
 
           <div className="dash-grid">
             <section className="customer-card dash-panel" aria-label="Chuyến gần đây">

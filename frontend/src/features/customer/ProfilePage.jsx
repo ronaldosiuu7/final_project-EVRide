@@ -6,18 +6,8 @@ import { useAuth } from '../../lib/auth.jsx';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
 import { uploadImage, validateImage } from './upload.js';
-
-const DOCUMENT_TYPES = [
-  { value: 'CCCD', label: 'CCCD' },
-  { value: 'PASSPORT', label: 'Hộ chiếu' },
-  { value: 'DRIVER_LICENSE', label: 'Bằng lái' },
-];
-
-const DOCUMENT_STATUS = {
-  PENDING: { label: 'Chờ duyệt', tone: 'warning' },
-  VERIFIED: { label: 'Đã xác minh', tone: 'success' },
-  REJECTED: { label: 'Bị từ chối', tone: 'danger' },
-};
+import { StatusBadge } from './shared.jsx';
+import { DOCUMENT_TYPES, labelForDocumentType } from './statusVocabulary.js';
 
 export function uploadStageProgress(stage) {
   const text = stage || '';
@@ -306,13 +296,11 @@ export default function ProfilePage() {
             {docsError && <div className="customer-alert" role="alert">{docsError.message || 'Không tải được danh sách giấy tờ.'}</div>}
             {!docsLoading && !docsError && documents.length === 0 && <p className="customer-muted">Bạn chưa nộp giấy tờ nào.</p>}
             <div className="customer-doc-list ev-stagger">
-              {documents.map((doc) => {
-                const status = DOCUMENT_STATUS[doc.verified_status] || { label: doc.verified_status, tone: 'neutral' };
-                return (
+              {documents.map((doc) => (
                   <article className="customer-doc-item" key={doc.id}>
                     <div className="customer-doc-main">
-                      <strong>{DOCUMENT_TYPES.find((type) => type.value === doc.document_type)?.label || doc.document_type}</strong>
-                      <span className={`customer-status-badge tone-${status.tone}`}>{status.label}</span>
+                      <strong>{labelForDocumentType(doc.document_type)}</strong>
+                      <StatusBadge domain="document" status={doc.verified_status} />
                       <span className="customer-doc-number">{doc.document_number_masked}</span>
                     </div>
                     <div className="customer-doc-actions">
@@ -325,8 +313,7 @@ export default function ProfilePage() {
                       </p>
                     )}
                   </article>
-                );
-              })}
+              ))}
             </div>
           </div>
 

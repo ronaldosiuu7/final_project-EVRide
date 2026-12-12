@@ -1,46 +1,28 @@
 import { useCallback, useRef, useSyncExternalStore } from 'react';
 
-// Rental lifecycle derivations: one home for status vocabulary, step/active
-// selection, hold countdown and return-quote breakdown. Fetching stays with
-// callers (useAsync + lib/api.js); this module only derives.
+// Billing derivations (quote breakdown, live fare estimate) live in billing.js;
+// re-exported here so existing imports from this module keep working.
+export { buildQuoteBreakdown, estimateFareVnd } from './billing.js';
+
+// Rental lifecycle derivations: step/active selection and hold countdown
+// (billing derivations re-exported above; status label/tone lives in
+// statusVocabulary.js, re-exported below). Fetching stays with callers
+// (useAsync + lib/api.js); this module only derives.
 
 // Statuses that block creating a new rental (see docs/api-contract.md § unique active rental).
 export const ACTIVE_RENTAL_STATUSES = ['RESERVED', 'IN_RENT', 'RETURN_PENDING', 'STOLEN', 'INCIDENT_PENDING'];
 
 export const INCIDENT_RENTAL_STATUSES = ['STOLEN', 'INCIDENT_PENDING'];
 
-// Canonical rental status wording — one source for Overview/Rentals/Layout/History.
-export const RENTAL_STATUS_LABELS = {
-  RESERVED: 'Đang giữ xe',
-  IN_RENT: 'Đang thuê',
-  RETURN_PENDING: 'Chờ nhân viên tiếp nhận',
-  COMPLETED: 'Hoàn tất',
-  CANCELLED: 'Đã hủy',
-  EXPIRED: 'Hết hạn giữ',
-  STOLEN: 'Xe bị mất',
-  INCIDENT_PENDING: 'Sự cố chờ xử lý',
-  CLOSED_INCIDENT: 'Sự cố đã đóng',
-};
-
-export const RENTAL_STATUS_TONE = {
-  RESERVED: 'warning',
-  IN_RENT: 'info',
-  RETURN_PENDING: 'warning',
-  COMPLETED: 'success',
-  CANCELLED: 'neutral',
-  EXPIRED: 'neutral',
-  STOLEN: 'danger',
-  INCIDENT_PENDING: 'danger',
-  CLOSED_INCIDENT: 'neutral',
-};
-
-export function labelForRentalStatus(status) {
-  return RENTAL_STATUS_LABELS[status] ?? status;
-}
-
-export function toneForRentalStatus(status) {
-  return RENTAL_STATUS_TONE[status] || 'neutral';
-}
+// Canonical rental status wording now lives in statusVocabulary.js (the
+// one vocabulary module); re-exported here so Overview/Rentals/Layout/
+// History importers keep working unchanged.
+export {
+  RENTAL_STATUS_LABELS,
+  RENTAL_STATUS_TONE,
+  labelForRentalStatus,
+  toneForRentalStatus,
+} from './statusVocabulary.js';
 
 export function isActiveRentalStatus(status) {
   return ACTIVE_RENTAL_STATUSES.includes(status);
@@ -181,41 +163,13 @@ export function useHoldCountdown(expiresAt, { onExpired } = {}) {
   };
 }
 
-const QUOTE_LINE_ITEMS = [
-  ['rental_fee', 'Phí thuê', 'charge'],
-  ['discount_amount', 'Giảm giá', 'discount'],
-  ['deposit_held', 'Tiền cọc đã giữ', 'deposit'],
-  ['deposit_applied', 'Cọc cấn trừ', 'deposit'],
-  ['additional_payment', 'Tiền thu thêm', 'payment'],
-  ['deposit_refund', 'Hoàn cọc', 'refund'],
-  ['total_amount', 'Tổng cần thanh toán', 'total'],
-];
-
-// Ordered quote line items with raw amounts; presentation (money formatting,
-// elapsed-time suffix) stays with the caller. Meta fields such as
-// quote_expires_at / elapsed_seconds are not line items.
-export function buildQuoteBreakdown(quote) {
-  if (!quote) return [];
-  return QUOTE_LINE_ITEMS.map(([key, label, kind]) => ({ key, label, amount: quote[key], kind }));
-}
-
-// Live-trip telemetry derivations for the rentals page. The fare mirrors the
-// server quote in backend rentals.py `_quote_financials` (first-30-minutes
-// flat fee + per-extra-minute price, extra minutes rounded up) against the
-// locked pricing snapshot — it stays an estimate until the return quote.
+// Live-trip telemetry derivations for the rentals page. The fare estimate
+// behind estimateFareVnd (re-exported above) lives in billing.js.
 export function formatElapsedClock(totalSeconds) {
   if (!Number.isFinite(totalSeconds) || totalSeconds < 0) return null;
   const s = Math.floor(totalSeconds);
   const pad = (n) => String(n).padStart(2, '0');
   return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
-}
-
-export function estimateFareVnd({ first30MinutesPrice, extraMinutePrice } = {}, elapsedSeconds) {
-  const first = Number(first30MinutesPrice);
-  const extra = Number(extraMinutePrice);
-  if (!Number.isFinite(first) || !Number.isFinite(extra) || !Number.isFinite(elapsedSeconds) || elapsedSeconds < 0) return null;
-  const extraMinutes = Math.ceil(Math.max(0, elapsedSeconds - 1800) / 60);
-  return Math.round(first + extraMinutes * extra);
 }
 
 // Display-only range estimate: no range field exists on the vehicle contract,

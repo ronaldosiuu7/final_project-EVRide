@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import {
   HISTORY_RENTALS_PAGE_SIZE,
   HoldCountdown,
   InvoiceSummary,
+  KpiRow,
   SUPPORT_TICKETS_PAGE_SIZE,
   WALLET_TRANSACTIONS_PAGE_SIZE,
 } from './shared.jsx';
@@ -51,6 +53,74 @@ describe('HoldCountdown variants', () => {
     expect(timer.getAttribute('aria-live')).toBeNull();
     expect(container.querySelector('.dash-countdown')).toBeNull();
     expect(container.querySelector('.rent-hold-timer')).toBeNull();
+  });
+});
+
+describe('KpiRow', () => {
+  afterEach(() => cleanup());
+
+  const renderRow = (ui) => render(<MemoryRouter>{ui}</MemoryRouter>);
+
+  it('renders label/value/detail, Link cards from href, plain divs without, and the row aria-label', () => {
+    const { container } = renderRow(
+      <KpiRow
+        ariaLabel="Chỉ số cá nhân"
+        className="ev-stagger"
+        items={[
+          { label: 'Số dư ví', value: '100.000 đ', detail: 'ACTIVE', href: '/app/wallet', modifier: 'balance', spotlight: true },
+          { label: 'Ưu đãi', value: 0 },
+        ]}
+      />,
+    );
+    const row = container.querySelector('.dash-kpis');
+    expect(row.getAttribute('aria-label')).toBe('Chỉ số cá nhân');
+    expect(row.classList.contains('ev-stagger')).toBe(true);
+
+    const link = screen.getByRole('link', { name: /Số dư ví/ });
+    expect(link.getAttribute('href')).toBe('/app/wallet');
+    expect(link.classList.contains('dash-kpi--balance')).toBe(true);
+    expect(link.classList.contains('ev-spotlight')).toBe(true);
+    expect(link.querySelector('strong').textContent).toBe('100.000 đ');
+    expect(link.querySelector('small').textContent).toBe('ACTIVE');
+
+    const plain = [...container.querySelectorAll('.dash-kpi')].find((el) => el.textContent.includes('Ưu đãi'));
+    expect(plain.tagName).toBe('DIV');
+    expect(plain.querySelector('.dash-kpi-label').textContent).toBe('Ưu đãi');
+    expect(plain.querySelector('strong').textContent).toBe('0');
+    expect(plain.querySelector('small')).toBeNull(); // no detail -> no <small>
+    expect(plain.classList.contains('ev-spotlight')).toBe(false);
+  });
+
+  it('maps the kyc modifier and adds is-verified only when verified', () => {
+    const { container, rerender } = renderRow(
+      <KpiRow items={[{ label: 'Giấy tờ KYC', value: 'Đã duyệt', modifier: 'kyc', verified: true, href: '/app/profile?tab=documents' }]} />,
+    );
+    let card = container.querySelector('.dash-kpi');
+    expect(card.classList.contains('dash-kpi--kyc')).toBe(true);
+    expect(card.classList.contains('is-verified')).toBe(true);
+
+    rerender(
+      <MemoryRouter>
+        <KpiRow items={[{ label: 'Giấy tờ KYC', value: 'Chưa có', modifier: 'kyc', href: '/app/profile?tab=documents' }]} />
+      </MemoryRouter>,
+    );
+    card = container.querySelector('.dash-kpi');
+    expect(card.classList.contains('dash-kpi--kyc')).toBe(true);
+    expect(card.classList.contains('is-verified')).toBe(false);
+  });
+
+  it('skeleton variant renders count aria-hidden placeholder cards with no labels', () => {
+    const { container } = renderRow(<KpiRow skeleton count={3} ariaLabel="ignored" />);
+    const row = container.querySelector('.dash-kpis');
+    expect(row.getAttribute('aria-hidden')).toBe('true');
+    expect(row.getAttribute('aria-label')).toBeNull();
+    const cards = row.querySelectorAll('.dash-kpi');
+    expect(cards.length).toBe(3);
+    cards.forEach((card) => {
+      expect(card.querySelector('.skeleton-line.short')).toBeTruthy();
+      expect(card.querySelector('.dash-kpi-label')).toBeNull();
+    });
+    expect(container.querySelectorAll('a')).toHaveLength(0);
   });
 });
 

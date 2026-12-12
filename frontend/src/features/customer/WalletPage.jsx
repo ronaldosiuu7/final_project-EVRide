@@ -2,25 +2,16 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api.js';
 import { useAsync } from '../../lib/useAsync.js';
 import { useSubmit } from '../../lib/useSubmit.js';
-import { invalidateWallet, useWallet } from '../../lib/customerResources.js';
+import { invalidateWallet, invalidateWalletTransactions, useWallet, useWalletTransactions } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
 import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
-import { Pagination, WALLET_TRANSACTIONS_PAGE_SIZE } from './shared.jsx';
-import { cardPointerFx } from '../../lib/pointerFx.js';
+import { KpiRow, StatusBadge, WALLET_TRANSACTIONS_PAGE_SIZE } from './shared.jsx';
+import { ListShell } from './listShell.jsx';
+import { isCreditWalletTransactionType, labelForWalletTransactionStatus, labelForWalletTransactionType } from './statusVocabulary.js';
 
 const QUICK_AMOUNTS = [50000, 100000, 200000, 500000];
-
-const TYPE_LABELS = {
-  TOPUP: 'Nạp tiền', WITHDRAW: 'Rút tiền', RENTAL_PAYMENT: 'Thanh toán thuê',
-  RENTAL_DEPOSIT: 'Cọc giữ xe', RENTAL_REFUND: 'Hoàn cọc',
-  COMPENSATION_PAYMENT: 'Bồi thường', COMPENSATION_REFUND: 'Hoàn bồi thường',
-};
-
-const STATUS_LABELS = { PENDING: 'Đang xử lý', SUCCESS: 'Thành công', FAILED: 'Thất bại' };
-const STATUS_BADGES = { SUCCESS: 'badge-success', PENDING: 'badge-warning', FAILED: 'badge-danger' };
-const CREDIT_TYPES = new Set(['TOPUP', 'RENTAL_REFUND', 'COMPENSATION_REFUND']);
 
 // Segmented filter → backend `type` query value (undefined = all types).
 const FILTERS = [
@@ -68,13 +59,7 @@ export default function WalletPage() {
   const promosOk = promotionsQuery.data != null && !promotionsQuery.error;
 
   const activeFilter = FILTERS.find((item) => item.value === filter) ?? FILTERS[0];
-  const txQuery = useAsync(
-    ({ signal }) => api.getWalletTransactions(
-      { type: activeFilter.type, page, page_size: WALLET_TRANSACTIONS_PAGE_SIZE },
-      { signal },
-    ),
-    [activeFilter.type, page],
-  );
+  const txQuery = useWalletTransactions({ type: activeFilter.type, page, page_size: WALLET_TRANSACTIONS_PAGE_SIZE });
   const tx = txQuery.data ?? [];
   // Previous page data stays mounted while a filter/page refetch is in flight
   // (useAsync keeps `data`); swapping in the skeleton collapsed the card
@@ -90,8 +75,8 @@ export default function WalletPage() {
     if (!needle) return tx;
     return tx.filter((item) => [
       String(item.id ?? ''),
-      TYPE_LABELS[item.type] || item.type || '',
-      STATUS_LABELS[item.status] || item.status || '',
+      labelForWalletTransactionType(item.type) || '',
+      labelForWalletTransactionStatus(item.status) || '',
       formatMoney(item.amount),
     ].join(' ').toLowerCase().includes(needle));
   }, [tx, search]);
@@ -101,8 +86,10 @@ export default function WalletPage() {
     {
       onSuccess: (data) => {
         invalidateWallet();
+        // Bust every cached filter/page variant (the reload of the current
+        // entry alone would leave a stale page 1 to remount into).
+        invalidateWalletTransactions();
         setNotice({ tone: 'success', text: `Đã nạp demo ${formatMoney(data?.wallet_transaction?.amount || Number(amount).toFixed(2))}.` });
-        if (page === 1) txQuery.reload();
         setPage(1);
       },
       messageForError: (error) => (error?.code === 'FEATURE_NOT_ENABLED'
@@ -169,28 +156,26 @@ export default function WalletPage() {
         </section>
       )}
 
-      <div className="dash-kpis wal-kpis" aria-label="Tổng quan ví">
-        <div className="dash-kpi ev-spotlight" {...cardPointerFx}>
-          <span className="dash-kpi-label">Số dư khả dụng</span>
-          <strong className="wal-kpi-balance">{wallet ? formatMoney(wallet.balance) : '—'}</strong>
-          <small>Sẵn sàng thanh toán</small>
-        </div>
-        <div className="dash-kpi ev-spotlight" {...cardPointerFx}>
-          <span className="dash-kpi-label">Đã nạp tháng này</span>
-          <strong>350.000 đ</strong>
-          <small>+2 giao dịch nạp</small>
-        </div>
-        <div className="dash-kpi ev-spotlight" {...cardPointerFx}>
-          <span className="dash-kpi-label">Đã chi tiêu</span>
-          <strong>142.500 đ</strong>
-          <small>6 chuyến hoàn tất</small>
-        </div>
-        <div className="dash-kpi ev-spotlight" {...cardPointerFx}>
-          <span className="dash-kpi-label">Ưu đãi khả dụng</span>
-          <strong>{promosOk ? `${promotions.length} mã` : '5 mã'}</strong>
-          <small>Giảm tới 20.000 đ</small>
-        </div>
-      </div>
+      <KpiRow
+        ariaLabel="Tổng quan ví"
+        items={[
+          {
+            label: 'Số dư khả dụng',
+            value: wallet ? formatMoney(wallet.balance) : '—',
+            detail: 'Sẵn sàng thanh toán',
+            modifier: 'balance',
+            spotlight: true,
+          },
+          { label: 'Đã nạp tháng này', value: '350.000 đ', detail: '+2 giao dịch nạp', spotlight: true },
+          { label: 'Đã chi tiêu', value: '142.500 đ', detail: '6 chuyến hoàn tất', spotlight: true },
+          {
+            label: 'Ưu đãi khả dụng',
+            value: promosOk ? `${promotions.length} mã` : '5 mã',
+            detail: 'Giảm tới 20.000 đ',
+            spotlight: true,
+          },
+        ]}
+      />
 
       <div className="wal-columns">
         <section className="wal-card" aria-label="Nạp tiền vào ví">
@@ -307,21 +292,30 @@ export default function WalletPage() {
             />
           </div>
         </div>
-        {txLoading && !hasTxData && <div className="wal-skeleton" role="status" aria-label="Đang tải giao dịch"><span className="skeleton-line" /><span className="skeleton-line" /><span className="skeleton-line short" /></div>}
-        {txError && !hasTxData && <ErrorState error={txError} onRetry={() => txQuery.reload()} />}
-        {txError && hasTxData && (
-          <div className="wal-alert" role="alert">
-            Không tải được danh sách mới — đang hiển thị dữ liệu trước đó.{' '}
-            <button type="button" className="wal-alert-retry" onClick={() => txQuery.reload()}>Thử lại</button>
-          </div>
-        )}
-        {hasTxData && visibleTx.length === 0 && (
-          <EmptyState
-            title="Không tìm thấy giao dịch"
-            text={search ? 'Thử thay đổi từ khóa hoặc bộ lọc để xem các giao dịch khác.' : 'Các giao dịch nạp tiền/thanh toán sẽ hiển thị tại đây.'}
-          />
-        )}
-        {hasTxData && visibleTx.length > 0 && (
+        <ListShell
+          loading={txLoading}
+          error={txError}
+          hasData={hasTxData}
+          isEmpty={visibleTx.length === 0}
+          onRetry={() => txQuery.reload()}
+          skeletonVariant="wallet"
+          skeletonLabel="Đang tải giao dịch"
+          staleBanner
+          empty={(
+            <EmptyState
+              title="Không tìm thấy giao dịch"
+              text={search ? 'Thử thay đổi từ khóa hoặc bộ lọc để xem các giao dịch khác.' : 'Các giao dịch nạp tiền/thanh toán sẽ hiển thị tại đây.'}
+            />
+          )}
+          pagination={{
+            page,
+            totalPages,
+            total: meta.total,
+            label: 'giao dịch',
+            onPrev: () => setPage((n) => n - 1),
+            onNext: () => setPage((n) => n + 1),
+          }}
+        >
           <div className="wal-table-wrap">
             <table className="wal-table">
               <thead>
@@ -335,13 +329,13 @@ export default function WalletPage() {
               </thead>
               <tbody>
                 {visibleTx.map((item) => {
-                  const isCredit = CREDIT_TYPES.has(item.type);
+                  const isCredit = isCreditWalletTransactionType(item.type);
                   return (
                     <tr key={item.id}>
                       <td className="wal-tx-id">{item.id}</td>
                       <td>
                         <span className="wal-tx-content">
-                          <strong>{TYPE_LABELS[item.type] || item.type}</strong>
+                          <strong>{labelForWalletTransactionType(item.type)}</strong>
                           <small>Sau giao dịch: {formatMoney(item.balance_after)}</small>
                         </span>
                       </td>
@@ -350,9 +344,7 @@ export default function WalletPage() {
                         {isCredit ? `+${formatMoney(Math.abs(Number(item.amount) || 0))}` : `-${formatMoney(Math.abs(Number(item.amount) || 0))}`}
                       </td>
                       <td>
-                        <span className={`badge ${STATUS_BADGES[item.status] || 'badge-neutral'}`}>
-                          {STATUS_LABELS[item.status] || item.status}
-                        </span>
+                        <StatusBadge domain="walletTransaction" status={item.status} />
                       </td>
                     </tr>
                   );
@@ -360,15 +352,7 @@ export default function WalletPage() {
               </tbody>
             </table>
           </div>
-        )}
-        <Pagination
-          page={page}
-          totalPages={totalPages}
-          total={meta.total}
-          label="giao dịch"
-          onPrev={() => setPage((n) => n - 1)}
-          onNext={() => setPage((n) => n + 1)}
-        />
+        </ListShell>
       </section>
 
       <Overlay open={linkOpen} onClose={() => setLinkOpen(false)} label="Liên kết thẻ thanh toán" className="wal-modal-panel">

@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api.js';
 import { useAsync } from '../../lib/useAsync.js';
 import { useSubmit } from '../../lib/useSubmit.js';
-import { invalidateRentals, invalidateWallet, useRentals, useWallet } from '../../lib/customerResources.js';
+import { invalidateRentals, invalidateWallet, useInvoice, useRentals, useWallet } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
@@ -107,7 +107,7 @@ function ReturnFlow({ rental, onQuote, initialStationId = null }) {
 }
 
 function InvoiceView({ rental }) {
-  const invoiceQuery = useAsync(({ signal }) => api.getInvoice(rental.id, { signal }), [rental.id]);
+  const invoiceQuery = useInvoice(rental.id);
   const invoice = invoiceQuery.data ?? null;
 
   return (

@@ -1,11 +1,18 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
-import { labelForRentalStatus, toneForRentalStatus, useHoldCountdown } from './rentalLifecycle.js';
+import { cardPointerFx } from '../../lib/pointerFx.js';
+import { useHoldCountdown } from './rentalLifecycle.js';
+import { resolveStatus } from './statusVocabulary.js';
 
-export function StatusBadge({ status }) {
+// Badge seam: label+tone come from statusVocabulary per domain
+// ('rental' | 'walletTransaction' | 'ticket' | 'document' | 'vehicle').
+// Defaulting to 'rental' keeps every pre-existing caller unchanged.
+export function StatusBadge({ status, domain = 'rental' }) {
+  const { label, tone } = resolveStatus(domain, status);
   return (
-    <span className={`customer-status-badge tone-${toneForRentalStatus(status)}`}>
-      {labelForRentalStatus(status)}
+    <span className={`customer-status-badge tone-${tone}`}>
+      {label}
     </span>
   );
 }
@@ -16,6 +23,57 @@ export function StatusBadge({ status }) {
 export const WALLET_TRANSACTIONS_PAGE_SIZE = 10;
 export const HISTORY_RENTALS_PAGE_SIZE = 10;
 export const SUPPORT_TICKETS_PAGE_SIZE = 10;
+
+// KPI row shared by Overview / Wallet / History. Pages pass plain data
+// (label/value/detail, optional href for a Link card, a semantic modifier
+// token, verified state, spotlight fx); this module owns the dash-kpi
+// markup, the Link-vs-div choice and cardPointerFx. Skeleton variant
+// renders `count` placeholder cards, aria-hidden like the old hand-rolled
+// loading blocks.
+const KPI_MODIFIER_CLASSES = {
+  balance: 'dash-kpi--balance',
+  kyc: 'dash-kpi--kyc',
+};
+
+export function KpiRow({ items = [], ariaLabel, className = '', skeleton = false, count = 4 }) {
+  const rowClass = `dash-kpis${className ? ` ${className}` : ''}`;
+
+  if (skeleton) {
+    return (
+      <div className={rowClass} aria-hidden="true">
+        {Array.from({ length: count }, (_, i) => (
+          <div className="dash-kpi" key={i}><span className="skeleton-line short" /></div>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className={rowClass} aria-label={ariaLabel}>
+      {items.map((item, index) => {
+        const classes = [
+          'dash-kpi',
+          item.modifier ? (KPI_MODIFIER_CLASSES[item.modifier] ?? `dash-kpi--${item.modifier}`) : '',
+          item.spotlight ? 'ev-spotlight' : '',
+          item.verified ? 'is-verified' : '',
+        ].filter(Boolean).join(' ');
+        const fx = item.spotlight ? cardPointerFx : undefined;
+        const content = (
+          <>
+            <span className="dash-kpi-label">{item.label}</span>
+            <strong>{item.value}</strong>
+            {item.detail != null && <small>{item.detail}</small>}
+          </>
+        );
+        return item.href ? (
+          <Link key={index} className={classes} to={item.href} {...fx}>{content}</Link>
+        ) : (
+          <div key={index} className={classes} {...fx}>{content}</div>
+        );
+      })}
+    </div>
+  );
+}
 
 // Shared prev/next pagination (Wallet / History / Support tickets).
 export function Pagination({ page, totalPages, total, label, onPrev, onNext }) {

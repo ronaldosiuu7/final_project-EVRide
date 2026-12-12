@@ -15,6 +15,13 @@ function makeStore(overrides = {}) {
     wallet: vi.fn(async () => ({ data: { balance: 100 }, meta: {} })),
     rentals: vi.fn(async (params) => ({ data: [{ page: params.page }], meta: { total: 1 } })),
     documents: vi.fn(async () => ({ data: [], meta: {} })),
+    walletTransactions: vi.fn(async (params) => ({ data: [{ page: params.page, type: params.type ?? null }], meta: { total: 1 } })),
+    rentalDetail: vi.fn(async (params) => ({ data: { id: params.id }, meta: {} })),
+    invoice: vi.fn(async (params) => ({ data: { id: `inv-${params.id}` }, meta: {} })),
+    review: vi.fn(async (params) => ({ data: { id: `rev-${params.id}` }, meta: {} })),
+    tickets: vi.fn(async (params) => ({ data: [{ page: params.page }], meta: { total: 1 } })),
+    ticketDetail: vi.fn(async (params) => ({ data: { id: params.id }, meta: {} })),
+    ticketAttachments: vi.fn(async (params) => ({ data: [{ owner_id: params.owner_id }], meta: {} })),
     ...overrides,
   });
 }
@@ -202,5 +209,140 @@ describe('customerResources', () => {
     rerender({ enabled: true });
     await waitFor(() => expect(result.current.data).toEqual({ balance: 1 }));
     expect(wallet).toHaveBeenCalledTimes(1);
+  });
+
+  it('dedupes detail reads across subscribers and id types (History double-fetch)', async () => {
+    const rentalDetail = vi.fn(async (params) => ({ data: { id: params.id }, meta: {} }));
+    const invoice = vi.fn(async (params) => ({ data: { id: `inv-${params.id}` }, meta: {} }));
+    const store = makeStore({ rentalDetail, invoice });
+    store.setOwner('u1');
+
+    // RentalDetail and InvoiceDialog mount in sequence for the same trip;
+    // a numeric id and its string form are the same entry.
+    const detail = renderHook(() => store.useRentalDetail('r1'));
+    const dialogRental = renderHook(() => store.useRentalDetail(7));
+    const dialogRentalAgain = renderHook(() => store.useRentalDetail('7'));
+    const dialogInvoice = renderHook(() => store.useInvoice('7'));
+    await waitFor(() => expect(detail.result.current.data).toEqual({ id: 'r1' }));
+    await waitFor(() => expect(dialogRentalAgain.result.current.data).toEqual({ id: '7' }));
+    await waitFor(() => expect(dialogInvoice.result.current.data).toEqual({ id: 'inv-7' }));
+    expect(dialogRental.result.current.data).toEqual({ id: '7' });
+    expect(rentalDetail).toHaveBeenCalledTimes(2);
+    expect(rentalDetail).toHaveBeenCalledWith({ id: 'r1' }, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(rentalDetail).toHaveBeenCalledWith({ id: '7' }, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(invoice).toHaveBeenCalledTimes(1);
+  });
+
+  it('invalidateRentalDetail(id) refetches only that entry; invalidateInvoice() busts all', async () => {
+    let version = 1;
+    const rentalDetail = vi.fn(async (params) => ({ data: { id: params.id, v: version }, meta: {} }));
+    const invoice = vi.fn(async (params) => ({ data: { id: params.id, v: version }, meta: {} }));
+    const store = makeStore({ rentalDetail, invoice });
+    store.setOwner('u1');
+
+    const r1 = renderHook(() => store.useRentalDetail('r1'));
+    const r2 = renderHook(() => store.useRentalDetail('r2'));
+    const inv = renderHook(() => store.useInvoice('r1'));
+    await waitFor(() => expect(inv.result.current.data).toEqual({ id: 'r1', v: 1 }));
+
+    version = 2;
+    act(() => { store.invalidateRentalDetail('r1'); });
+    await waitFor(() => expect(r1.result.current.data).toEqual({ id: 'r1', v: 2 }));
+    expect(r2.result.current.data).toEqual({ id: 'r2', v: 1 });
+    expect(rentalDetail).toHaveBeenCalledTimes(3);
+
+    act(() => { store.invalidateInvoice(); });
+    await waitFor(() => expect(inv.result.current.data).toEqual({ id: 'r1', v: 2 }));
+    expect(invoice).toHaveBeenCalledTimes(2);
+  });
+
+  it('list resources key by params and invalidateTickets()/invalidateWalletTransactions() bust every variant', async () => {
+    let version = 1;
+    const tickets = vi.fn(async (params) => ({ data: [{ page: params.page, v: version }], meta: { total: 1 } }));
+    const walletTransactions = vi.fn(async (params) => ({ data: [{ page: params.page, type: params.type ?? null, v: version }], meta: { total: 1 } }));
+    const store = makeStore({ tickets, walletTransactions });
+    store.setOwner('u1');
+
+    const ticketsP1 = renderHook(() => store.useTickets({ page: 1, page_size: 10 }));
+    const ticketsP2 = renderHook(() => store.useTickets({ page: 2, page_size: 10 }));
+    const txAll = renderHook(() => store.useWalletTransactions({ page: 1, page_size: 20 }));
+    const txTopup = renderHook(() => store.useWalletTransactions({ type: 'TOPUP', page: 1, page_size: 20 }));
+    await waitFor(() => expect(txTopup.result.current.data).toEqual([{ page: 1, type: 'TOPUP', v: 1 }]));
+    expect(ticketsP1.result.current.data).toEqual([{ page: 1, v: 1 }]);
+    expect(ticketsP2.result.current.data).toEqual([{ page: 2, v: 1 }]);
+    expect(txAll.result.current.data).toEqual([{ page: 1, type: null, v: 1 }]);
+    expect(tickets).toHaveBeenCalledTimes(2);
+    expect(walletTransactions).toHaveBeenCalledTimes(2);
+
+    version = 2;
+    act(() => { store.invalidateTickets(); });
+    await waitFor(() => expect(ticketsP2.result.current.data).toEqual([{ page: 2, v: 2 }]));
+    expect(ticketsP1.result.current.data).toEqual([{ page: 1, v: 2 }]);
+    expect(tickets).toHaveBeenCalledTimes(4);
+
+    act(() => { store.invalidateWalletTransactions(); });
+    await waitFor(() => expect(txAll.result.current.data).toEqual([{ page: 1, type: null, v: 2 }]));
+    expect(txTopup.result.current.data).toEqual([{ page: 1, type: 'TOPUP', v: 2 }]);
+    expect(walletTransactions).toHaveBeenCalledTimes(4);
+  });
+
+  it('useTicketAttachments builds the SUPPORT_TICKET owner params and is keyed by ticket id', async () => {
+    const ticketAttachments = vi.fn(async (params) => ({ data: [{ owner_id: params.owner_id }], meta: {} }));
+    const store = makeStore({ ticketAttachments });
+    store.setOwner('u1');
+
+    const first = renderHook(() => store.useTicketAttachments('t1'));
+    const again = renderHook(() => store.useTicketAttachments('t1'));
+    const other = renderHook(() => store.useTicketAttachments('t2'));
+    await waitFor(() => expect(first.result.current.data).toEqual([{ owner_id: 't1' }]));
+    expect(again.result.current.data).toEqual([{ owner_id: 't1' }]);
+    expect(other.result.current.data).toEqual([{ owner_id: 't2' }]);
+    expect(ticketAttachments).toHaveBeenCalledTimes(2);
+    expect(ticketAttachments).toHaveBeenCalledWith(
+      { owner_type: 'SUPPORT_TICKET', owner_id: 't1' },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+
+    act(() => { store.invalidateTicketAttachments('t1'); });
+    await waitFor(() => expect(ticketAttachments).toHaveBeenCalledTimes(3));
+    expect(other.result.current.data).toEqual([{ owner_id: 't2' }]);
+  });
+
+  it('detail hooks do not fetch without an id and fetch once enabled', async () => {
+    const invoice = vi.fn(async (params) => ({ data: { id: params.id }, meta: {} }));
+    const review = vi.fn(async (params) => ({ data: { id: params.id }, meta: {} }));
+    const store = makeStore({ invoice, review });
+    store.setOwner('u1');
+
+    const { result, rerender } = renderHook(
+      ({ id }) => store.useInvoice(id),
+      { initialProps: { id: null } },
+    );
+    const idleReview = renderHook(() => store.useReview(''));
+    expect(invoice).not.toHaveBeenCalled();
+    expect(review).not.toHaveBeenCalled();
+    expect(result.current.loading).toBe(false);
+    expect(idleReview.result.current.loading).toBe(false);
+
+    rerender({ id: 'r9' });
+    await waitFor(() => expect(result.current.data).toEqual({ id: 'r9' }));
+    expect(invoice).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the new resources on owner switch like the original three', async () => {
+    const invoice = vi.fn(async (params) => ({ data: { id: params.id }, meta: {} }));
+    const ticketDetail = vi.fn(async (params) => ({ data: { id: params.id }, meta: {} }));
+    const store = makeStore({ invoice, ticketDetail });
+    store.setOwner('u1');
+
+    const inv = renderHook(() => store.useInvoice('r1'));
+    const ticket = renderHook(() => store.useTicketDetail('t1'));
+    await waitFor(() => expect(ticket.result.current.data).toEqual({ id: 't1' }));
+    expect(invoice).toHaveBeenCalledTimes(1);
+
+    act(() => { store.setOwner('u2'); });
+    await waitFor(() => expect(invoice).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(ticketDetail).toHaveBeenCalledTimes(2));
+    expect(inv.result.current.data).toEqual({ id: 'r1' });
   });
 });
