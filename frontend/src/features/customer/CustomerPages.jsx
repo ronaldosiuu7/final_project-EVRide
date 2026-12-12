@@ -212,12 +212,31 @@ export function CustomerOverview() {
       {!loading && rentalsOk && !activeRental && (
         <section className="dash-hero is-booking" aria-label="Tìm xe mới">
           <div className="dash-hero-main">
-            <span className="customer-status-badge tone-success">Sẵn sàng thuê xe</span>
-            <h2>Thuê một chiếc xe mới</h2>
-            <p className="dash-hero-sub">Chọn xe trên bản đồ, xe được giữ 30 phút tới khi nhân viên bàn giao</p>
+            <span className={`customer-status-badge ${verified ? 'tone-success' : pendingKyc ? 'tone-warning' : 'tone-neutral'}`}>
+              {verified ? 'Sẵn sàng thuê xe' : pendingKyc ? 'Đang chờ duyệt giấy tờ' : 'Cần hoàn thiện giấy tờ'}
+            </span>
+            <h2>{verified ? 'Thuê một chiếc xe mới' : pendingKyc ? 'Giấy tờ đang được duyệt' : 'Hoàn thiện giấy tờ để thuê xe'}</h2>
+            <p className="dash-hero-sub">
+              {verified
+                ? 'Chọn xe trên bản đồ, xe được giữ 30 phút tới khi nhân viên bàn giao'
+                : pendingKyc
+                  ? 'Nhân viên sẽ duyệt giấy tờ của bạn. Khi được duyệt, bạn giữ xe ngay trên bản đồ.'
+                  : 'Đăng ký và xác thực giấy tờ 2 bước trong hồ sơ trước khi thuê chuyến đầu tiên.'}
+            </p>
             <div className="dash-hero-actions">
-              <Link className="btn btn-primary" to="/app/map"><Icon name="pin" size={16} /> Tìm trạm & xe</Link>
-              <Link className="btn btn-outline" to="/app/rentals"><Icon name="bike" size={16} /> Thuê xe ngay</Link>
+              {verified ? (
+                <>
+                  <Link className="btn btn-primary" to="/app/map"><Icon name="pin" size={16} /> Tìm trạm & xe</Link>
+                  <Link className="btn btn-outline" to="/app/rentals"><Icon name="bike" size={16} /> Thuê xe ngay</Link>
+                </>
+              ) : pendingKyc ? (
+                <Link className="btn btn-primary" to="/app/map"><Icon name="pin" size={16} /> Xem bản đồ trạm</Link>
+              ) : (
+                <>
+                  <Link className="btn btn-primary" to="/app/profile?tab=documents"><Icon name="fileText" size={16} /> Xác minh giấy tờ</Link>
+                  <Link className="btn btn-outline" to="/app/map"><Icon name="pin" size={16} /> Xem bản đồ trạm</Link>
+                </>
+              )}
             </div>
           </div>
           <div className="dash-hero-side" aria-hidden="true">

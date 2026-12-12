@@ -188,7 +188,12 @@ export default function AuthModal() {
       const fieldErrors = error?.fieldErrors ?? {};
       const visibleFields = isRegister ? ['name', 'email', 'password'] : ['email', 'password'];
       const visibleErrors = {};
-      visibleFields.forEach((key) => { if (fieldErrors[key]) visibleErrors[key] = fieldErrors[key]; });
+      // Backend validators may return raw English messages (email-validator);
+      // surface a plain Vietnamese message for the format case instead.
+      const localizeFieldError = (key, message) => (
+        key === 'email' && /email/i.test(message) ? 'Email chưa đúng định dạng.' : message
+      );
+      visibleFields.forEach((key) => { if (fieldErrors[key]) visibleErrors[key] = localizeFieldError(key, fieldErrors[key]); });
       if (Object.keys(visibleErrors).length) {
         setErrors(visibleErrors);
         pendingFocusRef.current = Object.keys(visibleErrors)[0];
