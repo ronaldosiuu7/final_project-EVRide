@@ -7,7 +7,6 @@
   --c-danger-soft: var(--alert-bg);
   --c-danger-line: #FECACA;
   --c-danger-ink: #991B1B;
-  --c-sidebar: #0B1F1D;
   --c-on-dark: #E7F5C8;
   display: flex;
   /* Fixed app shell: height is locked to the viewport and only
@@ -34,6 +33,38 @@
 [data-theme='dark'] .customer-app .customer-topbar,
 [data-theme='dark'] .customer-app .customer-bottom-nav { border-color: var(--line-soft); }
 [data-theme='dark'] .customer-app .dash-hero { background: var(--c-primary-dark); border: 1px solid var(--line); }
+[data-theme='dark'] .customer-app .dash-hero.is-booking { background: var(--c-sidebar); }
+/* Dark sidebar/hero keep their deep grounds: restore the values the light
+   defaults above replaced with surface tokens. Dark tokens are untouched. */
+[data-theme='dark'] .customer-app .customer-sidebar { color: #CBD5E1; }
+[data-theme='dark'] .customer-app .customer-brand { color: #fff; }
+[data-theme='dark'] .customer-app .customer-nav:hover,
+[data-theme='dark'] .customer-app .customer-nav:focus-within { scrollbar-color: rgba(255,255,255,.25) transparent; }
+[data-theme='dark'] .customer-app .customer-nav:hover::-webkit-scrollbar-thumb,
+[data-theme='dark'] .customer-app .customer-nav:focus-within::-webkit-scrollbar-thumb { background: rgba(255,255,255,.25); }
+[data-theme='dark'] .customer-app .customer-nav-link:not(.is-active) { color: #94A3B8; }
+[data-theme='dark'] .customer-app .customer-nav-link:not(.is-active):hover { background: rgba(255, 255, 255, .07); color: #fff; }
+[data-theme='dark'] .customer-app .customer-nav-group { color: #7FA39C; }
+[data-theme='dark'] .customer-app .customer-sidebar-foot { border-top-color: rgba(255,255,255,.08); }
+[data-theme='dark'] .customer-app .customer-user-card { background: transparent; border-color: rgba(255,255,255,.12); }
+[data-theme='dark'] .customer-app .customer-user-meta strong { color: #fff; }
+[data-theme='dark'] .customer-app .customer-user-meta small { color: #94A3B8; }
+[data-theme='dark'] .customer-app .customer-logout { border-color: rgba(255, 255, 255, .14); color: #CBD5E1; }
+[data-theme='dark'] .customer-app .customer-logout:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+[data-theme='dark'] .overlay .overlay-panel.customer-drawer-panel { color: #CBD5E1; }
+[data-theme='dark'] .customer-mobile-nav { color: #CBD5E1; }
+[data-theme='dark'] .customer-mobile-nav .customer-nav-link:not(.is-active) { color: #94A3B8; }
+[data-theme='dark'] .customer-app .dash-hero { color: #fff; }
+[data-theme='dark'] .customer-app .dash-hero h2 { color: #fff; }
+[data-theme='dark'] .customer-app .dash-hero-sub,
+[data-theme='dark'] .customer-app .dash-meter-label,
+[data-theme='dark'] .customer-app .dash-countdown span { color: var(--c-on-dark); }
+[data-theme='dark'] .customer-app .dash-hero .customer-secondary-link,
+[data-theme='dark'] .customer-app .dash-hero .btn-outline { background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.35); }
+[data-theme='dark'] .customer-app .dash-hero-side { color: rgba(255,255,255,.35); opacity: .85; }
+[data-theme='dark'] .customer-app .dash-meter-seg { background: rgba(255,255,255,.18); }
+[data-theme='dark'] .customer-app .dash-countdown { background: rgba(255,255,255,.14); }
+[data-theme='dark'] .customer-app .dash-countdown.is-urgent strong { color: #FDBA74; }
 /* Featured wallet keeps the deep-green ground in customer.css, so its text
    stays white instead of taking the lime-on-dark foreground token. */
 [data-theme='dark'] .customer-app .wal-card.is-featured,
@@ -70,7 +101,8 @@
   flex: 0 0 256px;
   min-height: 0;
   background: var(--c-sidebar);
-  color: #CBD5E1;
+  border-right: 1px solid var(--line);
+  color: var(--ink-soft);
   display: flex;
   flex-direction: column;
   padding: 24px 16px;
@@ -86,7 +118,7 @@
   align-items: center;
   gap: 10px;
   text-decoration: none;
-  color: #fff;
+  color: var(--ink);
   padding: 4px 8px;
 }
 .customer-brand-mark {
@@ -109,25 +141,25 @@
 .customer-app .customer-nav::-webkit-scrollbar { width: 0; height: 0; }
 .customer-app .customer-nav:hover,
 .customer-app .customer-nav:focus-within {
-  scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.25) transparent;
+  scrollbar-width: thin; scrollbar-color: var(--line-input) transparent;
 }
 .customer-app .customer-nav:hover::-webkit-scrollbar,
 .customer-app .customer-nav:focus-within::-webkit-scrollbar { width: 6px; height: 6px; }
 .customer-app .customer-nav:hover::-webkit-scrollbar-thumb,
 .customer-app .customer-nav:focus-within::-webkit-scrollbar-thumb {
-  border-radius: 999px; background: rgba(255,255,255,.25);
+  border-radius: 999px; background: var(--line-input);
 }
 .customer-nav-link .customer-nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .customer-nav-link {
   position: relative;
   display: flex; align-items: center; gap: 12px;
   min-height: 44px; padding: 8px 12px;
-  border-radius: 12px; color: #94A3B8; text-decoration: none;
+  border-radius: 12px; color: var(--ink-soft); text-decoration: none;
   font-size: .9rem; font-weight: 600;
   transition: background-color 200ms ease, color 200ms ease, transform 180ms var(--ease-out);
 }
-.customer-nav-link:hover { background: rgba(255, 255, 255, .07); color: #fff; }
-.customer-nav-link.is-active { background: var(--primary); color: var(--on-primary); transform: translateX(2px); }
+.customer-nav-link:hover { background: var(--surface-2); color: var(--ink); }
+.customer-nav-link.is-active { background: var(--primary); color: var(--on-primary); font-weight: 600; transform: translateX(2px); }
 .customer-nav-link .icon { flex: 0 0 auto; transition: transform 200ms var(--ease-out); }
 .customer-nav-link.is-active .icon { transform: translateX(2px); }
 @media (hover: hover) and (pointer: fine) {
@@ -137,25 +169,25 @@
 
 .customer-sidebar-foot {
   margin-top: auto; flex: 0 0 auto;
-  padding-top: 16px; border-top: 1px solid rgba(255,255,255,.08);
+  padding-top: 16px; border-top: 1px solid var(--line-soft);
   display: grid; gap: 8px;
 }
 .customer-logout {
   display: flex; align-items: center; gap: 10px;
   min-height: 44px; padding: 10px 14px;
-  border: 1px solid rgba(255, 255, 255, .14); border-radius: 12px;
-  background: transparent; color: #CBD5E1; text-decoration: none;
+  border: 1px solid var(--line-input); border-radius: 12px;
+  background: transparent; color: var(--ink); text-decoration: none;
   font-size: .875rem; font-weight: 600; cursor: pointer;
   transition: background-color 180ms ease, color 180ms ease;
 }
-.customer-logout:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+.customer-logout:hover { background: var(--surface-2); color: var(--ink); }
 
 .customer-body { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
 .customer-topbar {
   position: sticky; top: 0; z-index: 1100; flex: 0 0 auto;
   height: 72px; display: flex; align-items: center; gap: 14px;
   padding: 0 32px; background: var(--bg-glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--c-line-soft);
+  border-bottom: 1px solid var(--line);
 }
 .customer-menu-toggle {
   display: none; align-items: center; justify-content: center;
@@ -169,8 +201,8 @@
   font-size: .8125rem; font-weight: 700; max-width: 220px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.customer-content { padding: clamp(24px, 5vw, 56px); }
-.customer-page { max-width: 1200px; margin: 0 auto; }
+.customer-content { width: 100%; max-width: 1180px; margin: 0 auto; padding: 20px 28px 28px; }
+.customer-page { width: 100%; max-width: 1180px; margin: 0 auto; }
 .customer-page-head { margin-bottom: 32px; animation: customerHeadIn 260ms var(--ease-out) backwards; }
 .customer-page-head h1 { font-size: clamp(1.8rem, 3vw, 2.5rem); font-weight: 800; }
 .customer-page-head p { margin-top: 12px; color: var(--c-muted); max-width: 60ch; }
@@ -246,13 +278,13 @@
 .overlay .overlay-panel.customer-drawer-panel {
   width: min(320px, 88vw);
   background: var(--c-sidebar);
-  color: #CBD5E1;
+  color: var(--ink-soft);
 }
 .customer-mobile-nav {
   display: flex; flex-direction: column; gap: 12px;
-  padding: 20px; color: #CBD5E1;
+  padding: 20px; color: var(--ink-soft);
 }
-.customer-mobile-nav .customer-nav-link { color: #94A3B8; }
+.customer-mobile-nav .customer-nav-link { color: var(--ink-soft); }
 .customer-mobile-nav .customer-nav-link.is-active { color: var(--on-primary); }
 
 /* ── Profile / documents / password ── */
@@ -732,7 +764,7 @@
 /* ── Phase-1 shell: topbar cluster, grouped nav, bottom nav ── */
 .customer-nav-group {
   padding: 16px 12px 4px; font-size: .75rem; font-weight: 700;
-  color: #7FA39C;
+  color: var(--muted);
 }
 .customer-nav-dot {
   flex: 0 0 auto; width: 8px; height: 8px; margin-left: auto;
@@ -740,7 +772,8 @@
 }
 .customer-user-card {
   display: flex; align-items: center; gap: 10px; padding: 10px;
-  border: 1px solid rgba(255,255,255,.12); border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-soft); border-radius: 12px;
 }
 .customer-user-avatar {
   display: grid; place-items: center; flex: 0 0 auto;
@@ -748,8 +781,8 @@
   background: var(--c-primary); color: var(--on-primary); font-weight: 800; font-size: .875rem;
 }
 .customer-user-meta { display: grid; min-width: 0; }
-.customer-user-meta strong { color: #fff; font-size: .875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.customer-user-meta small { color: #94A3B8; font-size: .75rem; }
+.customer-user-meta strong { color: var(--ink); font-size: .875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.customer-user-meta small { color: var(--muted); font-size: .75rem; }
 .customer-topbar-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; }
 .customer-topbar-actions .customer-user-chip { margin-left: 0; }
 .customer-wallet-pill {
@@ -797,22 +830,32 @@
 @media (max-width: 767px) { .customer-bottom-nav { display: flex; } }
 
 /* ── Phase-1 dashboard overview ── */
-.customer-app .dash-page { display: grid; gap: 20px; align-content: start; }
+.customer-app .dash-page { display: grid; gap: 16px; align-content: start; }
 .customer-app .dash-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 0; }
 .customer-app .dash-hero {
   display: flex; flex-wrap: wrap; align-items: center; gap: 20px;
-  padding: 24px; border-radius: 16px; color: #fff;
-  background: var(--c-primary-dark);
+  padding: 20px 24px; border-radius: 16px; color: var(--ink);
+  background: linear-gradient(135deg, #FFFFFF 58%, #EEF6F0 100%);
+  border: 1px solid var(--line);
   box-shadow: var(--shadow-1);
 }
-.customer-app .dash-hero.is-booking { background: var(--c-sidebar); }
+.customer-app .dash-hero.is-booking { background: linear-gradient(135deg, #FFFFFF 58%, #EEF6F0 100%); }
 .customer-app .dash-hero-main { flex: 1 1 320px; display: grid; gap: 10px; justify-items: start; }
-.customer-app .dash-hero h2 { color: #fff; font-size: clamp(1.25rem, 2.5vw, 1.75rem); }
-.customer-app .dash-hero-sub { color: var(--c-on-dark); font-size: .9375rem; }
-.customer-app .dash-hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
-.customer-app .dash-hero .customer-secondary-link { background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.35); }
-.customer-app .dash-hero .btn-outline { background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.35); }
-.customer-app .dash-hero-side { color: rgba(255,255,255,.35); opacity: .28; }
+.customer-app .dash-hero h2 { color: var(--ink); font-size: clamp(1.25rem, 2.5vw, 1.75rem); }
+.customer-app .dash-hero-sub { color: var(--muted); font-size: .9375rem; }
+.customer-app .dash-hero-main h2, .customer-app .dash-hero-main p { margin: 0; }
+.customer-app .dash-hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.customer-app .dash-hero .customer-secondary-link { background: var(--surface); color: var(--ink); border-color: var(--line-input); }
+.customer-app .dash-hero .btn-outline { background: var(--surface); color: var(--ink); border-color: var(--line-input); }
+.customer-app .dash-hero.is-booking .dash-hero-main { gap: 14px; }
+.customer-app .dash-hero .customer-status-badge { padding: 7px 14px; font-size: .8125rem; }
+.customer-app .dash-hero .customer-status-badge.tone-neutral { background: var(--badge-warning-bg); color: var(--badge-warning-ink); border: 1px solid rgba(180, 83, 9, 0.2); }
+.customer-app .dash-hero-side {
+  display: grid; place-items: center;
+  background: transparent; border: none;
+  color: var(--primary); opacity: .2;
+}
+.customer-app .dash-hero-side svg { stroke-width: 1.5; }
 .customer-app .dash-live-pill {
   background: var(--badge-success-bg); color: var(--badge-success-ink);
   border: 1px solid rgba(125, 211, 168, .28);
@@ -825,20 +868,20 @@
 .customer-app .dash-meter { display: grid; gap: 6px; width: min(100%, 360px); }
 .customer-app .dash-meter-label {
   display: inline-flex; align-items: center; gap: 6px;
-  color: var(--c-on-dark); font-size: .8125rem; font-weight: 700;
+  color: var(--muted); font-size: .8125rem; font-weight: 700;
 }
 .customer-app .dash-meter-bar { display: flex; gap: 3px; }
 .customer-app .dash-meter-seg {
-  flex: 1; height: 10px; border-radius: 3px; background: rgba(255,255,255,.18);
+  flex: 1; height: 10px; border-radius: 3px; background: var(--line);
 }
 .customer-app .dash-meter-seg.is-filled { background: var(--primary-mid); }
 .customer-app .dash-countdown {
   margin-left: auto; display: grid; gap: 2px; text-align: right;
-  padding: 16px 20px; border-radius: 16px; background: rgba(255,255,255,.14);
+  padding: 16px 20px; border-radius: 16px; background: var(--surface-2);
 }
-.customer-app .dash-countdown span { font-size: .75rem; color: var(--c-on-dark); }
+.customer-app .dash-countdown span { font-size: .75rem; color: var(--muted); }
 .customer-app .dash-countdown strong { font-size: 2rem; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
-.customer-app .dash-countdown.is-urgent strong { color: #FDBA74; }
+.customer-app .dash-countdown.is-urgent strong { color: var(--c-danger); }
 .customer-app .dash-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .customer-app .dash-kpi {
   display: grid; gap: 4px; padding: 18px; border-radius: 16px; text-decoration: none;
@@ -864,11 +907,11 @@
 /* Equal-height row: both columns share the row height and bottom edge.
    Short content (e.g. the recent-trips empty state) is spread vertically
    inside its panel instead of pooling as blank space at the bottom. */
-.customer-app .dash-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 20px; align-items: stretch; }
+.customer-app .dash-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
 .customer-app .dash-grid > .dash-panel { display: flex; flex-direction: column; min-width: 0; }
 .customer-app .dash-empty {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  flex: 1; width: 100%; gap: 10px; padding: 16px 12px; text-align: center;
+  flex: 1; width: 100%; min-height: 196px; gap: 10px; padding: 20px 16px; text-align: center;
 }
 .customer-app .dash-empty-icon {
   display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px;
@@ -892,7 +935,7 @@
 .customer-app .dash-recent-amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .customer-app .dash-actions { display: flex; flex-direction: column; flex: 1; width: 100%; }
 .customer-app .dash-actions a {
-  display: flex; flex: 1; align-items: center; gap: 12px; min-height: 48px; padding: 10px 4px;
+  display: flex; flex: 1; align-items: center; gap: 12px; min-height: 48px; padding: 12px 14px; border-radius: 10px;
   border-bottom: 1px solid var(--line-soft);
   color: var(--ink); text-decoration: none; font-weight: 700; font-size: .875rem;
   transition: background-color 180ms ease;
@@ -902,7 +945,7 @@
 .customer-app .dash-actions svg { flex: 0 0 auto; color: var(--primary); }
 .customer-app .dash-actions .dash-action-chevron { margin-left: auto; color: var(--muted); }
 .customer-app .dash-loading { display: grid; gap: 12px; }
-@media (max-width: 1080px) { .customer-app .dash-grid { grid-template-columns: 1fr; } }
+@media (max-width: 1023px) { .customer-app .dash-grid { grid-template-columns: 1fr; } }
 @media (max-width: 860px) { .customer-app .dash-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 520px) {
   .customer-app .dash-kpis { grid-template-columns: 1fr; gap: 10px; }
@@ -935,6 +978,14 @@
 .customer-app .dash-skeleton { display: grid; gap: 20px; }
 .customer-app .dash-error { padding: 12px 20px; }
 .customer-app .dash-hero.is-incident { background: #7F1D1D; }
+.customer-app .dash-hero.is-incident h2 { color: #fff; }
+.customer-app .dash-hero.is-incident .dash-hero-sub,
+.customer-app .dash-hero.is-incident .dash-meter-label,
+.customer-app .dash-hero.is-incident .dash-countdown span { color: rgba(255,255,255,.82); }
+.customer-app .dash-hero.is-incident .dash-countdown { background: rgba(255,255,255,.14); }
+.customer-app .dash-hero.is-incident .dash-meter-seg { background: rgba(255,255,255,.18); }
+.customer-app .dash-hero.is-incident .customer-secondary-link,
+.customer-app .dash-hero.is-incident .btn-outline { background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.35); }
 .customer-app .rent-incident-card { border-color: var(--c-danger-line); background: var(--c-danger-soft); }
 .customer-app .rent-incident-card .customer-status-badge { justify-self: start; }
 .customer-app .customer-doc-rejected {

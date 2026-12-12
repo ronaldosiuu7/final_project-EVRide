@@ -539,18 +539,8 @@ function FaqSource({ source }) {
   );
 }
 
-function normalizeSearchText(value) {
-  return String(value || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D')
-    .toLowerCase();
-}
-
 export function FaqSection() {
   const [openId, setOpenId] = useState(null);
-  const [searchText, setSearchText] = useState('');
   const faqQuery = useAsync(({ signal }) => api.faq({ signal }), []);
   const state = {
     loading: faqQuery.loading,
@@ -558,29 +548,13 @@ export function FaqSection() {
     error: faqQuery.error,
   };
   const faqList = useFaqExpandableList(state.data, 'faq-list', 3);
-  const normalizedQuery = normalizeSearchText(searchText.trim());
-  const filteredItems = normalizedQuery
-    ? state.data.filter((item) => normalizeSearchText(`${item.question} ${item.answer}`).includes(normalizedQuery))
-    : null;
-  const itemsToRender = filteredItems ?? faqList.visibleItems;
+  const itemsToRender = faqList.visibleItems;
 
   return (
     <section className="section" aria-label="Câu hỏi thường gặp" ref={faqList.sectionRef}>
       <div className="container faq-layout">
         <div className="faq-aside" data-reveal>
           <SectionHeading id="faq" title="Câu hỏi thường gặp" description="Giải đáp nhanh về giữ xe, cước phí, pin và quy trình trả xe." />
-          <label className="faq-search">
-            <span className="faq-search-label">Tìm câu hỏi</span>
-            <input
-              className="faq-search-input"
-              type="search"
-              value={searchText}
-              onChange={(event) => setSearchText(event.target.value)}
-              placeholder="Ví dụ: giữ xe, cọc, pin…"
-              aria-label="Tìm câu hỏi thường gặp"
-              maxLength={80}
-            />
-          </label>
           <a className="btn btn-outline" href="tel:19001234"><Icon name="phone" size={17} /> Gọi hotline hỗ trợ</a>
         </div>
         <div className="faq-column">
@@ -588,7 +562,6 @@ export function FaqSection() {
           {state.loading && <Skeleton count={4} />}
           {state.error && <ErrorState error={state.error} onRetry={() => faqQuery.reload()} />}
           {!state.loading && !state.error && state.data.length === 0 && <EmptyState title="Chưa có câu hỏi" text="Vui lòng quay lại sau." />}
-          {filteredItems && filteredItems.length === 0 && <EmptyState title="Không tìm thấy câu hỏi phù hợp" text="Thử từ khóa khác, ví dụ: giữ xe, cọc, pin. Hoặc gọi hotline hỗ trợ." />}
           {itemsToRender.map((item, index) => {
             const expanded = openId === item.id;
             return (
@@ -615,7 +588,7 @@ export function FaqSection() {
           })}
         </div>
         <FaqExpandToggle
-          show={!filteredItems && faqList.showMore}
+          show={faqList.showMore}
           expanded={faqList.ariaExpanded}
           labelExpanded={faqList.expanded || faqList.isCollapsing}
           gridId={faqList.gridId}

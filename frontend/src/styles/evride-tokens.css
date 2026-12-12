@@ -81,6 +81,7 @@ body { margin: 0; }
   --c-line: var(--line); --c-line-soft: var(--line-soft);
   --c-primary: var(--primary); --c-primary-dark: var(--primary-dark);
   --c-primary-soft: var(--primary-soft); --c-accent: var(--accent);
+  --c-sidebar: var(--surface);
   --c-shadow: var(--shadow-2); --c-ease: var(--ease-out);
 }
 .ev-explorer, .ev-map {

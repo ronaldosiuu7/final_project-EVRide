@@ -240,7 +240,7 @@ export function CustomerOverview() {
             </div>
           </div>
           <div className="dash-hero-side" aria-hidden="true">
-            <Icon name="bike" size={72} />
+            <Icon name="bike" size={92} />
           </div>
         </section>
       )}
