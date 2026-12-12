@@ -39,6 +39,7 @@ Cơ chế không đối thủ theo ngày/tháng nào sao chép đúng sự thậ
 - **Ràng buộc không được suy đoán:** khi thiếu cấu hình giá/cọc/ngưỡng bắt buộc, API trả `503 POLICY_NOT_CONFIGURED`, không âm thầm dùng 0 hoặc giá mặc định (`docs/v1-decisions.md` nguyên tắc).
 - **Tiền tệ:** VND dạng chuỗi thập phân (`"10000.00"`), tổng tiền thuê sau giảm giá làm tròn đến 1 đồng bằng `HALF_UP`; không dùng float để tính tiền.
 - **Chưa chốt (undecided):** phương án thanh toán thật và đối soát production; GPS thật và kho ảnh production; phân công nhân viên theo trạm. Các mục này nằm ngoài phạm vi demo V1.
+- **Hoãn sau demo (quyết định 12/12/2026):** trạm yêu thích và lịch sử tìm kiếm gần đây cho khách — không thuộc phạm vi V1 demo/bảo vệ.
 
 ## Brand Commitments
 

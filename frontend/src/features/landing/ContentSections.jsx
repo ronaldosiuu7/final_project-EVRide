@@ -278,15 +278,17 @@ export function PricingSection({ vehicles, loading = false, error = null, onRetr
         {!loading && !error && !vehicles.length && (
           <EmptyState title="Chưa có dữ liệu giá" text="Chưa tải được xe nào để tính khoảng giá. Vui lòng thử lại sau." />
         )}
-        <div className="price-grid">
-          {items.map((item, index) => (
-            <article className={`price-card ${index === 1 ? 'is-featured' : ''}`} key={item.label} data-reveal style={{ '--reveal-delay': `${index * 60}ms` }}>
-              <p className="price-label">{item.label}</p>
-              <p className="price-value">{item.value || '—'}</p>
-              <p className="price-note">{item.note}</p>
-            </article>
-          ))}
-        </div>
+        {!loading && !error && vehicles.length > 0 && (
+          <div className="price-grid">
+            {items.map((item, index) => (
+              <article className={`price-card ${index === 1 ? 'is-featured' : ''}`} key={item.label} data-reveal style={{ '--reveal-delay': `${index * 60}ms` }}>
+                <p className="price-label">{item.label}</p>
+                <p className="price-value">{item.value || '—'}</p>
+                <p className="price-note">{item.note}</p>
+              </article>
+            ))}
+          </div>
+        )}
         <p className="pricing-note"><Icon name="shield" size={17} /> Trang này không tự tính tổng tiền. Khi trả xe, hệ thống báo giá theo số phút thực tế, gồm khuyến mãi đã lưu và tiền cọc được cấn trừ.</p>
       </div>
     </section>
