@@ -2,11 +2,35 @@
 
 from __future__ import annotations
 
+import re
 from datetime import time
 from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+MONEY_PATTERN = re.compile(r"^[0-9]{1,10}(?:\.[0-9]{1,2})?$")
+ID_PATTERN = re.compile(r"^[1-9][0-9]*$")
+
+
+def _validate_id_string(value):
+    if not isinstance(value, str):
+        raise ValueError("ID phải được gửi dưới dạng chuỗi.")
+    stripped = value.strip()
+    if not ID_PATTERN.fullmatch(stripped):
+        raise ValueError("ID phải là chuỗi số nguyên dương.")
+    return stripped
+
+
+def _validate_nonnegative_money_string(value):
+    if not isinstance(value, str):
+        raise ValueError("Giá tiền phải được gửi dưới dạng chuỗi.")
+    stripped = value.strip()
+    if not MONEY_PATTERN.fullmatch(stripped):
+        raise ValueError(
+            "Giá tiền phải là chuỗi thập phân không âm, tối đa 10 chữ số nguyên và 2 chữ số lẻ."
+        )
+    return Decimal(stripped).quantize(Decimal("0.01"))
 
 
 class StrictRequest(BaseModel):
@@ -64,8 +88,13 @@ class StationUpdate(StrictRequest):
     @model_validator(mode="after")
     def validate_hours_pair(self):
         values = self.model_fields_set
+        for required_field in ("name", "address", "latitude", "longitude", "capacity", "status"):
+            if required_field in values and getattr(self, required_field) is None:
+                raise ValueError(f"Trường {required_field} không được là null.")
         if ("opens_at" in values) != ("closes_at" in values):
             raise ValueError("Cập nhật giờ mở/đóng cần gửi cả hai trường.")
+        if ("opens_at" in values) and (self.opens_at is None) != (self.closes_at is None):
+            raise ValueError("Giờ mở và giờ đóng phải cùng có hoặc cùng null.")
         if self.opens_at == self.closes_at and self.opens_at is not None:
             raise ValueError("Giờ mở và giờ đóng không được giống nhau.")
         return self
@@ -85,9 +114,7 @@ class VehicleCreate(StrictRequest):
     )
     @classmethod
     def require_id_string(cls, value):
-        if not isinstance(value, str):
-            raise ValueError("ID phải được gửi dưới dạng chuỗi.")
-        return value
+        return _validate_id_string(value)
 
     @field_validator("name", "model")
     @classmethod
@@ -106,9 +133,7 @@ class VehicleCreate(StrictRequest):
     )
     @classmethod
     def require_money_string(cls, value):
-        if not isinstance(value, str):
-            raise ValueError("Giá tiền phải được gửi dưới dạng chuỗi.")
-        return value
+        return _validate_nonnegative_money_string(value)
 
 
 class VehicleUpdate(StrictRequest):
@@ -127,15 +152,38 @@ class VehicleUpdate(StrictRequest):
             raise ValueError("Không được để trống.")
         return value
 
+    @model_validator(mode="after")
+    def reject_null_required_fields(self):
+        for required_field in ("name", "model"):
+            if required_field in self.model_fields_set and getattr(self, required_field) is None:
+                raise ValueError(f"Trường {required_field} không được là null.")
+        return self
+
 
 class BatteryUpdate(StrictRequest):
     battery_percent: int = Field(ge=0, le=100)
     note: str = Field(min_length=1, max_length=2000)
 
+    @field_validator("note")
+    @classmethod
+    def trim_note(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Ghi chú không được để trống.")
+        return normalized
+
 
 class VehicleStatusUpdate(StrictRequest):
     status: Literal["AVAILABLE", "MAINTENANCE"]
     note: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("note")
+    @classmethod
+    def trim_note(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Ghi chú không được để trống.")
+        return normalized
 
 
 class VehicleMoveRequest(StrictRequest):
@@ -145,9 +193,15 @@ class VehicleMoveRequest(StrictRequest):
     @field_validator("target_station_id", mode="before", json_schema_input_type=str)
     @classmethod
     def require_id_string(cls, value):
-        if not isinstance(value, str):
-            raise ValueError("ID phải được gửi dưới dạng chuỗi.")
-        return value
+        return _validate_id_string(value)
+
+    @field_validator("note")
+    @classmethod
+    def normalize_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
 
 
 class PriceCreate(StrictRequest):
@@ -159,9 +213,7 @@ class PriceCreate(StrictRequest):
     @field_validator("vehicle_id", mode="before", json_schema_input_type=str)
     @classmethod
     def require_id_string(cls, value):
-        if not isinstance(value, str):
-            raise ValueError("ID phải được gửi dưới dạng chuỗi.")
-        return value
+        return _validate_id_string(value)
 
     @field_validator(
         "first_30_minutes_price",
@@ -172,9 +224,7 @@ class PriceCreate(StrictRequest):
     )
     @classmethod
     def require_money_string(cls, value):
-        if not isinstance(value, str):
-            raise ValueError("Giá tiền phải được gửi dưới dạng chuỗi.")
-        return value
+        return _validate_nonnegative_money_string(value)
 
 
 def station_out(station, *, occupied: int, rentable: int) -> dict:

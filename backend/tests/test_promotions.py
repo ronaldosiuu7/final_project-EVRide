@@ -100,6 +100,16 @@ class PromotionServiceTests(unittest.TestCase):
                 now=NOW,
             )
 
+        disabled_and_exhausted = promotion(status="DISABLED", used_count=10)
+        with self.assertRaises(PromotionNotApplicable) as raised_disabled:
+            calculate_promotion_discount(
+                disabled_and_exhausted,
+                rental_amount=Decimal("10000.00"),
+                vehicle_model="MODEL-A",
+                now=NOW,
+            )
+        self.assertEqual(raised_disabled.exception.code, "PROMOTION_INVALID")
+
     def test_consumption_marks_claim_and_increments_usage_once(self):
         promo = promotion()
         claim = SimpleNamespace(is_used=False, used_at=None)

@@ -12,7 +12,14 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
-url = make_url(os.environ["TEST_DATABASE_URL"])
+TEST_DB_ENV = os.getenv("TEST_DATABASE_URL")
+if not TEST_DB_ENV:
+    pytest.skip(
+        "Cần biến môi trường TEST_DATABASE_URL trỏ tới database *_test",
+        allow_module_level=True,
+    )
+
+url = make_url(TEST_DB_ENV)
 if not (url.database or "").endswith("_test"):
     raise RuntimeError("Cần database riêng có hậu tố _test")
 os.environ.update({
@@ -42,7 +49,7 @@ def factory(monkeypatch):
         conn.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
     engine = create_engine(url, connect_args={"options": f"-csearch_path={schema}"})
     Base.metadata.create_all(engine)
-    factory = sessionmaker(engine, expire_on_commit=False)
+    factory = sessionmaker(engine, autoflush=False, expire_on_commit=False)
     monkeypatch.setattr(expire_job, "SessionLocal", factory)
     yield factory
     engine.dispose()
@@ -217,3 +224,20 @@ def test_pickup_after_expiry_rejected(factory):
             pickup_rental(db, rental_id=rental_id, station_id=data["station"], battery_percent=80,
                           note=None, staff_id=data["staff"], idempotency_record_id=record.id)
     assert exc.value.code == "RESERVATION_EXPIRED"
+
+
+def test_lazy_expiration_allows_rebook_with_autoflush_disabled(factory):
+    data = seed(factory)
+    cid = data["customers"][0]
+    first_rental_id = reserve(factory, data, cid)
+    with factory.begin() as db:
+        rental = db.get(Rental, first_rental_id)
+        rental.created_at -= timedelta(minutes=31)
+        rental.expires_at -= timedelta(minutes=31)
+    # Without running expire_job, customer rebooks in a session with autoflush=False
+    second_rental_id = reserve(factory, data, cid)
+    assert second_rental_id != first_rental_id
+    with factory() as db:
+        assert db.get(Rental, first_rental_id).status == "EXPIRED"
+        assert db.get(Rental, second_rental_id).status == "RESERVED"
+        assert db.get(Vehicle, data["vehicle"]).status == "RESERVED"

@@ -14,3 +14,9 @@
 - **Công cụ sử dụng:** AI agent (OpenCode) + Browser MCP thật, backend FastAPI thật; script dữ liệu QA tạm đặt ngoài repo và đã xóa.
 - **Phạm vi:** Chạy tương tác 8 nhóm (Landing → Pha 6 + motion/cô lập `/admin`); sửa 2 lỗi frontend: `RentalsPage.reload()` chặn form giữ xe khi có chuyến terminal kèm `?vehicleId=`, và copy lỗi thời "sẽ bổ sung ở Pha 3/4" trên tổng quan; bỏ pill tab trùng thanh xanh, giữ một underline của nút active.
 - **Kiểm chứng:** `npm run build` PASS; 0 console error/pageerror; 0 file Issue #16 bị chạm; auth gate, idempotency, 422, hủy/giữ, KYC blob, GPS demo, báo giá, review, ticket/sự cố đều chạy trên backend thật; ảnh và script tạm đã dọn.
+- **Công cụ sử dụng:** Google Gemini / trợ lý lập trình AI trong IDE.
+- **Phạm vi áp dụng:**
+  - Hỗ trợ khởi tạo khung dự án React/Vite, CSS responsive và bộ component UI dùng chung (`src/components/ui/`).
+  - Hỗ trợ triển khai các màn hình vận hành STAFF/MANAGER (`fleet`, `prices`, `users`, `documents`, `promotions`, `rentals`, `check-ins`, `tickets`, `maintenance`, `incidents`), tích hợp 3 API báo cáo doanh thu/tài chính thật (`analytics`) và giao diện/fixture theo đặc tả cho 5 báo cáo mở rộng.
+  - Hỗ trợ viết unit/contract tests (`tests/operations.test.mjs`) và tài liệu hướng dẫn tích hợp/kiểm thử trong `frontend/README.md`.
+- **Kiểm tra lại bởi người thực hiện:** Đã đối chiếu trực tiếp từng endpoint và Pydantic schema trong `backend/app/api/v1/` và `backend/app/schemas/`, kiểm tra bằng `npm.cmd test` và `npm.cmd run build`.

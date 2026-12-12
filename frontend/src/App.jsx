@@ -1,58 +1,164 @@
-import React from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
-import { AuthProvider } from './lib/auth.jsx';
-import LandingPage from './features/landing/LandingPage.jsx';
+import React, { Suspense, lazy } from 'react';
+import { Route, Routes } from 'react-router-dom';
+import { GuestOnlyRoute, RequireRole } from './integrations/authBridge.jsx';
+import { LoadingState } from './components/ui/index.js';
+import AdminLayout from './layouts/AdminLayout.jsx';
+import { AuthProvider as PortalAuthProvider } from './lib/auth.jsx';
 import CustomerGuard from './features/customer/CustomerGuard.jsx';
-import CustomerLayout from './features/customer/CustomerLayout.jsx';
-import { CustomerOverview, PhasePlaceholder } from './features/customer/CustomerPages.jsx';
-import ProfilePage from './features/customer/ProfilePage.jsx';
-import RentalsPage from './features/customer/RentalsPage.jsx';
-import WalletPage from './features/customer/WalletPage.jsx';
-import HistoryPage from './features/customer/HistoryPage.jsx';
-import SupportPage from './features/customer/SupportPage.jsx';
-import StationExplorerPage from './features/map/StationExplorerPage.jsx';
-import ForbiddenPage from './features/customer/ForbiddenPage.jsx';
-import NotFoundPage from './features/customer/NotFoundPage.jsx';
-import './styles/customer.css';
-import AdminLayout from './layouts/AdminLayout';
-import AdminDashboard from './features/admin/AdminDashboard';
-import AdminVehicleList from './features/vehicles/AdminVehicleList';
-import AdminStationList from './features/stations/AdminStationList';
+import PortalLayout from './features/customer/CustomerLayout.jsx';
+import ForbiddenPage from './features/auth/ForbiddenPage.jsx';
+import NotFoundPage from './features/auth/NotFoundPage.jsx';
 
-function AppRoutes() {
+const LoginPage = lazy(() => import('./features/auth/LoginPage.jsx'));
+const RegisterPage = lazy(() => import('./features/auth/RegisterPage.jsx'));
+
+// Khu vực khách hàng (#15, PR #44): landing + /app portal + TNGo map dung lib/auth rieng.
+// Cac trang customer phia develop (#41/#42) van con trong repo nhung khong con duoc route toi.
+const LandingPage = lazy(() => import('./features/landing/LandingPage.jsx'));
+const StationExplorerPage = lazy(() => import('./features/map/StationExplorerPage.jsx'));
+const PortalOverviewPage = lazy(() => import('./features/customer/CustomerPages.jsx').then((m) => ({ default: m.CustomerOverview })));
+const PortalRentalsPage = lazy(() => import('./features/customer/RentalsPage.jsx'));
+const PortalWalletPage = lazy(() => import('./features/customer/WalletPage.jsx'));
+const PortalHistoryPage = lazy(() => import('./features/customer/HistoryPage.jsx'));
+const PortalProfilePage = lazy(() => import('./features/customer/ProfilePage.jsx'));
+const PortalSupportPage = lazy(() => import('./features/customer/SupportPage.jsx'));
+
+// Tách bundle theo từng màn hình khu vực vận hành (#16 — giữ nguyên toàn bộ route).
+const AdminDashboard = lazy(() => import('./features/admin/AdminDashboard'));
+const RevenueReportPage = lazy(() => import('./features/analytics/RevenueReportPage'));
+const OperationalAnalyticsPage = lazy(() => import('./features/analytics/OperationalAnalyticsPage'));
+const AdminVehicleList = lazy(() => import('./features/vehicles/AdminVehicleList'));
+const VehicleDetailPage = lazy(() => import('./features/vehicles/VehicleDetailPage'));
+const AdminStationList = lazy(() => import('./features/stations/AdminStationList'));
+const AdminPriceList = lazy(() => import('./features/prices/AdminPriceList'));
+const AdminUserList = lazy(() => import('./features/users/AdminUserList'));
+const UserDetailPage = lazy(() => import('./features/users/UserDetailPage'));
+const AdminDocumentVerifyPage = lazy(() => import('./features/documents/AdminDocumentVerifyPage'));
+const AdminPromotionList = lazy(() => import('./features/promotions/AdminPromotionList'));
+const AdminRentalList = lazy(() => import('./features/rentals/AdminRentalList'));
+const RentalDetailPage = lazy(() => import('./features/rentals/RentalDetailPage'));
+const AdminCheckInList = lazy(() => import('./features/checkins/AdminCheckInList'));
+const AdminTicketList = lazy(() => import('./features/tickets/AdminTicketList'));
+const TicketDetailPage = lazy(() => import('./features/tickets/TicketDetailPage'));
+const AdminMaintenanceList = lazy(() => import('./features/maintenance/AdminMaintenanceList'));
+const AdminIncidentList = lazy(() => import('./features/incidents/AdminIncidentList'));
+const IncidentDetailPage = lazy(() => import('./features/incidents/IncidentDetailPage'));
+
+function LazyRoute({ children }) {
+  return <Suspense fallback={<LoadingState message="Đang tải màn hình..." />}>{children}</Suspense>;
+}
+
+export default function App() {
   return (
     <Routes>
-      <Route path="/" element={<LandingPage />} />
-      <Route path="/map" element={<StationExplorerPage />} />
-      <Route path="/app" element={<CustomerGuard><CustomerLayout /></CustomerGuard>}>
-        <Route index element={<CustomerOverview />} />
-        <Route path="rentals" element={<RentalsPage />} />
-        <Route path="wallet" element={<WalletPage />} />
-        <Route path="history" element={<HistoryPage />} />
-        <Route path="profile" element={<ProfilePage />} />
-        <Route path="map" element={<StationExplorerPage />} />
-        <Route path="support" element={<SupportPage />} />
-      </Route>
+      {/* Trang xác thực công khai */}
+      <Route
+        path="/login"
+        element={
+          <GuestOnlyRoute>
+            <LazyRoute>
+              <LoginPage />
+            </LazyRoute>
+          </GuestOnlyRoute>
+        }
+      />
+      <Route
+        path="/register"
+        element={
+          <GuestOnlyRoute>
+            <LazyRoute>
+              <RegisterPage />
+            </LazyRoute>
+          </GuestOnlyRoute>
+        }
+      />
+
+      {/* Trang thông báo quyền truy cập & đường dẫn */}
       <Route path="/403" element={<ForbiddenPage />} />
+      <Route path="/404" element={<NotFoundPage />} />
+
+      {/* Khu vực khách hàng (#15, PR #44): landing cong khai, ban do TNGo va cong /app/*.
+    Cac route nay dung PortalAuthProvider (lib/auth) rieng, khong dung authBridge phia tren. */}
+      <Route
+        path="/"
+        element={
+          <PortalAuthProvider>
+            <LazyRoute>
+              <LandingPage />
+            </LazyRoute>
+          </PortalAuthProvider>
+        }
+      />
+      <Route
+        path="/map"
+        element={
+          <PortalAuthProvider>
+            <LazyRoute>
+              <StationExplorerPage />
+            </LazyRoute>
+          </PortalAuthProvider>
+        }
+      />
+      <Route
+        path="/app"
+        element={
+          <PortalAuthProvider>
+            <CustomerGuard>
+              <PortalLayout />
+            </CustomerGuard>
+          </PortalAuthProvider>
+        }
+      >
+        <Route index element={<LazyRoute><PortalOverviewPage /></LazyRoute>} />
+        <Route path="rentals" element={<LazyRoute><PortalRentalsPage /></LazyRoute>} />
+        <Route path="wallet" element={<LazyRoute><PortalWalletPage /></LazyRoute>} />
+        <Route path="history" element={<LazyRoute><PortalHistoryPage /></LazyRoute>} />
+        <Route path="profile" element={<LazyRoute><PortalProfilePage /></LazyRoute>} />
+        <Route path="map" element={<LazyRoute><StationExplorerPage /></LazyRoute>} />
+        <Route path="support" element={<LazyRoute><PortalSupportPage /></LazyRoute>} />
+      </Route>
+
+      {/* Khu vực vận hành STAFF/MANAGER (#16 — giữ nguyên toàn bộ cấu trúc định tuyến) */}
+      <Route
+        path="/admin"
+        element={
+          <RequireRole allowedRoles={['STAFF', 'MANAGER']}>
+            <AdminLayout />
+          </RequireRole>
+        }
+      >
+        <Route index element={<LazyRoute><AdminDashboard /></LazyRoute>} />
+        <Route path="reports" element={<LazyRoute><RevenueReportPage /></LazyRoute>} />
+        <Route path="reports/operations" element={<LazyRoute><OperationalAnalyticsPage /></LazyRoute>} />
+        <Route path="vehicles" element={<LazyRoute><AdminVehicleList /></LazyRoute>} />
+        <Route path="vehicles/:vehicleId" element={<LazyRoute><VehicleDetailPage /></LazyRoute>} />
+        <Route path="stations" element={<LazyRoute><AdminStationList /></LazyRoute>} />
+        <Route path="prices" element={<LazyRoute><AdminPriceList /></LazyRoute>} />
+        <Route path="rentals" element={<LazyRoute><AdminRentalList /></LazyRoute>} />
+        <Route path="rentals/:rentalId" element={<LazyRoute><RentalDetailPage /></LazyRoute>} />
+        <Route path="check-ins" element={<LazyRoute><AdminCheckInList /></LazyRoute>} />
+        <Route path="tickets" element={<LazyRoute><AdminTicketList /></LazyRoute>} />
+        <Route path="tickets/:ticketId" element={<LazyRoute><TicketDetailPage /></LazyRoute>} />
+        <Route path="maintenance" element={<LazyRoute><AdminMaintenanceList /></LazyRoute>} />
+        <Route path="incidents" element={<LazyRoute><AdminIncidentList /></LazyRoute>} />
+        <Route path="incidents/:incidentId" element={<LazyRoute><IncidentDetailPage /></LazyRoute>} />
+        <Route path="users" element={<LazyRoute><AdminUserList /></LazyRoute>} />
+        <Route path="users/:userId" element={<LazyRoute><UserDetailPage /></LazyRoute>} />
+        <Route path="documents" element={<LazyRoute><AdminDocumentVerifyPage /></LazyRoute>} />
+        <Route
+          path="promotions"
+          element={
+            <RequireRole allowedRoles={['MANAGER']}>
+              <LazyRoute>
+                <AdminPromotionList />
+              </LazyRoute>
+            </RequireRole>
+          }
+        />
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );
 }
-
-function App() {
-  return (
-    <BrowserRouter>
-      <Routes>
-        {/* Issue #16 routes stay completely outside AuthProvider. */}
-        <Route path="/admin" element={<AdminLayout />}>
-          <Route index element={<AdminDashboard />} />
-          <Route path="vehicles" element={<AdminVehicleList />} />
-          <Route path="stations" element={<AdminStationList />} />
-        </Route>
-        <Route path="*" element={<AuthProvider><AppRoutes /></AuthProvider>} />
-      </Routes>
-    </BrowserRouter>
-  );
-}
-
-export default App;

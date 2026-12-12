@@ -14,7 +14,14 @@ from sqlalchemy import create_engine, select, func
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
-url = make_url(os.environ["TEST_DATABASE_URL"])
+TEST_DB_ENV = os.getenv("TEST_DATABASE_URL")
+if not TEST_DB_ENV:
+    pytest.skip(
+        "Cần biến môi trường TEST_DATABASE_URL trỏ tới database *_test",
+        allow_module_level=True,
+    )
+
+url = make_url(TEST_DB_ENV)
 if url.drivername != "postgresql+psycopg" or not (url.database or "").endswith("_test"):
     raise RuntimeError("Cần PostgreSQL psycopg và database riêng có hậu tố _test")
 # Thiết lập trước import app để không dùng secrets/DB production từ .env.
@@ -29,7 +36,7 @@ os.environ.update({
 })
 
 from app.core import auth_sessions as service
-from app.core.auth_config import JWT_SECRET, GRACE_SECONDS
+from app.core.auth_config import JWT_SECRET
 from app.core.auth_http import cookie_name
 from app.core.security import hash_password, verify_password
 from app.database import get_db

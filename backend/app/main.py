@@ -1,20 +1,34 @@
+from contextlib import asynccontextmanager
 import os
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.v1.router import api_router
+from app.core.auth_config import ORIGINS
+from app.core.login_guard import login_guard
 from app.core.responses import make_response
-
+from app.database import SessionLocal
 from app.services.errors import ServiceError
 
-app = FastAPI(title=os.getenv("APP_NAME", "EVRide"), version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    login_guard.sync_from_db(SessionLocal)
+    yield
+    if login_guard.client is not None:
+        try:
+            login_guard.client.close()
+        except Exception:
+            pass
+
+
+app = FastAPI(title=os.getenv("APP_NAME", "EVRide"), version="0.1.0", lifespan=lifespan)
 
 # ── CORS: cho phép Frontend gọi từ port khác ──
-from app.core.auth_config import ORIGINS
-
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(ORIGINS),
@@ -57,7 +71,6 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             "meta": make_response(None)["meta"],
         },
     )
-from starlette.exceptions import HTTPException as StarletteHTTPException
 
 
 @app.exception_handler(StarletteHTTPException)
