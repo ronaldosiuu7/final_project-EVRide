@@ -370,7 +370,7 @@
 }
 .nav-user:hover { background: #D1FAE5; }
 .nav-user span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nav-toggle { display: none; }
+.landing .nav-toggle { display: none; }
 .mobile-drawer { position: fixed; inset: var(--header-h) 0 0; z-index: 45; background: #fff; padding: 24px; display: none; flex-direction: column; gap: 8px; box-shadow: var(--shadow-2); transform: translateX(100%); visibility: hidden; transition: transform 260ms var(--ease-out), visibility 260ms; }
 .landing .mobile-drawer.is-open, .customer-app .mobile-drawer.is-open, .overlay .mobile-drawer.is-open, .ev-map .mobile-drawer.is-open, .ev-explorer .mobile-drawer.is-open { transform: translateX(0); visibility: visible; }
 .mobile-drawer .nav-link { font-size: 1rem; padding: 14px 12px; }
@@ -378,7 +378,7 @@
 
 /* ---------- Responsive ---------- */@media (max-width: 1080px) {
   .nav-links { display: none; }
-  .nav-toggle { display: inline-flex; }
+  .landing .nav-toggle { display: inline-flex; }
   .mobile-drawer { display: flex; }
   .hero-inner { grid-template-columns: 1fr; }
   .hero-visual { max-width: 620px; }
