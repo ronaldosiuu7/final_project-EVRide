@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '../../lib/icons.jsx';
 import { Photo } from '../../lib/primitives.jsx';
-import { RollingText } from './ui.jsx';
-import { magneticPointerFx } from '../../lib/pointerFx.js';
 import { useTheme } from '../../lib/theme.jsx';
 
 const HERO_IMAGE = '/images/hero-pixel-station.png';
@@ -167,14 +165,12 @@ export default function Hero({ priceRange }) {
           </h1>
           <p className="hero-subtitle">Mở khóa tại trạm gần bạn, trả xe linh hoạt ở bất kỳ điểm trống nào. Toàn bộ giá cước và tiền cọc hiển thị minh bạch trên từng xe trước khi đặt.</p>
           <div className="hero-actions">
-            <span className="hero-magnetic" {...magneticPointerFx}>
-              <a className="btn btn-primary" href="#stations" aria-label="Tìm trạm xe">
-                <RollingText text="Tìm trạm xe" />
-                <Icon name="arrowRight" size={17} className="cta-arrow" />
-              </a>
-            </span>
+            <a className="btn btn-primary" href="#stations" aria-label="Tìm trạm xe">
+              Tìm trạm xe
+              <Icon name="arrowRight" size={17} className="cta-arrow" />
+            </a>
             <a className="btn btn-outline" href="#vehicles" aria-label="Xem xe sẵn sàng">
-              <RollingText text="Xem xe sẵn sàng" />
+              Xem xe sẵn sàng
             </a>
           </div>
           <p className="hero-note hero-metrics" aria-label={metricsLabel}>

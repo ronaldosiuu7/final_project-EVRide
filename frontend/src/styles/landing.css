@@ -89,7 +89,7 @@
   min-height: 100svh;
   display: flex; align-items: center;
   padding: 148px 0 96px; overflow: hidden;
-  background: #2E7FC2;
+  background: var(--hero-sky);
 }
 .landing .hero-bg { position: absolute; inset: 0; z-index: -2; }
 .landing .hero-bg-photo { height: 100%; }
@@ -203,7 +203,6 @@
 /* Metrics container stays still; the digit ticker (350ms -> 750ms) is the entrance. */
 .landing .hero-digit-strip { animation: heroDigitRoll 400ms var(--ease-out) 350ms both; }
 .landing .hero-bg-photo img { animation: heroImageSettle 900ms cubic-bezier(.22, 1, .36, 1) 140ms both; }
-.landing .hero-magnetic { display: inline-flex; transition: transform 180ms var(--ease-out); }
 @media (hover: hover) and (pointer: fine) {
   .landing .btn-primary:hover .cta-arrow { transform: translateX(4px); }
   .landing .btn-primary:hover .cta-roll-track,
@@ -447,6 +446,10 @@
   display: grid; place-items: center; width: 52px; height: 52px; aspect-ratio: auto;
   border-radius: 14px; background: var(--surface); border: 1px solid var(--line); color: var(--primary);
 }
+@media (max-width: 760px) {
+  .landing .walk-qr { width: 112px; gap: 4px; }
+  .landing .walk-qr > span.walk-qr-key { width: 40px; height: 40px; border-radius: 11px; }
+}
 .landing .walk-receipt { display: flex; flex-direction: column; justify-content: space-between; flex: 1; margin-top: 10px; }
 .landing .walk-receipt > div {
   display: flex; justify-content: space-between; gap: 14px;
@@ -643,8 +646,9 @@
 .faq-panel[data-open='true'] { grid-template-rows: 1fr; opacity: 1; }
 .faq-panel-inner { min-height: 0; overflow: hidden; }
 .faq-answer { padding: 0 20px 20px; color: var(--muted); font-size: .9375rem; }
-.faq-source { margin-top: 8px; margin-left: -6px; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; background: transparent; border: 0; padding: 10px 6px; color: var(--primary); font-size: .8125rem; font-weight: 700; cursor: pointer; transition: transform 160ms var(--ease-out); }
+.faq-source { margin-top: 8px; margin-left: -6px; display: inline-flex; align-items: flex-start; gap: 6px; min-height: 44px; background: transparent; border: 0; padding: 10px 6px; color: var(--primary); font-size: .8125rem; font-weight: 700; cursor: pointer; transition: transform 160ms var(--ease-out); }
 .faq-source:active { transform: scale(.97); }
+.faq-source .icon { flex: 0 0 auto; margin-top: 2px; }
 .faq-search { display: grid; gap: 7px; margin-top: 24px; max-width: 340px; }
 .faq-search-label { font-size: .8125rem; font-weight: 700; color: var(--ink-soft); }
 .faq-search-input { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid var(--line-input); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; transition: border-color 180ms ease, box-shadow 180ms ease; }
@@ -873,8 +877,6 @@
   .nav-actions .btn-sm { padding-inline: 11px; font-size: .8125rem; }
   .nav-actions .nav-toggle { min-width: 44px; }
   .hero-actions .btn { flex: 1 1 100%; }
-  .hero-actions .hero-magnetic { flex: 1 1 100%; }
-  .hero-actions .hero-magnetic .btn { width: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -899,7 +901,6 @@
   .photo img, .card:hover .photo img { transform: none; }
   .shimmer::after { animation: none; }
   .landing .card::after { opacity: 0 !important; }
-  .landing .hero-magnetic { transform: none !important; }
   .landing .card:hover .photo img { transform: none !important; }
   .landing .grid-cards > .is-expanding-item,
   .landing .grid-cards > .is-collapsing-item,
@@ -922,7 +923,7 @@
 }
 
 /* ---------- Dark theme overrides (values scoped to .landing) ---------- */
-[data-theme='dark'] .landing .hero { background: #0B0F12; }
+[data-theme='dark'] .landing .hero { background: var(--hero-sky); }
 /* Elements that use --ink as a *background* in light mode would flip to a
    near-white slab in dark, so pin them to their intended deep/lime grounds. */
 [data-theme='dark'] .landing .section-ink { background: var(--surface-3); }

@@ -6,6 +6,7 @@ colors:
   station-deep-green-dark: "#0D3524"
   meadow-mid-green: "#639B06"
   electric-lime: "#C5F063"
+  hero-sky: "#2E7FC2"
   amber-accent: "#D97706"
   ink-navy: "#0B2436"
   grass-bg: "#F7FAF4"

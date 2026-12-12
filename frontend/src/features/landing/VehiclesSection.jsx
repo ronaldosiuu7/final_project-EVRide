@@ -41,10 +41,16 @@ function VehicleCard({ vehicle, stationNames, onChoose, isClone = false }) {
             <strong>{formatMoney(vehicle.first_30_minutes_price)}</strong>
             <small>30 phút đầu</small>
           </span>
+          {!available && !isClone && (
+            <span className="sr-only" id={`veh-reason-${vehicle.id}`}>
+              Không giữ được xe này: {labelForVehicleStatus(vehicle.status)}{lowBattery ? ', pin thấp dưới mức cho thuê' : ''}.
+            </span>
+          )}
           <button
             className="btn btn-teal btn-sm"
             type="button"
             disabled={!available}
+            aria-describedby={!available && !isClone ? `veh-reason-${vehicle.id}` : undefined}
             tabIndex={isClone ? -1 : undefined}
             onClick={() => onChoose(vehicle)}
           >

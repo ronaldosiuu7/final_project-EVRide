@@ -47,6 +47,8 @@ body { margin: 0; }
      --primary flips to this same lime only in dark mode — use this token
      where the lime itself is the design intent. */
   --brand-lime: #C5F063;
+  /* Sky sampled from the hero artwork; only shows behind/before the photo. */
+  --hero-sky: #2E7FC2;
   --wipe-tile: #639B06;
   --pin-high: #175C2E; --pin-medium: #B45309; --pin-low: #64748B;
   --badge-success-bg: #E2F3CF; --badge-success-ink: #1E5B28;
@@ -122,6 +124,7 @@ html[data-theme='dark'] body { background: #0B0F12; }
   --focus-ring: rgba(197, 240, 99, .24);
   --success: #7DD3A8; --warning: #FFB224; --danger: #FF9C9C;
   --bg-glass: rgba(18, 24, 29, .82);
+  --hero-sky: #0B0F12;
   --wipe-tile: #C5F063;
   --pin-high: #4ADE80; --pin-medium: #FFB224; --pin-low: #94A3B8;
   --badge-success-bg: rgba(125, 211, 168, .16); --badge-success-ink: #7DD3A8;
