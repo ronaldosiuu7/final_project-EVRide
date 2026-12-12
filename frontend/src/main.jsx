@@ -8,6 +8,8 @@ import 'leaflet/dist/leaflet.css';
 import './styles/admin.css';
 import './styles/customer.css';
 import './styles/maps.css';
+import './styles/evride-tokens.css';
+import './styles/customer-app.css';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

@@ -137,7 +137,35 @@ Nền tảng xác thực Rolling Session, API client và upload/download của #
 
 ---
 
-**EVRide Frontend** — Giao diện quản lý hệ thống cho thuê xe máy điện theo trạm.
+## 9. Landing page khách hàng (Issue #15)
+
+- `/` là landing page công khai, truy cập trực tiếp (không redirect sang `/login`). Các route `/admin/*` giữ nguyên cho Issue #16.
+- Các section: Navbar sticky + auth modal trong trang, Hero + thanh tìm nhanh, trạm xe, dòng xe (auth gate khi bấm `Chọn xe`), 4 bước sử dụng, bảng giá, ưu đãi, FAQ và footer web-only.
+- API public (`/stations`, `/vehicles`, `/faq`) được gọi khi tải trang. `/promotions` chỉ gọi sau khi đã đăng nhập; `/prices`, `/rentals`, `/admin/*`, `/analytics/*`, `/chatbot/messages` không được gọi từ landing page.
+- `Chọn xe` chỉ mở auth modal kèm ngữ cảnh — landing page không gọi `POST /rentals`. Luồng giữ xe/thuê xe nằm ngoài phạm vi landing page.
+- Thiết kế: `design-system/evride/MASTER.md` và `design-system/evride/pages/landing.md` (được sinh bởi `ui-ux-pro-max`; bảng màu/font được điều chỉnh theo brief Eco Teal/Warm Amber).
+
+## 10. Route khách hàng & bản đồ (Issue #15, đủ 6 pha)
+
+| Route | Mô tả |
+|---|---|
+| `/` | Landing page công khai |
+| `/map` | Bản đồ trạm công khai (Leaflet, tìm trạm + địa điểm Nominatim) |
+| `/403`, `*` | Trang từ chối / không tìm thấy |
+| `/app` | Tổng quan khách hàng (thẻ chuyến đang hoạt động) |
+| `/app/map` | Bản đồ trạm trong cổng khách hàng |
+| `/app/rentals` | Giữ xe 30p, theo dõi chuyến, GPS demo, trả xe & hóa đơn |
+| `/app/wallet` | Ví, nạp tiền demo, lịch sử giao dịch |
+| `/app/history` | Lịch sử thuê, hóa đơn, đánh giá (`?rentalId=` mở đúng chuyến) |
+| `/app/profile` | Hồ sơ, giấy tờ KYC, đổi mật khẩu |
+| `/app/support` | Chatbot FAQ, ticket, báo cáo sự cố |
+
+- Bản đồ dùng `leaflet` trực tiếp (`useRef`/`useEffect`), tile OpenStreetMap; tìm địa điểm qua `https://nominatim.openstreetmap.org/search` (debounce 400ms, abort khi đổi từ khóa/rời trang). Lỗi Nominatim được bỏ qua âm thầm, vẫn giữ kết quả trạm cục bộ.
+- `/admin/*` nằm ngoài `AuthProvider`, không gọi `auth/refresh`; CSS map/landing/customer scope trong `.ev-map`, `.landing`, `.customer-app`, `.overlay`, không đưa biến ra `:root`.
+- Biến môi trường: `VITE_API_BASE_URL` (xem `.env.example`). Backend cần `AUTH_ORIGINS` chứa origin FE, `DEMO_PAYMENTS_ENABLED=true` để nạp demo, `DEMO_GPS_ENABLED=true` + `APP_ENV=development|test|demo` để ghi GPS (chỉ STAFF/MANAGER).
+- Quyền nghiệp vụ: CUSTOMER giữ/hủy xe, báo giá, xem hóa đơn, gửi ticket, chat FAQ, đánh giá; pickup/return/GPS write chỉ STAFF/MANAGER theo hợp đồng backend.
+
+**EVRide Frontend** — Giao diện web cho thuê xe máy điện theo trạm.
 
 
 ## Review nhiệm vụ 9 — 25/11/2026

@@ -3,27 +3,25 @@ import { Route, Routes } from 'react-router-dom';
 import { GuestOnlyRoute, RequireRole } from './integrations/authBridge.jsx';
 import { LoadingState } from './components/ui/index.js';
 import AdminLayout from './layouts/AdminLayout.jsx';
-import CustomerLayout from './layouts/CustomerLayout.jsx';
+import { AuthProvider as PortalAuthProvider } from './lib/auth.jsx';
+import CustomerGuard from './features/customer/CustomerGuard.jsx';
+import PortalLayout from './features/customer/CustomerLayout.jsx';
 import ForbiddenPage from './features/auth/ForbiddenPage.jsx';
 import NotFoundPage from './features/auth/NotFoundPage.jsx';
 
 const LoginPage = lazy(() => import('./features/auth/LoginPage.jsx'));
 const RegisterPage = lazy(() => import('./features/auth/RegisterPage.jsx'));
 
-// Khu vực khách hàng (#15 — tách bundle theo từng màn hình).
-const CustomerHomePage = lazy(() => import('./features/customer/CustomerHomePage.jsx'));
-const CustomerStationListPage = lazy(() => import('./features/stations/CustomerStationListPage.jsx'));
-const CustomerStationDetailPage = lazy(() => import('./features/stations/CustomerStationDetailPage.jsx'));
-const CustomerVehicleListPage = lazy(() => import('./features/vehicles/CustomerVehicleListPage.jsx'));
-const CustomerVehicleDetailPage = lazy(() => import('./features/vehicles/CustomerVehicleDetailPage.jsx'));
-const CustomerProfilePage = lazy(() => import('./features/profile/CustomerProfilePage.jsx'));
-const CustomerRentalListPage = lazy(() => import('./features/rentals/CustomerRentalListPage.jsx'));
-const CustomerRentalDetailPage = lazy(() => import('./features/rentals/CustomerRentalDetailPage.jsx'));
-const CustomerWalletPage = lazy(() => import('./features/wallet/CustomerWalletPage.jsx'));
-const CustomerPromotionsPage = lazy(() => import('./features/promotions/CustomerPromotionsPage.jsx'));
-const CustomerTicketListPage = lazy(() => import('./features/tickets/CustomerTicketListPage.jsx'));
-const CustomerTicketDetailPage = lazy(() => import('./features/tickets/CustomerTicketDetailPage.jsx'));
-const CustomerFaqPage = lazy(() => import('./features/faq/CustomerFaqPage.jsx'));
+// Khu vực khách hàng (#15, PR #44): landing + /app portal + TNGo map dung lib/auth rieng.
+// Cac trang customer phia develop (#41/#42) van con trong repo nhung khong con duoc route toi.
+const LandingPage = lazy(() => import('./features/landing/LandingPage.jsx'));
+const StationExplorerPage = lazy(() => import('./features/map/StationExplorerPage.jsx'));
+const PortalOverviewPage = lazy(() => import('./features/customer/CustomerPages.jsx').then((m) => ({ default: m.CustomerOverview })));
+const PortalRentalsPage = lazy(() => import('./features/customer/RentalsPage.jsx'));
+const PortalWalletPage = lazy(() => import('./features/customer/WalletPage.jsx'));
+const PortalHistoryPage = lazy(() => import('./features/customer/HistoryPage.jsx'));
+const PortalProfilePage = lazy(() => import('./features/customer/ProfilePage.jsx'));
+const PortalSupportPage = lazy(() => import('./features/customer/SupportPage.jsx'));
 
 // Tách bundle theo từng màn hình khu vực vận hành (#16 — giữ nguyên toàn bộ route).
 const AdminDashboard = lazy(() => import('./features/admin/AdminDashboard'));
@@ -79,84 +77,45 @@ export default function App() {
       <Route path="/403" element={<ForbiddenPage />} />
       <Route path="/404" element={<NotFoundPage />} />
 
-      {/* Khu vực khách hàng (#15) */}
-      <Route path="/" element={<CustomerLayout />}>
-        <Route index element={<LazyRoute><CustomerHomePage /></LazyRoute>} />
-        <Route path="stations" element={<LazyRoute><CustomerStationListPage /></LazyRoute>} />
-        <Route path="stations/:stationId" element={<LazyRoute><CustomerStationDetailPage /></LazyRoute>} />
-        <Route path="vehicles" element={<LazyRoute><CustomerVehicleListPage /></LazyRoute>} />
-        <Route path="vehicles/:vehicleId" element={<LazyRoute><CustomerVehicleDetailPage /></LazyRoute>} />
-        <Route
-          path="rentals"
-          element={
-            <RequireRole allowedRoles={['CUSTOMER']}>
-              <LazyRoute>
-                <CustomerRentalListPage />
-              </LazyRoute>
-            </RequireRole>
-          }
-        />
-        <Route
-          path="rentals/:rentalId"
-          element={
-            <RequireRole allowedRoles={['CUSTOMER']}>
-              <LazyRoute>
-                <CustomerRentalDetailPage />
-              </LazyRoute>
-            </RequireRole>
-          }
-        />
-        <Route
-          path="wallet"
-          element={
-            <RequireRole allowedRoles={['CUSTOMER']}>
-              <LazyRoute>
-                <CustomerWalletPage />
-              </LazyRoute>
-            </RequireRole>
-          }
-        />
-        <Route
-          path="promotions"
-          element={
-            <RequireRole allowedRoles={['CUSTOMER']}>
-              <LazyRoute>
-                <CustomerPromotionsPage />
-              </LazyRoute>
-            </RequireRole>
-          }
-        />
-        <Route
-          path="support"
-          element={
-            <RequireRole allowedRoles={['CUSTOMER']}>
-              <LazyRoute>
-                <CustomerTicketListPage />
-              </LazyRoute>
-            </RequireRole>
-          }
-        />
-        <Route
-          path="support/tickets/:ticketId"
-          element={
-            <RequireRole allowedRoles={['CUSTOMER']}>
-              <LazyRoute>
-                <CustomerTicketDetailPage />
-              </LazyRoute>
-            </RequireRole>
-          }
-        />
-        <Route path="faq" element={<LazyRoute><CustomerFaqPage /></LazyRoute>} />
-        <Route
-          path="profile"
-          element={
-            <RequireRole allowedRoles={['CUSTOMER', 'STAFF', 'MANAGER']}>
-              <LazyRoute>
-                <CustomerProfilePage />
-              </LazyRoute>
-            </RequireRole>
-          }
-        />
+      {/* Khu vực khách hàng (#15, PR #44): landing cong khai, ban do TNGo va cong /app/*.
+    Cac route nay dung PortalAuthProvider (lib/auth) rieng, khong dung authBridge phia tren. */}
+      <Route
+        path="/"
+        element={
+          <PortalAuthProvider>
+            <LazyRoute>
+              <LandingPage />
+            </LazyRoute>
+          </PortalAuthProvider>
+        }
+      />
+      <Route
+        path="/map"
+        element={
+          <PortalAuthProvider>
+            <LazyRoute>
+              <StationExplorerPage />
+            </LazyRoute>
+          </PortalAuthProvider>
+        }
+      />
+      <Route
+        path="/app"
+        element={
+          <PortalAuthProvider>
+            <CustomerGuard>
+              <PortalLayout />
+            </CustomerGuard>
+          </PortalAuthProvider>
+        }
+      >
+        <Route index element={<LazyRoute><PortalOverviewPage /></LazyRoute>} />
+        <Route path="rentals" element={<LazyRoute><PortalRentalsPage /></LazyRoute>} />
+        <Route path="wallet" element={<LazyRoute><PortalWalletPage /></LazyRoute>} />
+        <Route path="history" element={<LazyRoute><PortalHistoryPage /></LazyRoute>} />
+        <Route path="profile" element={<LazyRoute><PortalProfilePage /></LazyRoute>} />
+        <Route path="map" element={<LazyRoute><StationExplorerPage /></LazyRoute>} />
+        <Route path="support" element={<LazyRoute><PortalSupportPage /></LazyRoute>} />
       </Route>
 
       {/* Khu vực vận hành STAFF/MANAGER (#16 — giữ nguyên toàn bộ cấu trúc định tuyến) */}
