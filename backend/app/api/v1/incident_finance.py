@@ -10,6 +10,7 @@ from app.api.v1.operations import (
     write_response,
 )
 from app.core.responses import make_response
+from app.core.validation import PathID, SafeAPIRoute
 from app.schemas.incident_finance import (
     ExternalCompensationSettlement,
     IncidentRentSettlement,
@@ -21,6 +22,7 @@ from app.services import incident_rent_settlement as settlement
 router = APIRouter(
     prefix="/rental-incidents",
     tags=["Incident finance"],
+    route_class=SafeAPIRoute,
 )
 
 
@@ -65,7 +67,7 @@ def financial_write(
 
 @router.post("/{incident_id}/compensation/external-settlement")
 def settle_external_compensation(
-    incident_id: int,
+    incident_id: PathID,
     body: ExternalCompensationSettlement,
     request: Request,
     db: DB,
@@ -80,7 +82,7 @@ def settle_external_compensation(
 
 @router.get("/{incident_id}/rent-preview")
 def rent_preview(
-    incident_id: int,
+    incident_id: PathID,
     db: DB,
     actor: Staff,
 ):
@@ -94,7 +96,7 @@ def rent_preview(
 
 @router.post("/{incident_id}/settle-rent")
 def settle_rent(
-    incident_id: int,
+    incident_id: PathID,
     body: IncidentRentSettlement,
     request: Request,
     db: DB,

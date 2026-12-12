@@ -6,17 +6,20 @@ from fastapi import APIRouter, Query, Response
 
 from app.api.v1.operations import DB, Staff
 from app.core.responses import make_response
+from app.core.validation import SafeAPIRoute
 from app.services import analytics as service
 
 
 router = APIRouter(
     prefix="/analytics",
     tags=["Analytics"],
+    route_class=SafeAPIRoute,
 )
 
 
 def report_response(response, data):
-    response.headers["Cache-Control"] = "no-store"
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Pragma"] = "no-cache"
     return make_response(data)
 
 

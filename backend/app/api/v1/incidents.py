@@ -14,6 +14,7 @@ from app.api.v1.operations import (
 )
 from app.core.dependencies import require_role
 from app.core.responses import make_response
+from app.core.validation import OptionalQueryID, PageQuery, PathID, SafeAPIRoute
 from app.models import RentalIncident, User
 from app.schemas.incidents import (
     IncidentIntake,
@@ -23,7 +24,7 @@ from app.services import incidents as service
 from app.services import operations as ops
 
 
-router = APIRouter(tags=["Rental incidents"])
+router = APIRouter(tags=["Rental incidents"], route_class=SafeAPIRoute)
 
 Manager = Annotated[
     User,
@@ -33,7 +34,7 @@ Manager = Annotated[
 
 @router.post("/rentals/{rental_id}/incident/intake")
 def intake_incident(
-    rental_id: int,
+    rental_id: PathID,
     body: IncidentIntake,
     request: Request,
     db: DB,
@@ -69,8 +70,8 @@ def list_incidents(
         "DISMISSED",
         "CLOSED",
     ] | None = Query(None, alias="status"),
-    rental_id: int | None = Query(None, gt=0),
-    page: int = Query(1, ge=1),
+    rental_id: OptionalQueryID = None,
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
 ):
     query = select(RentalIncident)
@@ -97,7 +98,7 @@ def list_incidents(
 
 @router.get("/rental-incidents/{incident_id}")
 def get_incident(
-    incident_id: int,
+    incident_id: PathID,
     db: DB,
     actor: Staff,
 ):
@@ -107,10 +108,10 @@ def get_incident(
 
 @router.get("/rental-incidents/{incident_id}/events")
 def list_incident_events(
-    incident_id: int,
+    incident_id: PathID,
     db: DB,
     actor: Staff,
-    page: int = Query(1, ge=1),
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
 ):
     ops.load(db, RentalIncident, incident_id)
@@ -125,7 +126,7 @@ def list_incident_events(
 
 @router.post("/rental-incidents/{incident_id}/verify")
 def verify_incident(
-    incident_id: int,
+    incident_id: PathID,
     body: IncidentVerify,
     request: Request,
     db: DB,

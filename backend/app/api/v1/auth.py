@@ -1,15 +1,17 @@
 """Đăng ký, đăng nhập."""
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.core.login_guard import login_guard
 from app.core.responses import make_response
 from app.core.security import hash_password
+from app.core.validation import SafeAPIRoute, is_email_unique_violation
 from app.database import get_db
 from app.models import User, Wallet
 from app.schemas.auth import LoginRequest, RegisterRequest
 from app.schemas.user import UserOut, WalletOut
-router = APIRouter(tags=["Auth"])
+router = APIRouter(tags=["Auth"], route_class=SafeAPIRoute)
 @router.post("/auth/register", status_code=status.HTTP_201_CREATED)
 def register(body: RegisterRequest, db: Session = Depends(get_db)):
     """
@@ -25,7 +27,7 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": "EMAIL_EXISTS", "message": "Email đã được sử dụng."},
         )
-    # 3. Tạo User
+    # 3. Tạo User + Wallet trong cùng transaction (bắt IntegrityError chống race condition)
     user = User(
         name=body.name.strip(),
         email=email,
@@ -33,17 +35,26 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
         role="CUSTOMER",
         status="ACTIVE",
     )
-    db.add(user)
-    db.flush()  # flush để có user.id cho wallet
-    # 4. Tạo Wallet trong cùng transaction
-    wallet = Wallet(
-        user_id=user.id,
-        balance=0,
-        status="ACTIVE",
-    )
-    db.add(wallet)
-    # 5. Commit cả hai
-    db.commit()
+    try:
+        db.add(user)
+        db.flush()  # flush để có user.id cho wallet
+        # 4. Tạo Wallet trong cùng transaction
+        wallet = Wallet(
+            user_id=user.id,
+            balance=0,
+            status="ACTIVE",
+        )
+        db.add(wallet)
+        # 5. Commit cả hai
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if is_email_unique_violation(exc):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"code": "EMAIL_EXISTS", "message": "Email đã được sử dụng."},
+            ) from exc
+        raise
     login_guard.register_email(email)
     db.refresh(user)
     db.refresh(wallet)

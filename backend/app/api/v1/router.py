@@ -15,8 +15,9 @@ from app.api.v1.incident_recovery import router as incident_recovery_router
 from app.api.v1.incident_finance import router as incident_finance_router
 from app.api.v1.incident_completion import router as incident_completion_router
 from app.api.v1.analytics import router as analytics_router
+from app.core.validation import SafeAPIRoute
 
-api_router = APIRouter(prefix="/api/v1")
+api_router = APIRouter(prefix="/api/v1", route_class=SafeAPIRoute)
 api_router.include_router(health_router)
 api_router.include_router(auth_router)
 api_router.include_router(users_router)

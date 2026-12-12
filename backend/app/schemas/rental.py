@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.validation import MAX_BIGINT
+
 ID_PATTERN = re.compile(r"^[1-9][0-9]*$")
 
 
@@ -22,8 +24,8 @@ class StrictRequest(BaseModel):
 
 
 class RentalCreate(StrictRequest):
-    vehicle_id: int = Field(gt=0)
-    pickup_station_id: int = Field(gt=0)
+    vehicle_id: int = Field(gt=0, le=MAX_BIGINT)
+    pickup_station_id: int = Field(gt=0, le=MAX_BIGINT)
 
     @field_validator(
         "vehicle_id", "pickup_station_id", mode="before", json_schema_input_type=str
@@ -34,7 +36,7 @@ class RentalCreate(StrictRequest):
 
 
 class PickupRequest(StrictRequest):
-    station_id: int = Field(gt=0)
+    station_id: int = Field(gt=0, le=MAX_BIGINT)
     battery_percent: int = Field(ge=0, le=100)
     note: str | None = Field(default=None, max_length=2000)
 
@@ -45,7 +47,7 @@ class PickupRequest(StrictRequest):
 
 
 class InitiateReturnRequest(StrictRequest):
-    return_station_id: int = Field(gt=0)
+    return_station_id: int = Field(gt=0, le=MAX_BIGINT)
     battery_percent: int = Field(ge=0, le=100)
     vehicle_condition: Literal["OK", "NEEDS_MAINTENANCE"]
     note: str | None = Field(default=None, max_length=2000)
@@ -59,7 +61,7 @@ class InitiateReturnRequest(StrictRequest):
 
 
 class ReturnQuoteRequest(StrictRequest):
-    return_station_id: int = Field(gt=0)
+    return_station_id: int = Field(gt=0, le=MAX_BIGINT)
     promotion_code: str | None = Field(default=None, min_length=1, max_length=50)
 
     @field_validator(

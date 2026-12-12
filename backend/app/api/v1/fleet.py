@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_optional_current_user, require_role
 from app.core.responses import make_list_response, make_response
+from app.core.validation import OptionalQueryID, PageQuery, PathID, SafeAPIRoute
 from app.database import get_db
 from app.models import (
     MaintenanceOrder,
@@ -43,7 +44,7 @@ from app.services.idempotency import (
 )
 from app.services.tx_retry import run_with_deadlock_retry
 
-router = APIRouter(tags=["Fleet"])
+router = APIRouter(tags=["Fleet"], route_class=SafeAPIRoute)
 LOCAL_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 STATION_STATUSES = {"ACTIVE", "INACTIVE"}
 VEHICLE_STATUSES = {
@@ -160,10 +161,10 @@ def _paginate(query, count_query, session, page: int, page_size: int):
 
 @router.get("/stations")
 def list_stations(
-    q: str | None = None,
+    q: str | None = Query(default=None, max_length=120),
     has_available_vehicles: bool | None = None,
     has_return_space: bool | None = None,
-    page: int = Query(1, ge=1),
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
 ):
@@ -204,7 +205,7 @@ def list_stations(
 
 @router.get("/stations/{station_id}")
 def get_station(
-    station_id: int,
+    station_id: PathID,
     current_user: User | None = Depends(get_optional_current_user),
     db: Session = Depends(get_db),
 ):
@@ -217,9 +218,9 @@ def get_station(
 
 @router.get("/stations/{station_id}/vehicles")
 def list_station_vehicles(
-    station_id: int,
-    model: str | None = None,
-    page: int = Query(1, ge=1),
+    station_id: PathID,
+    model: str | None = Query(default=None, max_length=100),
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
 ):
@@ -243,13 +244,13 @@ def list_station_vehicles(
 
 @router.get("/vehicles")
 def list_vehicles(
-    station_id: int | None = None,
-    model: str | None = None,
-    q: str | None = None,
+    station_id: OptionalQueryID = None,
+    model: str | None = Query(default=None, max_length=100),
+    q: str | None = Query(default=None, max_length=120),
     status_filter: str | None = Query(default=None, alias="status"),
     min_battery: int | None = Query(default=None, ge=0, le=100),
     max_battery: int | None = Query(default=None, ge=0, le=100),
-    page: int = Query(1, ge=1),
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
     current_user: User | None = Depends(get_optional_current_user),
     db: Session = Depends(get_db),
@@ -303,7 +304,7 @@ def list_vehicles(
 
 @router.get("/vehicles/{vehicle_id}")
 def get_vehicle(
-    vehicle_id: int,
+    vehicle_id: PathID,
     current_user: User | None = Depends(get_optional_current_user),
     db: Session = Depends(get_db),
 ):
@@ -322,9 +323,9 @@ def get_vehicle(
 
 @router.get("/admin/stations")
 def list_admin_stations(
-    q: str | None = None,
+    q: str | None = Query(default=None, max_length=120),
     status_filter: str | None = Query(default=None, alias="status"),
-    page: int = Query(1, ge=1),
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
     _current_user: User = Depends(require_role("STAFF", "MANAGER")),
     db: Session = Depends(get_db),
@@ -380,7 +381,7 @@ def post_station(
 
 @router.patch("/stations/{station_id}")
 def patch_station(
-    station_id: int,
+    station_id: PathID,
     body: StationUpdate,
     current_user: User = Depends(require_role("MANAGER")),
     db: Session = Depends(get_db),
@@ -420,7 +421,7 @@ def post_vehicle(
 
 @router.patch("/vehicles/{vehicle_id}")
 def patch_vehicle(
-    vehicle_id: int,
+    vehicle_id: PathID,
     body: VehicleUpdate,
     current_user: User = Depends(require_role("MANAGER")),
     db: Session = Depends(get_db),
@@ -442,7 +443,7 @@ def patch_vehicle(
 
 @router.patch("/vehicles/{vehicle_id}/battery")
 def patch_vehicle_battery(
-    vehicle_id: int,
+    vehicle_id: PathID,
     body: BatteryUpdate,
     current_user: User = Depends(require_role("STAFF", "MANAGER")),
     db: Session = Depends(get_db),
@@ -461,7 +462,7 @@ def patch_vehicle_battery(
 
 @router.post("/vehicles/{vehicle_id}/status")
 def post_vehicle_status(
-    vehicle_id: int,
+    vehicle_id: PathID,
     body: VehicleStatusUpdate,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     current_user: User = Depends(require_role("STAFF", "MANAGER")),
@@ -493,7 +494,7 @@ def post_vehicle_status(
 
 @router.post("/vehicles/{vehicle_id}/move")
 def post_vehicle_move(
-    vehicle_id: int,
+    vehicle_id: PathID,
     body: VehicleMoveRequest,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     current_user: User = Depends(require_role("STAFF", "MANAGER")),
@@ -533,8 +534,8 @@ def post_vehicle_move(
 
 @router.get("/vehicles/{vehicle_id}/move-history")
 def list_move_history(
-    vehicle_id: int,
-    page: int = Query(1, ge=1),
+    vehicle_id: PathID,
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
     _current_user: User = Depends(require_role("STAFF", "MANAGER")),
     db: Session = Depends(get_db),
@@ -569,8 +570,8 @@ def list_move_history(
 
 @router.get("/prices")
 def list_prices(
-    vehicle_id: int | None = None,
-    page: int = Query(1, ge=1),
+    vehicle_id: OptionalQueryID = None,
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
     _current_user: User = Depends(require_role("STAFF", "MANAGER")),
     db: Session = Depends(get_db),
@@ -609,7 +610,7 @@ def list_prices(
 
 @router.get("/prices/{price_id}")
 def get_price(
-    price_id: int,
+    price_id: PathID,
     _current_user: User = Depends(require_role("STAFF", "MANAGER")),
     db: Session = Depends(get_db),
 ):

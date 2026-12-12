@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user, require_role
 from app.core.responses import make_list_response, make_response
+from app.core.validation import OptionalQueryID, PageQuery, PathID, QueryID, SafeAPIRoute
 from app.database import get_db
 from app.models import (
     FileAttachment,
@@ -43,7 +44,7 @@ from app.services.idempotency import (
 )
 
 
-router = APIRouter(tags=["Operations"])
+router = APIRouter(tags=["Operations"], route_class=SafeAPIRoute)
 
 DB = Annotated[Session, Depends(get_db)]
 Actor = Annotated[User, Depends(get_current_user)]
@@ -171,7 +172,7 @@ def paginated(db, query, page, page_size):
     status_code=201,
 )
 def post_ticket(
-    rental_id: int,
+    rental_id: PathID,
     body: TicketCreate,
     request: Request,
     db: DB,
@@ -196,9 +197,9 @@ def list_tickets(
     status_filter: Literal[
         "OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"
     ] | None = Query(None, alias="status"),
-    rental_id: int | None = None,
-    assigned_to: int | None = None,
-    page: int = Query(1, ge=1),
+    rental_id: OptionalQueryID = None,
+    assigned_to: OptionalQueryID = None,
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
 ):
     query = select(SupportTicket).join(
@@ -231,14 +232,14 @@ def list_tickets(
 
 
 @router.get("/support-tickets/{ticket_id}")
-def get_ticket(ticket_id: int, db: DB, actor: Actor):
+def get_ticket(ticket_id: PathID, db: DB, actor: Actor):
     ticket = service.ticket_access(db, ticket_id, actor)
     return make_response(service.output(ticket))
 
 
 @router.patch("/support-tickets/{ticket_id}")
 def patch_ticket(
-    ticket_id: int,
+    ticket_id: PathID,
     body: TicketUpdate,
     request: Request,
     db: DB,
@@ -257,7 +258,7 @@ def patch_ticket(
 
 @router.post("/files/{file_id}/attachments", status_code=201)
 def attach_ticket_photo(
-    file_id: int,
+    file_id: PathID,
     body: TicketAttachmentCreate,
     request: Request,
     db: DB,
@@ -283,8 +284,8 @@ def list_ticket_photos(
     db: DB,
     actor: Actor,
     owner_type: Literal["SUPPORT_TICKET"],
-    owner_id: int,
-    page: int = Query(1, ge=1),
+    owner_id: QueryID,
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
 ):
     service.ticket_access(db, owner_id, actor)
@@ -323,13 +324,13 @@ def post_maintenance(
 def list_maintenance(
     db: DB,
     actor: Staff,
-    vehicle_id: int | None = None,
-    incident_id: int | None = None,
+    vehicle_id: OptionalQueryID = None,
+    incident_id: OptionalQueryID = None,
     status_filter: Literal[
         "OPEN", "IN_PROGRESS", "COMPLETED", "CANCELLED"
     ] | None = Query(None, alias="status"),
-    assigned_to: int | None = None,
-    page: int = Query(1, ge=1),
+    assigned_to: OptionalQueryID = None,
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
 ):
     query = select(MaintenanceOrder)
@@ -355,14 +356,14 @@ def list_maintenance(
 
 
 @router.get("/maintenance-orders/{order_id}")
-def get_maintenance(order_id: int, db: DB, actor: Staff):
+def get_maintenance(order_id: PathID, db: DB, actor: Staff):
     order = service.load(db, MaintenanceOrder, order_id)
     return make_response(service.output(order))
 
 
 @router.post("/maintenance-orders/{order_id}/start")
 def start_maintenance(
-    order_id: int,
+    order_id: PathID,
     body: MaintenanceStart,
     request: Request,
     db: DB,
@@ -382,7 +383,7 @@ def start_maintenance(
 
 @router.post("/maintenance-orders/{order_id}/complete")
 def complete_maintenance(
-    order_id: int,
+    order_id: PathID,
     body: MaintenanceComplete,
     request: Request,
     db: DB,
@@ -402,7 +403,7 @@ def complete_maintenance(
 
 @router.post("/maintenance-orders/{order_id}/cancel")
 def cancel_maintenance(
-    order_id: int,
+    order_id: PathID,
     body: MaintenanceCancel,
     request: Request,
     db: DB,
@@ -421,7 +422,7 @@ def cancel_maintenance(
 
 @router.post("/rentals/{rental_id}/gps", status_code=201)
 def post_gps(
-    rental_id: int,
+    rental_id: PathID,
     body: GPSCreate,
     request: Request,
     db: DB,
@@ -445,19 +446,19 @@ def post_gps(
 
 
 @router.get("/rentals/{rental_id}/gps/latest")
-def get_latest_gps(rental_id: int, db: DB, actor: Actor):
+def get_latest_gps(rental_id: PathID, db: DB, actor: Actor):
     rental = service.rental_access(db, rental_id, actor)
     return make_response(service.latest_gps(db, rental))
 
 
 @router.get("/rentals/{rental_id}/gps")
 def get_gps_history(
-    rental_id: int,
+    rental_id: PathID,
     db: DB,
     actor: Actor,
     from_time: AwareDatetime | None = Query(None, alias="from"),
     to_time: AwareDatetime | None = Query(None, alias="to"),
-    page: int = Query(1, ge=1),
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
 ):
     service.rental_access(db, rental_id, actor)
@@ -487,7 +488,7 @@ def get_gps_history(
 
 @router.post("/rentals/{rental_id}/review", status_code=201)
 def post_review(
-    rental_id: int,
+    rental_id: PathID,
     body: ReviewCreate,
     request: Request,
     db: DB,
@@ -506,7 +507,7 @@ def post_review(
 
 
 @router.get("/rentals/{rental_id}/review")
-def get_review(rental_id: int, db: DB, actor: Actor):
+def get_review(rental_id: PathID, db: DB, actor: Actor):
     service.rental_access(db, rental_id, actor)
 
     review = db.scalar(
