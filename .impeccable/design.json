@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-12T00:00:00+07:00",
+  "title": "Design System: EVRide",
+  "extensions": {
+    "colorMeta": {
+      "station-deep-green": { "role": "primary", "displayName": "Xanh trạm sâu (Station Deep Green)", "canonical": "#175C2E", "tonalRamp": ["#0D3524", "#175C2E", "#1E6B38", "#2B7D47", "#3F9459", "#639B06", "#8FBE6B", "#C4DDB0"] },
+      "electric-lime": { "role": "primary", "displayName": "Lime điện (Electric Lime)", "canonical": "#C5F063", "tonalRamp": ["#3F6212", "#639B06", "#84C341", "#A5DD5E", "#C5F063", "#D8F792", "#EAFABB", "#F8FDEB"] },
+      "amber-accent": { "role": "secondary", "displayName": "Amber accent", "canonical": "#D97706", "tonalRamp": ["#78350F", "#92400E", "#B45309", "#D97706", "#F59E0B", "#FBBF24", "#FDE68A", "#FEF3C7"] },
+      "ink-navy": { "role": "neutral", "displayName": "Ink navy", "canonical": "#0B2436", "tonalRamp": ["#050D15", "#0B2436", "#2C4A57", "#4E6B74", "#7B9388", "#A8BDB3", "#CFE0CE", "#F7FAF4"] }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Hero title — Plus Jakarta Sans 800, clamp(2.6rem, 5.2vw, 4.5rem)." },
+      "headline": { "displayName": "Headline", "purpose": "Section headings — Plus Jakarta Sans 800, clamp(2rem, 3.4vw, 3rem)." },
+      "body": { "displayName": "Body", "purpose": "Body text and controls — Inter." },
+      "label": { "displayName": "Label", "purpose": "Form labels and small emphasis — Inter 700." }
+    },
+    "shadows": [
+      { "name": "shadow-1", "value": "0 1px 2px rgba(15, 23, 42, .05)", "purpose": "Default lift for cards and inputs." },
+      { "name": "shadow-2", "value": "0 12px 32px -12px rgba(15, 23, 42, .18)", "purpose": "Hover lift, popovers, floating pills." },
+      { "name": "shadow-3", "value": "0 28px 64px -24px rgba(15, 23, 42, .30)", "purpose": "Modals and dialogs." }
+    ],
+    "motion": [
+      { "name": "ease-out", "value": "cubic-bezier(.22, 1, .36, 1)", "purpose": "Standard entrance/interaction curve (var --ease-out)." },
+      { "name": "ease-in-out", "value": "cubic-bezier(.65, 0, .35, 1)", "purpose": "Ambient loops only (pulses, typing)." },
+      { "name": "press", "value": "transform 160ms cubic-bezier(.22, 1, .36, 1)", "purpose": "Button :active scale(.98) feedback." }
+    ],
+    "breakpoints": [
+      { "name": "nav-search-collapse", "value": "1080px" },
+      { "name": "tablet", "value": "820px" },
+      { "name": "phone", "value": "480px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Main action, e.g. confirm rental or save.",
+      "html": "<button class=\"ds-btn-primary\">Lưu thay đổi</button>",
+      "css": ".ds-btn-primary { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:9px 16px; border-radius:10px; border:1px solid transparent; background:#175C2E; color:#FFFFFF; font:700 .875rem Inter, system-ui, sans-serif; cursor:pointer; transition:transform 160ms cubic-bezier(.22,1,.36,1), background-color 180ms ease; } .ds-btn-primary:hover { background:#0D3524; } .ds-btn-primary:active { transform:scale(.98); } .ds-btn-primary:focus-visible { outline:2px solid #175C2E; outline-offset:3px; }"
+    },
+    {
+      "name": "Brand-Lime Pill Button",
+      "kind": "button",
+      "refersTo": "button-brand-lime",
+      "description": "Hero and closing CTA pill in electric lime.",
+      "html": "<button class=\"ds-btn-lime\">Tìm trạm xe</button>",
+      "css": ".ds-btn-lime { display:inline-flex; align-items:center; justify-content:center; min-height:52px; padding:12px 26px; border-radius:999px; border:1px solid #C5F063; background:#C5F063; color:#0D3524; font:700 .875rem Inter, system-ui, sans-serif; cursor:pointer; box-shadow:0 10px 30px rgba(8,26,46,.28); transition:transform 160ms cubic-bezier(.22,1,.36,1); } .ds-btn-lime:active { transform:scale(.98); } .ds-btn-lime:focus-visible { outline:2px solid #175C2E; outline-offset:3px; }"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Secondary action on light surfaces.",
+      "html": "<button class=\"ds-btn-outline\">Xem chi tiết</button>",
+      "css": ".ds-btn-outline { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:9px 16px; border-radius:10px; border:1px solid #7B9388; background:#FFFFFF; color:#0B2436; font:700 .875rem Inter, system-ui, sans-serif; cursor:pointer; transition:transform 160ms cubic-bezier(.22,1,.36,1), border-color 180ms ease; } .ds-btn-outline:active { transform:scale(.98); } .ds-btn-outline:focus-visible { outline:2px solid #175C2E; outline-offset:3px; }"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Standard form input with green focus ring.",
+      "html": "<input class=\"ds-input\" placeholder=\"Tìm trạm…\" />",
+      "css": ".ds-input { width:100%; min-height:46px; padding:10px 12px; border-radius:10px; border:1px solid #7B9388; background:#FFFFFF; color:#0B2436; font:400 1rem Inter, system-ui, sans-serif; transition:border-color 180ms ease, box-shadow 180ms ease; } .ds-input:focus { border-color:#639B06; box-shadow:0 0 0 3px rgba(23,92,46,.20); outline:none; }"
+    },
+    {
+      "name": "Pill Badge",
+      "kind": "chip",
+      "refersTo": "badge-pill",
+      "description": "Availability and status pill in station cards.",
+      "html": "<span class=\"ds-badge\">3 xe sẵn sàng</span>",
+      "css": ".ds-badge { display:inline-flex; align-items:center; gap:6px; padding:5px 11px; border-radius:999px; background:#E2F3CF; color:#1E5B28; font:700 .75rem Inter, system-ui, sans-serif; }"
+    },
+    {
+      "name": "Station Card",
+      "kind": "card",
+      "refersTo": "button-outline",
+      "description": "Station summary card with availability and detail action.",
+      "html": "<article class=\"ds-card\"><h3 class=\"ds-card-title\">Trạm trung tâm</h3><span class=\"ds-badge\">3 xe sẵn sàng</span></article>",
+      "css": ".ds-card { background:#FFFFFF; border:1px solid #DCE8DE; border-radius:16px; padding:16px; box-shadow:0 1px 2px rgba(15,23,42,.05); transition:transform 180ms cubic-bezier(.22,1,.36,1), box-shadow 180ms ease; } .ds-card-title { font:800 1.125rem 'Plus Jakarta Sans', system-ui, sans-serif; color:#0B2436; margin:0 0 8px; } @media (hover:hover) and (pointer:fine) { .ds-card:hover { transform:translateY(-2px); box-shadow:0 12px 32px -12px rgba(15,23,42,.18); } }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Trạm sạc giữa phố (The City Charging Stop)",
+    "overview": "EVRide là một trạm điện trong thành phố: khách đến, thấy xe sẵn sàng kèm pin và giá rõ ràng, thuê theo phút và trả ở trạm kế tiếp. Hệ thống hình ảnh bám vào ẩn dụ đó — artwork hero riêng của trạm, ảnh trạm/xe thật, và nhịp chuyển động của một dịch vụ vận hành tại trạm thay vì trang trí trừu tượng. Giọng điệu giao diện tiếng Việt, plain-spoken và minh bạch tiền: giá, cọc và cách tính hiện ra trước khi xác nhận thay vì ẩn sau lớp bán hàng.",
+    "keyCharacteristics": ["Xanh trạm sâu làm màu chủ đạo, lime điện là điểm nhấn thương hiệu hằng số giữa hai theme.", "Ảnh/artwork thật của trạm và xe dẫn đầu; không stock generic, không icon emoji.", "Thẻ và nút lifted tại trạm: shadow mềm nhiều lớp cộng border line, hover nhấc 2px, press thu 0.98.", "Token scoped theo surface; /admin là ngoại lệ có chủ đích."],
+    "rules": [
+      { "name": "The Brand-Lime Rule", "body": "Lime #C5F063 xuất hiện qua token --brand-lime ở đúng các điểm thương hiệu kể trên; mọi điểm khác dùng --primary theo theme. Hardcode hex lime trong feature CSS là sai quy ước.", "section": "colors" },
+      { "name": "The Surface-Scoped Rule", "body": "Biến token chỉ sống trên container của surface; thêm token mới phải thêm vào danh sách selector scoped ở evride-tokens.css, không thêm vào :root.", "section": "colors" },
+      { "name": "The Lifted-at-Station Rule", "body": "Elevation là shadow mềm có offset cộng border line/line-btn; hover trên control có pointer tinh (gate @media (hover: hover) and (pointer: fine)) nhấc 2px, press thu scale(.98). Không halo màu lệch 0-offset, không shadow cứng kiểu hard-offset.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do dùng token scoped theo surface và thêm token mới vào selector list ở evride-tokens.css thay vì :root.",
+      "Do dùng var(--brand-lime) cho mọi điểm lime thương hiệu; dùng --primary cho màu chủ đạo theo theme.",
+      "Do giữ nút tối thiểu 44px, :active { transform: scale(.98) }, transition chỉ transform/opacity và các thuộc tính màu cụ thể — không transition: all.",
+      "Do tôn trọng prefers-reduced-motion trong cả CSS lẫn JS, và giữ focus-visible nhìn thấy được trên mọi surface.",
+      "Do dùng ảnh trạm/xe thật trong public/images/ và icon SVG từ src/lib/icons.jsx — không emoji làm icon, không caption giải thích ảnh.",
+      "Do animate transform/opacity bằng --ease-out; entrance 160–340ms, không bao giờ scale(0)."
+    ],
+    "donts": [
+      "Don't implement theo các bảng màu/font trong design-system/evride/MASTER.md từ ## Global Rules trở xuống — đó là spec generated đã lưu trữ; nguồn chuẩn là file này và evride-tokens.css.",
+      "Don't đặt transform/filter lên ancestor của Leaflet map; chỉ fade opacity cho pane.",
+      "Don't thêm gradient tím, glass/blur trang trí không có mục đích, hay hiệu ứng shader cho landing — hero artwork thật là visual chính.",
+      "Don't restyle /admin để đồng bộ ngoài một nhiệm vụ được duyệt riêng; ngoại lệ admin được ghi nhận tại đây.",
+      "Don't bịa số liệu, đánh giá hay lời chứng chưa có trong PRODUCT.md (mục Evidence on Hand)."
+    ]
+  }
+}

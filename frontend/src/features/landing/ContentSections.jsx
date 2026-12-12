@@ -17,6 +17,7 @@ const WALK_STEPS = [
 
 export function HowSection({ stations = [], vehicles = [], stationNames = {} } = {}) {
   const [activeStep, setActiveStep] = useState(0);
+  const [showKyc, setShowKyc] = useState(true);
 
   const stationList = Array.isArray(stations) ? stations : [];
   const panelStation = stationList.find((station) => Number(station.available_vehicle_count) > 0) || stationList[0] || null;
@@ -94,14 +95,9 @@ export function HowSection({ stations = [], vehicles = [], stationNames = {} } =
               >
                 <span className="walk-step-icon"><Icon name={step.icon} size={22} /></span>
                 <span className="walk-step-text">
-                  <span className="walk-step-number">BƯỚC {index + 1}</span>
+                  <span className="walk-step-number">BƯỚC {index + 1}/3</span>
                   <span className="walk-step-title">{step.title}</span>
                   <span className="walk-step-desc">{step.text}</span>
-                  {index === 0 && (
-                    <span className="walk-kyc">
-                      Trước lần thuê đầu: đăng ký tài khoản và xác thực giấy tờ 2 bước trong hồ sơ.
-                    </span>
-                  )}
                 </span>
               </button>
             ))}
@@ -120,6 +116,23 @@ export function HowSection({ stations = [], vehicles = [], stationNames = {} } =
             </div>
           </div>
         </div>
+        {showKyc ? (
+          <div className="walk-kyc-note" role="note">
+            <p>Trước lần thuê đầu: đăng ký tài khoản và xác thực giấy tờ 2 bước trong hồ sơ.</p>
+            <button
+              type="button"
+              className="walk-kyc-close"
+              aria-label="Ẩn ghi chú xác thực giấy tờ"
+              onClick={() => setShowKyc(false)}
+            >
+              <Icon name="close" size={16} />
+            </button>
+          </div>
+        ) : (
+          <button type="button" className="walk-kyc-reread" onClick={() => setShowKyc(true)}>
+            <Icon name="info" size={15} /> Đọc lại: xác thực giấy tờ 2 bước
+          </button>
+        )}
       </div>
     </section>
   );
@@ -330,8 +343,8 @@ export function PromotionsSection() {
           <div className="promo-intro" data-reveal>
             <span className="promo-intro-icon"><Icon name="gift" size={27} /></span>
             <div>
-              <h3>Chưa đăng nhập nên chưa thấy mã</h3>
-              <p>Đăng nhập để xem mã đang mở và lưu mã vào tài khoản.</p>
+              <h3>Đăng nhập để xem và lưu mã giảm giá</h3>
+              <p>Mã đang mở sẽ hiện ngay sau khi đăng nhập để bạn lưu và dùng ở lần thuê sau.</p>
               <button className="btn btn-primary" type="button" aria-label="Đăng nhập để xem ưu đãi" onClick={() => openAuth({ mode: 'login', context: { message: 'Đăng nhập để xem và lưu mã ưu đãi EVRide.', success: 'Đã đăng nhập. Các mã ưu đãi đang được tải.' } })}>
                 <RollingText text="Đăng nhập để xem ưu đãi" /> <Icon name="arrowRight" size={17} className="cta-arrow" />
               </button>
@@ -524,8 +537,18 @@ function FaqSource({ source }) {
   );
 }
 
+function normalizeSearchText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase();
+}
+
 export function FaqSection() {
   const [openId, setOpenId] = useState(null);
+  const [searchText, setSearchText] = useState('');
   const faqQuery = useAsync(({ signal }) => api.faq({ signal }), []);
   const state = {
     loading: faqQuery.loading,
@@ -533,12 +556,29 @@ export function FaqSection() {
     error: faqQuery.error,
   };
   const faqList = useFaqExpandableList(state.data, 'faq-list', 3);
+  const normalizedQuery = normalizeSearchText(searchText.trim());
+  const filteredItems = normalizedQuery
+    ? state.data.filter((item) => normalizeSearchText(`${item.question} ${item.answer}`).includes(normalizedQuery))
+    : null;
+  const itemsToRender = filteredItems ?? faqList.visibleItems;
 
   return (
     <section className="section" aria-label="Câu hỏi thường gặp" ref={faqList.sectionRef}>
       <div className="container faq-layout">
         <div className="faq-aside" data-reveal>
           <SectionHeading id="faq" title="Câu hỏi thường gặp" description="Giải đáp nhanh về giữ xe, cước phí, pin và quy trình trả xe." />
+          <label className="faq-search">
+            <span className="faq-search-label">Tìm câu hỏi</span>
+            <input
+              className="faq-search-input"
+              type="search"
+              value={searchText}
+              onChange={(event) => setSearchText(event.target.value)}
+              placeholder="Ví dụ: giữ xe, cọc, pin…"
+              aria-label="Tìm câu hỏi thường gặp"
+              maxLength={80}
+            />
+          </label>
           <a className="btn btn-outline" href="tel:19001234"><Icon name="phone" size={17} /> Gọi hotline hỗ trợ</a>
         </div>
         <div className="faq-column">
@@ -546,7 +586,8 @@ export function FaqSection() {
           {state.loading && <Skeleton count={4} />}
           {state.error && <ErrorState error={state.error} onRetry={() => faqQuery.reload()} />}
           {!state.loading && !state.error && state.data.length === 0 && <EmptyState title="Chưa có câu hỏi" text="Vui lòng quay lại sau." />}
-          {faqList.visibleItems.map((item, index) => {
+          {filteredItems && filteredItems.length === 0 && <EmptyState title="Không tìm thấy câu hỏi phù hợp" text="Thử từ khóa khác, ví dụ: giữ xe, cọc, pin. Hoặc gọi hotline hỗ trợ." />}
+          {itemsToRender.map((item, index) => {
             const expanded = openId === item.id;
             return (
               <div
@@ -572,7 +613,7 @@ export function FaqSection() {
           })}
         </div>
         <FaqExpandToggle
-          show={faqList.showMore}
+          show={!filteredItems && faqList.showMore}
           expanded={faqList.ariaExpanded}
           labelExpanded={faqList.expanded || faqList.isCollapsing}
           gridId={faqList.gridId}

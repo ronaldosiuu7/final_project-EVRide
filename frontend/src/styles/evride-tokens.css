@@ -43,6 +43,10 @@ body { margin: 0; }
   --accent-primary: var(--primary); --accent-on-accent: #0D3524;
   --on-primary: #FFFFFF;
   --primary-soft-ink: #0D3524;
+  /* Electric lime kept constant across themes (brand mark, hero CTA pill);
+     --primary flips to this same lime only in dark mode — use this token
+     where the lime itself is the design intent. */
+  --brand-lime: #C5F063;
   --wipe-tile: #639B06;
   --pin-high: #175C2E; --pin-medium: #B45309; --pin-low: #64748B;
   --badge-success-bg: #E2F3CF; --badge-success-ink: #1E5B28;

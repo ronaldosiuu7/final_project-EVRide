@@ -18,10 +18,11 @@
 > (`.landing, .overlay, .customer-app, .ev-map, .ev-explorer, .admin-container, .toast`) —
 > never `:root` in feature CSS. Current palette (synced to the hero artwork): background
 > `#F7FAF4`, ink `#0B2436`, primary `#175C2E`, primary-dark `#0D3524`, primary-mid `#639B06`,
-> accent `#D97706`; electric lime `#C5F063` is used literally in `landing.css` for the brand
-> mark and the closing-footer CTA pill. Fonts: **Plus Jakarta Sans** (display) + **Inter**
+> accent `#D97706`; electric lime is the `--brand-lime` token in `evride-tokens.css`
+> (used for the brand mark, hero/closing CTA pills and nav-search submit). Fonts: **Plus Jakarta Sans** (display) + **Inter**
 > (body). `tokens.css`/`tokens.json` in this folder are reference mirrors of those values;
-> the app does not import them at runtime.
+> the app does not import them at runtime. The normative design record is
+> `DESIGN.md` at the repo root (product truth: `PRODUCT.md`).
 Token files are master-level only; `--page` overrides do not emit tokens.
 **Design Dials:** Variance 5/10 (Balanced / Modern) | Motion 6/10 (Standard) | Density 3/10 (Spacious)
 
@@ -47,6 +48,14 @@ Token files are master-level only; `--page` overrides do not emit tokens.
   wires sections together.
 
 ---
+
+> **ARCHIVE — GENERATED SPEC, DO NOT IMPLEMENT FROM BELOW.** Everything from
+> `## Global Rules` to the end of this file is the original machine-generated
+> reference (sky-blue palette, Noto Sans Thai, `transition: all` examples,
+> Aurora/gradient guidance). It is kept only for history. The authoritative
+> design record is `DESIGN.md` at the repo root, backed by the runtime tokens
+> in `frontend/src/styles/evride-tokens.css`. If this file and `DESIGN.md`
+> disagree, `DESIGN.md` wins.
 
 ## Global Rules
 

@@ -3,8 +3,10 @@ import { Icon } from '../../lib/icons.jsx';
 import { Photo } from '../../lib/primitives.jsx';
 import { RollingText } from './ui.jsx';
 import { magneticPointerFx } from '../../lib/pointerFx.js';
+import { useTheme } from '../../lib/theme.jsx';
 
 const HERO_IMAGE = '/images/hero-pixel-station.png';
+const HERO_IMAGE_DARK = '/images/hero-pixel-station-dark.png';
 const EYEBROW_TEXT = 'HỆ THỐNG TRẠM XE ĐIỆN TỰ ĐỘNG';
 // Motion Primitives TextScramble defaults (MIT): 40ms/step, 0.8s total, 62-char set.
 const SCRAMBLE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -51,10 +53,11 @@ export function RollingNumber({ value }) {
 }
 
 export default function Hero({ priceRange }) {
+  const { resolvedTheme } = useTheme();
   const [reducedMotion] = useState(prefersReducedMotion);
-  const [eyebrowText, setEyebrowText] = useState(
-    () => (prefersReducedMotion() ? EYEBROW_TEXT : scrambleFrame(0)),
-  );
+  // Static on first paint so the message reads instantly; the scramble is
+  // a hover-only enhancement (onMouseEnter below), never a load gate.
+  const [eyebrowText, setEyebrowText] = useState(EYEBROW_TEXT);
   const [loopIndex, setLoopIndex] = useState(0);
   const [exitingIndex, setExitingIndex] = useState(null);
   const [hasLooped, setHasLooped] = useState(false);
@@ -79,10 +82,6 @@ export default function Hero({ priceRange }) {
       }
     }, SCRAMBLE_SPEED_MS);
   }, [reducedMotion]);
-
-  useEffect(() => {
-    startScramble();
-  }, [startScramble]);
 
   useEffect(() => () => {
     if (scrambleTimerRef.current !== null) {
@@ -131,7 +130,7 @@ export default function Hero({ priceRange }) {
   return (
     <section className="hero" id="top" aria-labelledby="hero-title">
       <div className="hero-bg" aria-hidden="true">
-        <Photo className="hero-bg-photo flat" src={HERO_IMAGE} fallbackSrc="/images/hero-evride.jpg" alt="" priority />
+        <Photo className="hero-bg-photo flat" src={resolvedTheme === 'dark' ? HERO_IMAGE_DARK : HERO_IMAGE} fallbackSrc={resolvedTheme === 'dark' ? HERO_IMAGE : '/images/hero-evride.jpg'} alt="" priority />
       </div>
       <div className="hero-scrim" aria-hidden="true" />
       <div className="container hero-inner">

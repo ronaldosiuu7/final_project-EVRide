@@ -2,6 +2,7 @@ import React, { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../../lib/icons.jsx';
 import { useAuth, isCustomer } from '../../lib/auth.jsx';
+import { ThemeToggle } from '../../lib/theme.jsx';
 
 const links = [
   { href: '#stations', label: 'Trạm xe' },
@@ -20,9 +21,10 @@ function shortName(name) {
 // Compact station search integrated into the floating top bar (and reused
 // full-width inside the mobile drawer). Submitting hands the query to
 // StationsExplorer via a window event, then scrolls to the stations list.
-function NavSearch({ inputId, value, onChange, onSubmit }) {
+function NavSearch({ inputId, value, onChange, onSubmit, hint }) {
+  const hintId = hint ? `${inputId}-hint` : undefined;
   return (
-    <form className="nav-search" role="search" aria-label="Tìm trạm xe nhanh" onSubmit={onSubmit}>
+    <form className={`nav-search${hint ? ' has-hint' : ''}`} role="search" aria-label="Tìm trạm xe nhanh" onSubmit={onSubmit}>
       <Icon name="search" size={16} className="nav-search-icon" />
       <label className="sr-only" htmlFor={inputId}>Tìm theo tên trạm hoặc địa chỉ</label>
       <input
@@ -34,10 +36,14 @@ function NavSearch({ inputId, value, onChange, onSubmit }) {
         placeholder="Tìm trạm…"
         autoComplete="off"
         spellCheck="false"
+        maxLength={50}
+        aria-invalid={hint ? true : undefined}
+        aria-describedby={hintId}
       />
       <button className="nav-search-submit" type="submit" aria-label="Tìm trạm">
         <Icon name="arrowRight" size={16} />
       </button>
+      {hint && <span className="nav-search-hint" id={hintId} role="status">{hint}</span>}
     </form>
   );
 }
@@ -59,11 +65,23 @@ export default function Navbar() {
   const [pastHero, setPastHero] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [navQuery, setNavQuery] = useState('');
+  const [searchHint, setSearchHint] = useState('');
   const searchId = useId().replace(/:/g, '');
+
+  const changeNavQuery = (event) => {
+    setNavQuery(event.target.value);
+    if (event.target.value.trim()) setSearchHint('');
+  };
 
   const submitNavSearch = (event) => {
     event.preventDefault();
-    window.dispatchEvent(new CustomEvent('evride:station-search', { detail: { q: navQuery.trim() } }));
+    const q = navQuery.trim();
+    if (!q) {
+      setSearchHint('Nhập tên trạm hoặc địa chỉ để tìm.');
+      return;
+    }
+    setSearchHint('');
+    window.dispatchEvent(new CustomEvent('evride:station-search', { detail: { q } }));
     setDrawer(false);
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     document.getElementById('stations')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
@@ -113,6 +131,22 @@ export default function Navbar() {
     return () => document.removeEventListener('keydown', onKey);
   }, [drawer]);
 
+  // Ctrl/Cmd+K focuses the visible station search (bar on desktop, drawer
+  // search when the mobile drawer is open); no-op when neither is shown.
+  useEffect(() => {
+    const onKey = (event) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
+      const target = [...document.querySelectorAll('.nav-search-input')]
+        .find((input) => input.getClientRects().length > 0);
+      if (!target) return;
+      event.preventDefault();
+      target.focus();
+      target.select?.();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
   const authButtons = (mobile = false) => (status === 'authenticated' ? (
     mobile ? null : <AccountChip user={user} />
   ) : (
@@ -137,8 +171,9 @@ export default function Navbar() {
             {links.map((link) => <a className="nav-link" href={link.href} key={link.href}>{link.label}</a>)}
             <Link className="nav-link" to="/map">Bản đồ trạm</Link>
           </nav>
-          <NavSearch inputId={`${searchId}-bar`} value={navQuery} onChange={(event) => setNavQuery(event.target.value)} onSubmit={submitNavSearch} />
+          <NavSearch inputId={`${searchId}-bar`} value={navQuery} onChange={changeNavQuery} onSubmit={submitNavSearch} hint={searchHint} />
           <div className="nav-actions">
+            <ThemeToggle />
             {authButtons()}
             <button
               className="btn btn-icon btn-outline nav-toggle"
@@ -154,7 +189,7 @@ export default function Navbar() {
         </div>
       </header>
       <div className={`mobile-drawer${pastHero ? ' is-past-hero' : ''} ${drawer ? 'is-open' : ''}`} id="mobile-nav" aria-hidden={!drawer} inert={drawer ? undefined : ''}>
-        <NavSearch inputId={`${searchId}-drawer`} value={navQuery} onChange={(event) => setNavQuery(event.target.value)} onSubmit={submitNavSearch} />
+        <NavSearch inputId={`${searchId}-drawer`} value={navQuery} onChange={changeNavQuery} onSubmit={submitNavSearch} hint={searchHint} />
         <nav aria-label="Điều hướng di động">
           {links.map((link) => (
             <a className="nav-link" href={link.href} key={link.href} onClick={() => setDrawer(false)}>{link.label}</a>
