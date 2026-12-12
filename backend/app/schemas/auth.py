@@ -1,6 +1,4 @@
 """Schemas cho đăng ký, đăng nhập, đổi mật khẩu."""
-import re
-
 from pydantic import BaseModel, ConfigDict, EmailStr, field_validator
 class RegisterRequest(BaseModel):
     name: str
@@ -24,19 +22,8 @@ class RegisterRequest(BaseModel):
         return v
 class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    # Login is a credential lookup, not address registration: EmailStr rejects
-    # special-use domains (e.g. the .test seed fixtures) with a 422 before the
-    # lookup ever runs. Keep a basic format check here; registration above
-    # stays strict EmailStr.
-    email: str
+    email: EmailStr
     password: str
-    @field_validator("email")
-    @classmethod
-    def email_basic_format(cls, v: str) -> str:
-        v = v.strip().lower()
-        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", v):
-            raise ValueError("Email chưa đúng định dạng.")
-        return v
 class ChangePasswordRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     current_password: str
