@@ -3,7 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#FAF9F6" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F7FAF4" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0B0F12" />
+    <meta name="theme-color" content="#F7FAF4" />
+    <script>
+      try {
+        var t = localStorage.getItem('evride-theme');
+        var dark = t === 'dark' || (!t || t === 'system') && matchMedia('(prefers-color-scheme: dark)').matches;
+        if (dark) {
+          document.documentElement.dataset.theme = 'dark';
+          document.documentElement.style.colorScheme = 'dark';
+          document.documentElement.style.background = '#0B0F12';
+        }
+      } catch (e) {}
+    </script>
     <meta name="description" content="EVRide — thuê xe máy điện theo trạm. Tìm trạm xe, khám phá dòng xe và lên đường với cước phí minh bạch." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

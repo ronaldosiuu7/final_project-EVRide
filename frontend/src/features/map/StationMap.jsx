@@ -3,8 +3,21 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import '../../styles/map.css';
 import { pinCount, pinTone, toLatLng } from './mapUtils.js';
+import { useTheme } from '../../lib/theme.jsx';
 
 const DEFAULT_CENTER = [21.0285, 105.8542];
+const TILE_LAYERS = {
+  light: {
+    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: '&copy; OpenStreetMap contributors',
+  },
+  dark: {
+    // CARTO's raster basemaps now demand an API key (watermark tiles), so the
+    // dark layer uses Esri's keyless Dark Gray Canvas raster instead.
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri &mdash; Source: Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
+  },
+};
 
 export default function StationMap({
   stations = [],
@@ -19,8 +32,11 @@ export default function StationMap({
   height,
   viewMode = null,
 }) {
+  const { resolvedTheme } = useTheme();
   const containerRef = useRef(null);
   const mapRef = useRef(null);
+  const tileLayerRef = useRef(null);
+  const tileThemeRef = useRef(null);
   const markerLayerRef = useRef(null);
   const userMarkerRef = useRef(null);
   const destinationMarkerRef = useRef(null);
@@ -35,10 +51,12 @@ export default function StationMap({
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return undefined;
     const map = L.map(containerRef.current, { zoomControl: false }).setView(DEFAULT_CENTER, 13);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const initialTiles = TILE_LAYERS[resolvedTheme] || TILE_LAYERS.light;
+    tileLayerRef.current = L.tileLayer(initialTiles.url, {
       maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors',
+      attribution: initialTiles.attribution,
     }).addTo(map);
+    tileThemeRef.current = resolvedTheme;
     markerLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
@@ -51,6 +69,8 @@ export default function StationMap({
       clearTimeout(settle);
       observer.disconnect();
       map.remove();
+      tileLayerRef.current = null;
+      tileThemeRef.current = null;
       mapRef.current = null;
       markerLayerRef.current = null;
       userMarkerRef.current = null;
@@ -58,6 +78,17 @@ export default function StationMap({
       fittedRef.current = false;
     };
   }, []);
+
+  // Swap only the tile URL on theme change — never recreate the map, so the
+  // current view, markers and any in-flight flyTo survive the toggle.
+  useEffect(() => {
+    const layer = tileLayerRef.current;
+    if (!layer || tileThemeRef.current === resolvedTheme) return;
+    const next = TILE_LAYERS[resolvedTheme] || TILE_LAYERS.light;
+    layer.setUrl(next.url);
+    layer.options.attribution = next.attribution;
+    tileThemeRef.current = resolvedTheme;
+  }, [resolvedTheme]);
 
   useEffect(() => {
     const layer = markerLayerRef.current;
