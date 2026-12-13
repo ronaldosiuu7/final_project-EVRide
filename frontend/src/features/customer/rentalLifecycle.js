@@ -149,8 +149,82 @@ export function useHoldCountdown(expiresAt, { onExpired } = {}) {
   };
 }
 
-// Live-trip telemetry derivations for the rentals page. The fare estimate
-// behind estimateFareVnd (re-exported above) lives in billing.js.
+// Live elapsed seconds for a rolling trip. Pure core beside the shared
+// ride clock below: a finite start derives from the given now, otherwise
+// the server-stamped elapsed_seconds is the fallback.
+export function liveElapsedSeconds(rental, nowMs) {
+  const startMs = rental?.actual_start_time ? Date.parse(rental.actual_start_time) : NaN;
+  if (Number.isFinite(startMs)) {
+    return Math.max(0, Math.floor((nowMs - startMs) / 1000));
+  }
+  return rental?.elapsed_seconds ?? null;
+}
+
+// Single shared ride clock: one 1s interval exists only while a subscriber
+// has a finite ride start; each subscriber derives elapsed from the shared
+// now. Evaluations run on subscribe/retarget, each tick, and when the tab
+// becomes visible again. Subscribers without a finite start derive the
+// server fallback and never need tick notifications.
+let rideClockNowMs = Date.now();
+const rideClockSubscribers = new Set();
+const rideClockListeners = new Set();
+let rideClockTimer = null;
+
+function getRideClockSnapshot() {
+  return rideClockNowMs;
+}
+
+function handleRideClockVisibilityChange() {
+  if (!document.hidden) evaluateRideClock();
+}
+
+function syncRideClockInterval() {
+  const hasStart = [...rideClockSubscribers].some((subscriber) => subscriber.startMs !== null);
+  if (hasStart && rideClockTimer === null) {
+    rideClockTimer = setInterval(evaluateRideClock, 1000);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleRideClockVisibilityChange);
+    }
+  } else if (!hasStart && rideClockTimer !== null) {
+    clearInterval(rideClockTimer);
+    rideClockTimer = null;
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleRideClockVisibilityChange);
+    }
+  }
+}
+
+function evaluateRideClock() {
+  rideClockNowMs = Date.now();
+  syncRideClockInterval();
+  for (const listener of [...rideClockListeners]) listener();
+}
+
+export function useLiveRideClock(rental) {
+  const parsed = rental?.actual_start_time ? Date.parse(rental.actual_start_time) : NaN;
+  const startMs = Number.isFinite(parsed) ? parsed : null;
+
+  const subscribe = useCallback((onStoreChange) => {
+    const record = { startMs };
+    rideClockSubscribers.add(record);
+    // No finite start derives the server fallback forever, so it never
+    // needs tick notifications.
+    if (startMs !== null) rideClockListeners.add(onStoreChange);
+    evaluateRideClock();
+    return () => {
+      rideClockSubscribers.delete(record);
+      rideClockListeners.delete(onStoreChange);
+      syncRideClockInterval();
+    };
+  }, [startMs]);
+
+  const nowMs = useSyncExternalStore(subscribe, getRideClockSnapshot, getRideClockSnapshot);
+  return liveElapsedSeconds(rental, nowMs);
+}
+
+// Live-trip telemetry derivations. The fare estimate itself
+// (estimateFareVnd) lives in lib/billing.js; useLiveRideClock above owns
+// the ticking, these helpers only format its elapsed value.
 export function formatElapsedClock(totalSeconds) {
   if (!Number.isFinite(totalSeconds) || totalSeconds < 0) return null;
   const s = Math.floor(totalSeconds);

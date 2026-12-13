@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../lib/api.js';
 import { useAsync } from '../../lib/useAsync.js';
@@ -9,7 +9,7 @@ import { directionsUrlForStation, fetchAllVehicles, fetchStationById, resolveSta
 import { ErrorState } from '../../lib/primitives.jsx';
 import { HoldCountdown, KpiRow, StatusBadge } from './shared.jsx';
 import { estimateFareVnd } from '../../lib/billing.js';
-import { formatElapsedPillClock, isActiveRentalStatus, isIncidentRentalStatus, selectActiveRental } from './rentalLifecycle.js';
+import { formatElapsedPillClock, isActiveRentalStatus, isIncidentRentalStatus, selectActiveRental, useLiveRideClock } from './rentalLifecycle.js';
 
 function promoDiscount(promo) {
   if (!promo) return '';
@@ -72,19 +72,9 @@ export function CustomerOverview() {
   );
   const recentStationNames = recentStationsQuery.data ?? {};
 
-  // Live ride clock: ticks from the server-stamped start time while a ride is
-  // actually rolling, so the pill/fare advance without a refetch.
-  const rideStartMs = activeRental?.actual_start_time ? Date.parse(activeRental.actual_start_time) : NaN;
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    if (!Number.isFinite(rideStartMs)) return undefined;
-    setNowMs(Date.now());
-    const timer = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [rideStartMs]);
-  const liveElapsedSeconds = Number.isFinite(rideStartMs)
-    ? Math.max(0, Math.floor((nowMs - rideStartMs) / 1000))
-    : (activeRental?.elapsed_seconds ?? null);
+  // Live ride clock: the shared ticker advances pill/fare from the
+  // server-stamped start time without a refetch (useLiveRideClock).
+  const liveElapsedSeconds = useLiveRideClock(activeRental);
   const isRolling = activeRental?.status === 'IN_RENT' || activeRental?.status === 'RETURN_PENDING';
   // Live pill clock/fare go through the canonical rentalLifecycle/billing
   // derivations (display-only estimates; the server settles at return).

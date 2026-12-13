@@ -12,11 +12,13 @@ import {
   holdRemainingMs,
   isActiveRentalStatus,
   isIncidentRentalStatus,
+  liveElapsedSeconds,
   messageForRentalError,
   RENTAL_CONFLICT_MESSAGES,
   selectActiveRental,
   stepIndexForStatus,
   useHoldCountdown,
+  useLiveRideClock,
 } from './rentalLifecycle.js';
 import { buildQuoteBreakdown, estimateFareVnd } from '../../lib/billing.js';
 import {
@@ -280,6 +282,103 @@ describe('shared hold clock', () => {
     const remounted = mount(expiresAt);
     expect(remounted.result.current.isExpired).toBe(true);
     expect(remounted.onExpired).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('liveElapsedSeconds', () => {
+  const start = '2026-12-10T10:00:00.000Z';
+  const startMs = Date.parse(start);
+
+  it('derives elapsed from a finite start, clamped at zero', () => {
+    const rental = { actual_start_time: start, elapsed_seconds: 999 };
+    expect(liveElapsedSeconds(rental, startMs + 65000)).toBe(65);
+    expect(liveElapsedSeconds(rental, startMs - 5000)).toBe(0);
+  });
+
+  it('falls back to server elapsed_seconds without a finite start', () => {
+    expect(liveElapsedSeconds({ elapsed_seconds: 42 }, startMs)).toBe(42);
+    expect(liveElapsedSeconds({ actual_start_time: 'junk', elapsed_seconds: 7 }, startMs)).toBe(7);
+    expect(liveElapsedSeconds({}, startMs)).toBeNull();
+    expect(liveElapsedSeconds(null, startMs)).toBeNull();
+    expect(liveElapsedSeconds(undefined, startMs)).toBeNull();
+  });
+});
+
+describe('useLiveRideClock', () => {
+  const base = Date.parse('2026-12-10T10:00:00.000Z');
+  const mounted = [];
+
+  const mount = (rental) => {
+    const hook = renderHook(({ rental: current }) => useLiveRideClock(current), { initialProps: { rental } });
+    mounted.push(hook);
+    return hook;
+  };
+
+  afterEach(() => {
+    while (mounted.length) mounted.pop().unmount();
+    vi.useRealTimers();
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(base);
+  });
+
+  it('advances elapsed every second from the ride start', () => {
+    const rental = { actual_start_time: new Date(base - 60000).toISOString() };
+    const hook = mount(rental);
+
+    expect(hook.result.current).toBe(60);
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(hook.result.current).toBe(62);
+  });
+
+  it('runs exactly one interval behind simultaneous subscribers', () => {
+    const rental = { actual_start_time: new Date(base - 30000).toISOString() };
+    const first = mount(rental);
+    const second = mount(rental);
+
+    expect(vi.getTimerCount()).toBe(1);
+    act(() => { vi.advanceTimersByTime(3000); });
+    expect(first.result.current).toBe(33);
+    expect(second.result.current).toBe(33);
+  });
+
+  it('returns the server fallback and runs no timer without a finite start', () => {
+    const hook = mount({ elapsed_seconds: 42 });
+
+    expect(hook.result.current).toBe(42);
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => { vi.advanceTimersByTime(60000); });
+    expect(hook.result.current).toBe(42);
+  });
+
+  it('returns null for a missing rental', () => {
+    const hook = mount(null);
+
+    expect(hook.result.current).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('retargets when the rental changes', () => {
+    const first = { actual_start_time: new Date(base - 60000).toISOString() };
+    const second = { actual_start_time: new Date(base - 10000).toISOString() };
+    const hook = mount(first);
+
+    expect(hook.result.current).toBe(60);
+    act(() => { hook.rerender({ rental: second }); });
+    expect(hook.result.current).toBe(10);
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(hook.result.current).toBe(11);
+  });
+
+  it('drops the interval after the last subscriber unmounts', () => {
+    const rental = { actual_start_time: new Date(base - 30000).toISOString() };
+    const hook = mount(rental);
+    expect(vi.getTimerCount()).toBe(1);
+
+    act(() => { hook.unmount(); });
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

@@ -15,7 +15,7 @@ import { Photo } from '../../lib/primitives.jsx';
 import { HoldCountdown, InvoiceSummary, StatusBadge } from './shared.jsx';
 import { buildQuoteBreakdown, estimateFareVnd } from '../../lib/billing.js';
 import { labelForRentalStatus } from '../../lib/statusVocabulary.js';
-import { RETURN_CHECKLIST_STEPS, estimateRangeKm, formatElapsedClock, isIncidentRentalStatus, messageForRentalError, selectActiveRental, stepIndexForStatus, useHoldCountdown } from './rentalLifecycle.js';
+import { RETURN_CHECKLIST_STEPS, estimateRangeKm, formatElapsedClock, isIncidentRentalStatus, messageForRentalError, selectActiveRental, stepIndexForStatus, useHoldCountdown, useLiveRideClock } from './rentalLifecycle.js';
 
 function ReturnFlow({ rental, onQuote, initialStationId = null }) {
   const [selected, setSelected] = useState(null);
@@ -139,7 +139,6 @@ export default function RentalsPage() {
   // reserve/cancel/quote/GPS only), so this toggle only records the rider's
   // own reminder on this device — the UI says so wherever it appears.
   const [lockedLocal, setLockedLocal] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const [quickCode, setQuickCode] = useState(['', '', '', '', '', '']);
   const [quickBusy, setQuickBusy] = useState(false);
   const [quickFeedback, setQuickFeedback] = useState(null);
@@ -165,14 +164,9 @@ export default function RentalsPage() {
   const origin = originQuery.loading ? null : originQuery.data ?? null;
   const directionsUrl = directionsUrlForStation(origin);
 
-  // Live clock for the in-trip timer/fare; 1s tick only while a trip runs.
+  // In-trip state gates the telemetry reads below; the ride clock itself
+  // is shared (useLiveRideClock at the elapsed derivation).
   const tripStatus = rental?.status;
-  useEffect(() => {
-    if (tripStatus !== 'IN_RENT' && tripStatus !== 'RETURN_PENDING') return undefined;
-    setNowMs(Date.now());
-    const timer = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [tripStatus]);
 
   // Vehicle detail (battery/model) and GPS trail are best-effort telemetry:
   // the rental contract itself carries neither, so failures render as "—".
@@ -303,10 +297,7 @@ export default function RentalsPage() {
   const status = rental?.status;
   const stepIndex = stepIndexForStatus(status);
 
-  const startMs = rental?.actual_start_time ? Date.parse(rental.actual_start_time) : NaN;
-  const elapsedSeconds = Number.isFinite(startMs)
-    ? Math.max(0, Math.floor((nowMs - startMs) / 1000))
-    : (rental?.elapsed_seconds ?? null);
+  const elapsedSeconds = useLiveRideClock(rental);
   const elapsedClock = formatElapsedClock(elapsedSeconds);
   const estimatedFare = estimateFareVnd(
     {
