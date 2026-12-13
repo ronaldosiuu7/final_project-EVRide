@@ -6,6 +6,7 @@ const THEMES = ['light', 'dark', 'system'];
 const NEXT_THEME = { light: 'dark', dark: 'system', system: 'light' };
 const NEXT_LABEL = { light: 'Chuyển sang giao diện tối', dark: 'Chuyển sang giao diện hệ thống', system: 'Chuyển sang giao diện sáng' };
 const META_COLORS = { light: '#F7FAF4', dark: '#0B0F12' };
+const THEME_ICON = { dark: 'moon', system: 'monitor', light: 'sun' };
 
 const ThemeContext = createContext(null);
 
@@ -82,7 +83,7 @@ export function useTheme() {
 
 export function ThemeToggle({ className = '' }) {
   const { theme, toggle } = useTheme();
-  const iconName = theme === 'dark' ? 'moon' : theme === 'system' ? 'monitor' : 'sun';
+  const iconName = THEME_ICON[theme];
   return (
     <button
       type="button"

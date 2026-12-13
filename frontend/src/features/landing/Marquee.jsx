@@ -1,9 +1,6 @@
 import React, { useEffect, useState } from 'react';
 
-// Seamless loop: two identical halves ([...items, ...items]). Tiny lists
-// repeat so a single half is still wider than the viewport — otherwise the
-// -50% loop would reveal blank space. Longer lists get a longer cycle
-// (at a roughly constant glide speed), clamped to [38s, 90s].
+// Duplicate items so the -50% loop never exposes blank space; clamp cycle to 38-90s.
 export function marqueeLayout(itemCount) {
   const repeats = itemCount > 0 ? Math.max(1, Math.ceil(4 / itemCount)) : 0;
   const halfCount = itemCount * repeats;

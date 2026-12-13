@@ -1,12 +1,5 @@
-// Auth success pixel-wipe math, extracted from AuthModal: pure functions
-// over (rows, cols), testable without the form.
-//
-// 20-column pixel grid sweeping bottom-to-top as ONE horizontal front.
-// Row count is derived from the measured card aspect ratio at success time
-// (17-22 rows, ~square cells). Delay depends on the row only:
-//   delay = ((rows - 1 - row) / rows) * WIPE_SWEEP_MS   (bottom row first)
-// plus a small hash jitter (0..WIPE_JITTER_MS, never column-correlated), so
-// pixels pop in a random ragged order while the front clearly rises.
+// Pixel-wipe delays for AuthModal: bottom-to-top front + per-pixel
+// hash jitter (pure functions over (rows, cols), testable without the form).
 export const PIXELS_COLS = 20;
 export const WIPE_SWEEP_MS = 420;
 export const WIPE_JITTER_MS = 36;

@@ -3,12 +3,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 // Submission lifecycle for one form action: reentrancy guard, busy flag,
 // clearing prior errors on start, and mapping a failure onto fieldErrors /
 // a form-level message. Field values stay with the caller.
-//
-// `messageForError(error, fieldErrors)` decides the form-level message:
-// return a string to show it, `null` to suppress it (field-only errors),
-// or `undefined` (the default) to fall back to `error.message`.
-// Client-side validation before calling `submit()` uses the exposed
-// `setFieldErrors` / `setFormError` escape hatches.
 export function useSubmit(action, { onSuccess, messageForError } = {}) {
   const [busy, setBusy] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});

@@ -246,10 +246,7 @@ export function formatElapsedClock(totalSeconds) {
   return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
 }
 
-// Compact variant for the overview live pill: the leading hours field is
-// omitted while under an hour (`24:18`, becoming `01:24:18` at one hour).
-// Validation/flooring stay canonical via formatElapsedClock — invalid,
-// negative, or non-number input is null, never a clamped `00:00`.
+// Same clock without the leading "00:" for the overview pill.
 export function formatElapsedPillClock(totalSeconds) {
   const clock = formatElapsedClock(totalSeconds);
   if (clock === null) return null;

@@ -5,9 +5,7 @@ import { formatMoney } from './format.js';
 // flat fee + ceil(extra minutes) x per-minute price, minus voucher/discount —
 // against each caller's pricing snapshot shape.
 //
-// Display-only semantics (preserved from every predecessor): these estimates
-// are unverified at settlement. Real settlement is always quoted by the
-// server at return time; nothing here charges, reserves, or decides a total.
+// Display-only estimates; actual totals are always quoted by the server on return.
 //
 // Callers normalise their snapshot before/around these helpers: strict
 // adapters null-out on missing amounts, lenient display adapters zero-fill,

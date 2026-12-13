@@ -30,13 +30,8 @@ import { abortError, stableStringify } from './fetchHelpers.js';
 //   and guards that by keying its subtree with the user id (remount per
 //   account); the two customer pages unmount on sign-out navigation. Pulling promotions in
 //   would churn that just-landed wiring for no invalidation gain.
-// - No domain event below busts promotions: the only promotions mutation
-//   (landing claim) already reloads its own query on success, and no
-//   pairing tuple at any mutation site includes them. Deletion test:
-//   moving them into the store would delete only three identical
-//   `api.promotions` loaders while adding a fetcher, a hook and owner
-//   wiring — locality gained: none. Revisit only if an event must bust
-//   promotions.
+// - No domain event in this store invalidates promotions; the landing
+//   claim reloads its own query on success.
 //
 // Cache keys are `${resource}|${ownerId}|${params}`. Including the owner
 // namespaces entries per account, and setOwner() additionally clears

@@ -178,11 +178,7 @@ async function incidentPayload({ category, description, useGps }) {
   };
 }
 
-// One implementation of opening a ticket for a rental with optional evidence
-// (create, then upload + attach). Incident mode is the same action decorated
-// with a category-derived title and optional GPS text in the description; it
-// calls no other endpoint. Busy/notice/field-error policy stays local to this
-// form, per mode, exactly as the two tabs had it (ADR-0001: no mutation module).
+// Shared ticket creation + optional evidence upload; incident mode decorates the payload.
 export function TicketForm({ mode, rentals, onCreated, initialRentalId = '' }) {
   const incident = mode === 'incident';
   const [rentalId, setRentalId] = useState(initialRentalId || rentals[0]?.id || '');

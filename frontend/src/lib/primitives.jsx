@@ -67,12 +67,7 @@ export function EmptyState({ title = 'Chưa có dữ liệu', text }) {
   );
 }
 
-// Landing-section async boundary: one loading/error/empty/data grammar
-// over a useAsync-shaped query ({loading, data, error, reload}). Callers
-// pass the query result through UNWRAPPED (no `?? []` shims): data stays
-// null until first load, so "loading with no settled data" is skeleton,
-// settled-empty is `empty`, and a failed reload with retained data keeps
-// the data under a stale-data alert (same policy as customer ListShell).
+// Async boundary over a useAsync-shaped query; callers pass the query unwrapped.
 export function AsyncSection({ query, onRetry, isEmpty, empty, skeleton, children }) {
   const loading = Boolean(query?.loading);
   const data = query?.data ?? null;

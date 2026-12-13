@@ -206,17 +206,8 @@ async function fetchAllPages(listPage, { signal } = {}) {
 // long-lived cache; a cached list/name would go stale — see
 // resolveStationNames).
 //
-// Abort design (rejected alternatives: passing one caller's signal to the
-// shared sweep — that caller's abort would cancel everyone;
-// AbortSignal.any(signals) — aborts when ANY caller aborts, same flaw;
-// never aborting the sweep — keeps fetching pages after the last caller
-// leaves): the shared sweep runs on an internal AbortController that aborts
-// only when the LAST participant's signal aborts (refcount), and each caller
-// races that shared promise against its own signal. An aborting caller
-// therefore rejects with abortError(its signal) exactly as a solo sweep does
-// today, while other participants continue unaffected. Consequence: the
-// transport no longer receives any one caller's signal; it receives the
-// shared internal signal (identical on every page of a sweep).
+// The shared sweep runs on an internal controller that aborts only when
+// the last participant's signal aborts (refcount).
 const inFlightSweeps = new Map();
 
 function sharedFetchAll(key, listPage, signal) {

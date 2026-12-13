@@ -2,13 +2,6 @@
 // badge-rendered status. Pages must not redefine per-page status maps;
 // they import a helper (or StatusBadge in shared.jsx, which delegates to
 // resolveStatus here).
-//
-// Domains and statuses below are characterisation-pinned: every entry was
-// verified against the backend CHECK constraints (backend/app/models.py)
-// and the strings/tones previously hard-coded on the pages. Do not invent
-// statuses or wording here without a matching backend/frontend usage.
-// Vehicle carries a tone like every other domain: the admin surface
-// badges vehicle status, and resolveStatus is the one door for it.
 
 // Rental (backend RentalStatus; previously owned by rentalLifecycle.js).
 const RENTAL_STATUSES = {
