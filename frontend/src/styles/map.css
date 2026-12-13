@@ -2,14 +2,7 @@
 
 /* Map tokens come from evride-tokens.css (scoped). */
 
-.ev-explorer,
-.ev-explorer *,
-.ev-map,
-.ev-map * { box-sizing: border-box; }
-
-.ev-explorer button, .ev-explorer input, .ev-explorer select,
-.ev-map button { font: inherit; }
-.ev-explorer :focus-visible, .ev-map :focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+/* Reset/typography/focus come from evride-tokens.css (.ev-explorer/.ev-map scopes). */
 
 .ev-explorer {
   display: grid;
@@ -17,16 +10,10 @@
   height: 100dvh;
   background: var(--bg);
   color: var(--ink);
-  font-family: 'Inter', system-ui, sans-serif;
   overflow: hidden;
 }
-.ev-explorer h1, .ev-explorer h2, .ev-explorer h3 {
-  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
-  letter-spacing: -.035em;
-  color: var(--ink);
-}
-
 @keyframes evSidebarIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes ev-drop { from { opacity: 0; transform: scale(.98) translateY(-4px); } to { opacity: 1; transform: none; } }
 @keyframes evMapFade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes evDetailSlide { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @keyframes evListPanelIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -57,6 +44,7 @@
 .ev-search-input:focus-within { border-color: var(--primary-mid); box-shadow: 0 0 0 3px var(--focus-ring); }
 .ev-search-input button { min-width: 44px; min-height: 44px; border: 0; background: transparent; cursor: pointer; color: var(--muted); }
 .ev-search-dropdown {
+  animation: ev-drop 180ms var(--ease-out) both; transform-origin: top center;
   position: absolute; top: 54px; left: 0; right: 0; z-index: 900;
   max-height: 340px; overflow-y: auto;
   background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
@@ -172,9 +160,14 @@
 .ev-pin--high { background: var(--pin-high); }
 .ev-pin--medium { background: var(--pin-medium); }
 .ev-pin--low { background: var(--pin-low); }
-.ev-pin.is-active { box-shadow: 0 0 0 6px var(--focus-ring), 0 8px 20px -6px rgba(15,23,42,.5); transform: rotate(-45deg) scale(1.12); }
-.ev-user-dot { width: 22px; height: 22px; border-radius: 50%; background: var(--primary-mid); border: 3px solid #fff; box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary-mid) 50%, transparent); animation: ev-pulse 1.8s infinite; }
-@keyframes ev-pulse { 70% { box-shadow: 0 0 0 14px color-mix(in srgb, var(--primary-mid) 0%, transparent); } 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary-mid) 0%, transparent); } }
+.ev-pin.is-active { box-shadow: 0 0 0 6px var(--focus-ring), 0 8px 20px -6px rgba(15,23,42,.5); transform: rotate(-45deg) scale(1.12); animation: ev-pin-pulse 2s var(--ease-in-out) infinite; }
+@keyframes ev-pin-pulse {
+  0%, 100% { transform: rotate(-45deg) scale(1.12); }
+  50% { transform: rotate(-45deg) scale(1.24); }
+}
+.ev-user-dot { width: 22px; height: 22px; border-radius: 50%; background: var(--primary-mid); border: 3px solid #fff; animation: ev-pulse 1.8s infinite; }
+/* GPU-only pulse: scale the dot itself instead of repainting an animated box-shadow spread every frame. */
+@keyframes ev-pulse { 70% { transform: scale(1.45); } 100% { transform: scale(1); } }
 .ev-destination-dot { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--pin-medium); color: #fff; font-size: .875rem; border: 2px solid #fff; }
 .drawer-map { height: 220px; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); }
 .drawer-map .ev-map-controls { top: 8px; right: 8px; }
@@ -211,6 +204,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ev-map *, .ev-explorer * { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  /* Blanket durations live in evride-tokens.css; structural finals only. */
   .ev-sidebar, .ev-map-pane, .ev-detail { animation: none !important; opacity: 1 !important; transform: none !important; }
 }

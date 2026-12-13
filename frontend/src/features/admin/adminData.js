@@ -1,52 +1,37 @@
-import {
-  mockAnalyticsOverviewResponse,
-  mockStations,
-  mockVehicles,
-} from '../../utils/mockData.js';
+import { api } from '../../lib/api.js';
+import { fetchAllStations, fetchAllVehicles } from '../catalog/stationCatalog.js';
 
-// Admin data seam: the only module admin pages cross to reach admin data.
-// Intent names mirror api.listStations/listVehicles; like the catalog
-// fetchAll* intents, results are unwrapped domain values (no transport
-// envelope), so an HTTP adapter can later sit behind this same interface
-// (list* over api + overview) without page changes. The mock adapter is
-// the current implementation; mockData.js is its data source only.
-
-const VEHICLE_STATUS_ALIASES = { RENTED: 'IN_RENT' };
-
-function normalizeVehicleStatus(status) {
-  return VEHICLE_STATUS_ALIASES[status] ?? status;
+// Admin data seam over the REAL catalog + staff endpoints (the former
+// mock adapter + fixture are deleted: a guarded route must never present
+// fabricated operational data). Lists reuse the catalog sweeps landing/
+// map/customer already depend on; revenue and recent tickets come from
+// staff endpoints. Overview aggregates are derived client-side from the
+// swept lists — no `/analytics/overview` endpoint exists, and the revenue
+// endpoint (total_revenue) is the only money aggregate the backend offers.
+export function deriveAdminOverview(stations, vehicles) {
+  const byStatus = new Map();
+  for (const vehicle of vehicles ?? []) {
+    byStatus.set(vehicle.status, (byStatus.get(vehicle.status) ?? 0) + 1);
+  }
+  const nearFullStations = (stations ?? [])
+    .filter((station) => (station.capacity ?? 0) > 0
+      && (station.available_spaces ?? 0) / station.capacity <= 0.2)
+    .sort((a, b) => (a.available_spaces ?? 0) - (b.available_spaces ?? 0));
+  return {
+    vehiclesByStatus: [...byStatus.entries()].map(([status, count]) => ({ status, count })),
+    nearFullStations,
+  };
 }
 
-function normalizeVehicle(vehicle) {
-  return { ...vehicle, status: normalizeVehicleStatus(vehicle.status) };
-}
-
-function normalizeStation(station) {
-  return { ...station };
-}
-
-const mockAdminAdapter = {
-  async listStations({ signal } = {}) {
-    void signal;
-    return mockStations.map(normalizeStation);
+export const adminData = {
+  listStations: ({ signal } = {}) => fetchAllStations({ signal }),
+  listVehicles: ({ signal } = {}) => fetchAllVehicles({ signal }),
+  revenue: async ({ signal } = {}) => {
+    const { data } = await api.analyticsRevenue({ signal });
+    return data?.total_revenue ?? null;
   },
-  async listVehicles({ signal } = {}) {
-    void signal;
-    return mockVehicles.map(normalizeVehicle);
-  },
-  async overview({ signal } = {}) {
-    void signal;
-    const data = mockAnalyticsOverviewResponse.data;
-    return {
-      ...data,
-      vehicles_by_status: data.vehicles_by_status.map((item) => ({
-        ...item,
-        status: normalizeVehicleStatus(item.status),
-      })),
-      near_full_stations: data.near_full_stations.map(normalizeStation),
-      recent_tickets: data.recent_tickets.map((ticket) => ({ ...ticket })),
-    };
+  recentTickets: async ({ signal } = {}) => {
+    const { data } = await api.getTickets({ page: 1, page_size: 5 }, { signal });
+    return Array.isArray(data) ? data : [];
   },
 };
-
-export const adminData = mockAdminAdapter;

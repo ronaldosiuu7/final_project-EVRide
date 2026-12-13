@@ -1,0 +1,250 @@
+/* ── Wallet & history ── */
+.wal-grid, .hist-grid { display: grid; gap: 20px; }
+.wal-card, .hist-card {
+  padding: 24px; border: 1px solid var(--line-soft); border-radius: 16px;
+  background: var(--surface); display: grid; gap: 14px;
+}
+.wal-balance { display: grid; gap: 4px; }
+.wal-balance span { color: var(--muted); font-size: .8125rem; }
+.wal-balance strong { font-family: var(--font-display); font-size: clamp(2rem, 4vw, 2.75rem); font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
+.wal-hint { color: var(--muted); font-size: .8125rem; }
+.wal-primary, .hist-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 10px 18px; border: 0; border-radius: 12px; background: var(--primary); color: var(--on-primary); font-weight: 700; cursor: pointer; }
+.wal-primary:disabled, .hist-primary:disabled { opacity: .55; cursor: not-allowed; }
+/* .wal-alert comes from primitives.css (.form-alert group). */
+.wal-list { display: grid; gap: 8px; }
+.wal-row-main { display: grid; gap: 2px; min-width: 0; }
+.wal-row-main strong { font-size: .875rem; }
+.wal-row-main small { color: var(--muted); font-size: .75rem; }
+.wal-row-amount { font-weight: 700; font-variant-numeric: tabular-nums; }
+.wal-pagination { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: .8125rem; color: var(--muted); }
+.wal-pagination button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--line-btn); border-radius: 9px; background: var(--surface); cursor: pointer; }
+.wal-pagination button:disabled { opacity: .5; }
+
+/* ── Wallet redesign: KPI row, top-up/benefits columns, history table ── */
+.customer-app .wal-page { display: grid; gap: 20px; align-content: start; }
+.customer-app .wal-error-card { padding: 12px 20px; }
+.customer-app .wal-columns { display: grid; grid-template-columns: 1.6fr 1fr; gap: 20px; align-items: stretch; }
+.customer-app .wal-columns .wal-card { align-content: start; }
+.customer-app .wal-card h2 { margin-bottom: 0; }
+.customer-app .wal-subhead { font-size: .8125rem; font-weight: 800; color: var(--muted); letter-spacing: .02em; }
+.customer-app .wal-segmented {
+  display: flex; flex-wrap: wrap; gap: 4px; padding: 4px;
+  background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: 999px;
+}
+.customer-app .wal-segmented button {
+  flex: 1 1 auto; min-height: 44px; padding: 8px 14px;
+  border: 1px solid transparent; border-radius: 999px; background: transparent;
+  color: var(--muted); font-weight: 700; font-size: .8125rem; cursor: pointer;
+  transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease, transform 160ms var(--ease-out);
+}
+.customer-app .wal-segmented button.is-active { background: var(--surface-3); color: var(--primary); border-color: var(--line-input); }
+.customer-app .wal-segmented button:active { transform: scale(.98); }
+.customer-app .wal-segmented.is-filter button { min-height: 44px; padding: 6px 12px; }
+.customer-app .wal-amount-field { display: grid; gap: 7px; font-size: .8125rem; font-weight: 700; color: var(--ink-soft); }
+.customer-app .wal-amount-field input {
+  width: 100%; min-height: 46px; padding: 10px 12px;
+  border: 1px solid var(--line-input); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--ink); font: inherit;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+.customer-app .wal-amount-field input:focus { border-color: var(--primary-mid); box-shadow: 0 0 0 3px var(--focus-ring); outline: none; }
+.customer-app .wal-switch-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 14px; border: 1px solid var(--line-soft); border-radius: 14px; background: var(--surface-2);
+  font-size: .875rem; font-weight: 600;
+}
+.customer-app .wal-switch {
+  flex: 0 0 auto; width: 52px; height: 44px; min-height: 44px; padding: 0; border-radius: 999px;
+  border: 1px solid var(--line-input); background: var(--surface); position: relative; cursor: pointer;
+  transition: background-color 200ms ease, border-color 200ms ease;
+}
+.customer-app .wal-switch::after {
+  content: ''; position: absolute; top: 11px; left: 3px; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--muted);
+  transition: transform 200ms var(--ease-out), background-color 200ms ease;
+}
+.customer-app .wal-switch[aria-checked='true'] { background: var(--primary); border-color: var(--primary); }
+.customer-app .wal-switch[aria-checked='true']::after { transform: translateX(22px); background: var(--on-primary); }
+.customer-app .wal-switch:active { transform: scale(.97); }
+.customer-app .wal-cta { width: 100%; background: var(--primary); color: var(--on-primary); border: 1px solid transparent; }
+.customer-app .wal-pay-row {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px; width: 100%;
+  padding: 14px; border-radius: 14px;
+  background: var(--surface-2); border: 1px solid var(--line-soft);
+}
+.customer-app .wal-pay-icon {
+  display: grid; place-items: center; flex: 0 0 auto; width: 40px; height: 40px;
+  border-radius: 12px; background: var(--primary-soft); color: var(--primary);
+}
+.customer-app .wal-pay-main { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.customer-app .wal-pay-main strong { font-size: .875rem; overflow-wrap: anywhere; }
+.customer-app .wal-pay-main small { color: var(--muted); font-size: .75rem; }
+.customer-app .wal-voucher-link {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 4px;
+  border: 0; background: transparent; color: var(--primary); font-weight: 700; font-size: .875rem; cursor: pointer;
+}
+.customer-app .wal-voucher-link:active { transform: scale(.98); }
+.customer-app .wal-history-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.customer-app .wal-history-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.customer-app .wal-search {
+  min-height: 44px; width: 220px; padding: 7px 12px;
+  border: 1px solid var(--line-input); border-radius: 999px;
+  background: var(--surface); color: var(--ink); font: inherit; font-size: .875rem;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+.customer-app .wal-search:focus { border-color: var(--primary-mid); box-shadow: 0 0 0 3px var(--focus-ring); outline: none; }
+.customer-app .wal-table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--line-soft); border-radius: 14px; }
+.customer-app .wal-table { width: 100%; min-width: 620px; border-collapse: collapse; font-size: .875rem; }
+.customer-app .wal-table th {
+  padding: 12px 14px; text-align: left; white-space: nowrap;
+  background: var(--surface-2); color: var(--muted);
+  font-size: .75rem; font-weight: 700; border-bottom: 1px solid var(--line-soft);
+}
+.customer-app .wal-table th.is-numeric { text-align: right; }
+.customer-app .wal-table td { padding: 13px 14px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+.customer-app .wal-table tbody tr:last-child td { border-bottom: 0; }
+.customer-app .wal-tx-id { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.customer-app .wal-tx-content { display: grid; gap: 2px; }
+.customer-app .wal-tx-content strong { font-size: .875rem; }
+.customer-app .wal-tx-content small { color: var(--muted); font-size: .75rem; }
+.customer-app .wal-amount { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.customer-app .wal-amount.is-credit { color: var(--success); }
+.customer-app .wal-amount.is-debit { color: var(--ink); }
+/* Filter/page refetch keeps the previous table mounted (dimmed) instead of
+   swapping in the skeleton, so the card height never collapses mid-click. */
+.customer-app .wal-history-card .wal-table-wrap,
+.customer-app .wal-history-card .state-block { transition: opacity 180ms ease; }
+.customer-app .wal-history-card.is-refetching .wal-table-wrap,
+.customer-app .wal-history-card.is-refetching .state-block { opacity: .55; }
+/* Compact empty state inside the history card so table ↔ empty transitions
+   move the page less than the shared 52px-padded block. */
+.customer-app .wal-history-card .state-block { padding: 32px 24px; }
+.customer-app .wal-skeleton { min-height: 120px; }
+.customer-app .wal-alert-retry {
+  min-height: 44px; padding: 4px 8px; border: 0; background: transparent;
+  color: inherit; font-weight: 800; text-decoration: underline; cursor: pointer;
+}
+
+/* Wallet dialogs ride the shared Overlay portal (tokens come from .overlay). */
+.overlay .wal-modal { padding: 24px; display: grid; gap: 16px; }
+.overlay .wal-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.overlay .wal-modal-head h2 { margin: 0; }
+.overlay .wal-modal-sub { margin-top: 6px; color: var(--muted); font-size: .875rem; }
+.overlay .wal-modal-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
+.overlay .wal-voucher-list { display: grid; gap: 10px; }
+.overlay .wal-voucher-item {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
+  padding: 14px; border-radius: 14px;
+  background: var(--surface-2); border: 1px solid var(--line-soft);
+}
+.overlay .wal-voucher-item .wal-pay-main { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.overlay .wal-voucher-item .wal-pay-main strong { font-size: .875rem; overflow-wrap: anywhere; }
+.overlay .wal-voucher-item .wal-pay-main small { color: var(--muted); font-size: .75rem; }
+
+@media (max-width: 1080px) {
+  .customer-app .wal-columns { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .customer-app .wal-search { min-height: 44px; width: 100%; flex: 1 1 100%; }
+  .customer-app .wal-history-controls { flex: 1 1 100%; }
+  .customer-app .wal-segmented.is-filter { flex: 1 1 100%; }
+}
+.hist-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px; border: 1px solid var(--line-soft); border-radius: 14px; background: var(--surface); text-align: left; cursor: pointer; }
+.hist-item:hover { border-color: var(--primary); }
+.hist-item-main { display: grid; gap: 3px; }
+.hist-item-main strong { font-size: .9375rem; }
+.hist-item-main small { color: var(--muted); font-size: .75rem; }
+.hist-detail { display: grid; gap: 12px; padding: 24px; }
+.hist-detail dl { display: grid; gap: 8px; margin: 0; }
+.hist-detail dl div { display: flex; justify-content: space-between; gap: 12px; font-size: .875rem; }
+.hist-detail dt { color: var(--muted); }
+.hist-detail dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.hist-stars { display: flex; gap: 6px; }
+.hist-stars button { min-width: 48px; min-height: 48px; border: 1px solid var(--line-btn); border-radius: 10px; background: var(--surface); font-size: 1.25rem; cursor: pointer; }
+.hist-stars button.is-active { background: var(--primary-soft); border-color: var(--primary); }
+.hist-stars > span { display: grid; place-items: center; width: 36px; height: 36px; color: var(--line); font-size: 1.25rem; }
+.hist-stars > span.is-active { color: var(--accent); }
+.hist-review { display: grid; gap: 10px; }
+.hist-review textarea { min-height: 90px; padding: 10px 12px; border: 1px solid var(--line-input); border-radius: 10px; font: inherit; resize: vertical; }
+
+/* ── History redesign: KPI row, frame toolbar, trips table, invoice dialog ── */
+.customer-app .hist-page { display: grid; gap: 20px; align-content: start; }
+.customer-app .hist-frame h2 { margin-bottom: 0; }
+.customer-app .hist-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+}
+.customer-app .hist-toolbar .wal-segmented.is-filter button { min-height: 44px; }
+.customer-app .hist-seg-count {
+  padding: 1px 7px; border-radius: 999px; background: var(--surface-3);
+  color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums;
+}
+.customer-app .hist-toolbar .wal-segmented button.is-active .hist-seg-count { color: var(--primary); }
+.customer-app .hist-toolbar-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.customer-app .hist-month-select {
+  min-height: 44px; padding: 8px 12px;
+  border: 1px solid var(--line-input); border-radius: 999px;
+  background: var(--surface); color: var(--ink); font: inherit; font-size: .875rem; font-weight: 600;
+  cursor: pointer;
+}
+.customer-app .hist-month-select:focus { border-color: var(--primary-mid); box-shadow: 0 0 0 3px var(--focus-ring); outline: none; }
+.customer-app .hist-search { min-height: 44px; }
+.customer-app .hist-table { min-width: 760px; }
+.customer-app .hist-trip-id {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 6px 4px;
+  border: 0; background: transparent; color: var(--ink);
+  font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer;
+}
+.customer-app .hist-trip-id:hover { color: var(--primary); }
+.customer-app .hist-route strong { font-size: .875rem; overflow-wrap: anywhere; }
+.customer-app .hist-table-note { margin: 0; }
+.customer-app .hist-invoice-link {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 6px 4px;
+  border: 0; background: transparent; color: var(--primary);
+  font-weight: 700; font-size: .875rem; white-space: nowrap; cursor: pointer;
+}
+.customer-app .hist-invoice-link:active { transform: scale(.98); }
+.customer-app .hist-invoice-dash { color: var(--muted); }
+.customer-app .hist-frame .state-block { padding: 32px 24px; }
+@media (max-width: 760px) {
+  .customer-app .hist-frame { padding: 16px; }
+  .customer-app .hist-toolbar-controls { flex: 1 1 100%; }
+  .customer-app .hist-month-select { flex: 1 1 auto; }
+  .customer-app .hist-search { flex: 1 1 100%; width: 100%; }
+}
+/* Invoice dialog rides the shared Overlay portal (tokens come from .overlay). */
+.overlay .hist-invoice { padding: 24px; display: grid; gap: 16px; }
+.overlay .hist-invoice h2 { margin: 0; }
+.overlay .hist-invoice-summary,
+.overlay .hist-invoice-lines { display: grid; gap: 8px; margin: 0; }
+.overlay .hist-invoice-summary div,
+.overlay .hist-invoice-lines div {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; font-size: .875rem;
+}
+.overlay .hist-invoice-summary dt,
+.overlay .hist-invoice-lines dt { color: var(--muted); }
+.overlay .hist-invoice-summary dd,
+.overlay .hist-invoice-lines dd { margin: 0; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.overlay .hist-invoice-lines dd small { display: block; color: var(--muted); font-weight: 500; font-size: .75rem; }
+.overlay .hist-invoice-lines .is-total {
+  padding-top: 10px; border-top: 1px solid var(--line);
+  font-size: 1rem;
+}
+.overlay .hist-invoice-lines .is-total dd { color: var(--primary); }
+
+@media print {
+  body:has(.hist-invoice-panel) .customer-app,
+  body:has(.hist-invoice-panel) .overlay-backdrop,
+  body:has(.hist-invoice-panel) .hist-invoice-actions,
+  body:has(.hist-invoice-panel) .hist-invoice-close { display: none !important; }
+  body:has(.hist-invoice-panel) .overlay { position: static; padding: 0; display: block; }
+  body:has(.hist-invoice-panel) .overlay .overlay-panel.hist-invoice-panel {
+    position: static; width: 100%; max-height: none; overflow: visible;
+    opacity: 1; transform: none; box-shadow: none; border: 0;
+    background: #FFFFFF; color: #111111;
+  }
+}
+
+@media (max-width: 760px) {
+  .hist-item { align-items: flex-start; }
+}
+

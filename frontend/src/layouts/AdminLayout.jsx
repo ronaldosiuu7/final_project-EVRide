@@ -1,49 +1,57 @@
 import React from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import '../styles/admin.css';
+import { useSession } from '../lib/auth.jsx';
+import { ThemeToggle } from '../lib/theme.jsx';
+import { Icon } from '../lib/icons.jsx';
+
+const NAV_ITEMS = [
+  { to: '/admin', label: 'Tổng quan', end: true },
+  { to: '/admin/vehicles', label: 'Danh sách ô tô điện' },
+  { to: '/admin/stations', label: 'Danh sách trạm' },
+];
 
 const AdminLayout = () => {
+  const { user, signOut } = useSession();
+  const navigate = useNavigate();
+
+  const handleLogout = async () => {
+    try { await signOut(); } catch { /* session already gone */ }
+    navigate('/');
+  };
+
   return (
     <div className="admin-container">
       <aside className="admin-sidebar">
         <div className="admin-brand">EVRide Admin / Staff</div>
-        <nav>
+        <nav aria-label="Điều hướng quản trị">
           <ul className="admin-nav">
-            <li>
-              <NavLink
-                to="/admin"
-                end
-                className={({ isActive }) => isActive ? "admin-nav-link active" : "admin-nav-link"}
-              >
-                Tổng quan
-              </NavLink>
-            </li>
-            <li>
-              <NavLink
-                to="/admin/vehicles"
-                className={({ isActive }) => isActive ? "admin-nav-link active" : "admin-nav-link"}
-              >
-                Danh sách ô tô điện
-              </NavLink>
-            </li>
-            <li>
-              <NavLink
-                to="/admin/stations"
-                className={({ isActive }) => isActive ? "admin-nav-link active" : "admin-nav-link"}
-              >
-                Danh sách trạm
-              </NavLink>
-            </li>
+            {NAV_ITEMS.map((item) => (
+              <li key={item.to}>
+                <NavLink
+                  to={item.to}
+                  end={item.end}
+                  className={({ isActive }) => isActive ? 'admin-nav-link active' : 'admin-nav-link'}
+                >
+                  {item.label}
+                </NavLink>
+              </li>
+            ))}
           </ul>
         </nav>
       </aside>
 
       <div className="admin-main">
         <header className="admin-header">
-          <h3>Bảng điều khiển Quản trị & Nhân viên</h3>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <span className="badge badge-warning">Dữ liệu mẫu — chưa kết nối API</span>
-            <span>Vai trò: Admin/Staff</span>
+          <p className="admin-header-title">Bảng điều khiển Quản trị &amp; Nhân viên</p>
+          <div className="admin-header-actions">
+            <span>Vai trò: {user?.role || 'Staff'}</span>
+            <span>{user?.name || user?.email || ''}</span>
+            <ThemeToggle />
+            <Link className="btn btn-outline btn-sm" to="/"><Icon name="home" size={15} /> Trang chủ</Link>
+            <button className="btn btn-ghost btn-sm" type="button" onClick={handleLogout}>
+              <Icon name="logout" size={15} /> Đăng xuất
+            </button>
           </div>
         </header>
         <main className="admin-content">

@@ -1,0 +1,168 @@
+/* ---------- Navbar ---------- */
+/* Full-width bar (solidroad-style): transparent over the Hero (white text
+   floats on the artwork, hairline separators only); opaque white once
+   past the Hero bottom (sentinel-driven in Navbar.jsx) with dark text.
+   The row is wider than the page container: its inset from the viewport
+   edge is 2/5 of the container inset, so brand/actions sit nearer the edges. */
+/* Layered like solidroad's nav: the header itself stays transparent; a
+   dedicated white layer (::before) fades in past the Hero while text
+   colors swap instantly with the class — every intermediate/frozen frame
+   stays readable (dark text on pale page, or white layer over the hero). */
+.landing .site-header {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 60;
+  background: transparent;
+  border-bottom: 1px solid rgba(255, 255, 255, .12);
+}
+.landing .site-header::before {
+  content: ''; position: absolute; inset: 0; z-index: -1;
+  background: #FFFFFF; opacity: 0; pointer-events: none;
+  transition: opacity 240ms cubic-bezier(.22, 1, .36, 1);
+}
+.landing .site-header.is-past-hero,
+.landing .site-header.is-scrolled {
+  border-bottom-color: rgba(13, 53, 36, .12);
+  box-shadow: 0 8px 32px rgba(13, 53, 36, .08);
+}
+.landing .site-header.is-past-hero::before,
+.landing .site-header.is-scrolled::before { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .landing .site-header::before { transition: none; }
+}
+.landing .nav-inner {
+  height: 68px; width: 100%;
+  /* (viewport - 1200px container) / 2 * 0.4 — the 2/5 inset rule. */
+  padding-inline: max(16px, calc((100vw - 1200px) * 0.2));
+  margin-inline: auto;
+  display: flex; align-items: center; justify-content: space-between; gap: 20px;
+  color: #FFFFFF;
+  text-shadow: 0 1px 10px rgba(8, 28, 48, .35);
+}
+.landing .site-header.is-past-hero .nav-inner,
+.landing .site-header.is-scrolled .nav-inner { color: var(--primary-soft-ink); text-shadow: none; }
+.landing .site-header :focus-visible { outline-color: #D9FF7A; }
+.landing .site-header.is-past-hero :focus-visible { outline-color: var(--primary-mid); }
+.landing .brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; text-decoration: none; flex: 0 0 auto; }
+.landing .brand-mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--brand-lime); color: var(--accent-on-accent); box-shadow: 0 6px 14px -8px rgba(8, 26, 46, .55); }
+.landing .brand-text { font-family: var(--font-display); font-weight: 800; font-size: 1.25rem; letter-spacing: -.04em; color: #FFFFFF; }
+.landing .site-header.is-past-hero .brand-text { color: var(--primary-soft-ink); }
+.landing .nav-links { display: flex; align-items: center; gap: 2px; margin-inline: auto; }
+.landing .nav-link {
+  padding: 10px 11px; border-radius: 10px; text-decoration: none;
+  color: #FFFFFF; font-size: .875rem; font-weight: 600; white-space: nowrap;
+  min-height: 44px; display: inline-flex; align-items: center;
+  transition: background-color 200ms cubic-bezier(.22, 1, .36, 1);
+}
+/* Pill budget: tighten links on narrower desktops and drop the integrated
+   search below 1280px (drawer still carries search there),
+   so labels always stay on one line. */
+@media (max-width: 1400px) {
+  .landing .nav-link { padding-inline: 8px; }
+}
+@media (max-width: 1280px) {
+  .landing .site-header .nav-search { display: none; }
+}
+.landing .nav-link:hover { color: #FFFFFF; background: rgba(255, 255, 255, .14); }
+.landing .site-header.is-past-hero .nav-link { color: var(--primary-soft-ink); }
+.landing .site-header.is-past-hero .nav-link:hover { color: var(--primary-soft-ink); background: rgba(13, 53, 36, .07); }
+.landing .nav-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+/* Integrated topbar search: one compact glass pill (44px tall, shrinks
+   before anything else), icon + input + lime round submit. Hidden ≤1080px
+   in the bar — the drawer carries the full-width version instead. */
+.landing .nav-search {
+  position: relative;
+  display: flex; align-items: center; gap: 8px;
+  height: 44px; min-width: 130px; flex: 0 1 200px;
+  padding: 0 4px 0 14px; border-radius: 999px;
+  background: rgba(255, 255, 255, .14);
+  border: 1px solid rgba(255, 255, 255, .26);
+  color: #FFFFFF;
+}
+.landing .nav-search:focus-within { border-color: var(--brand-lime); }
+.landing .nav-search-icon { flex: 0 0 auto; }
+.landing .nav-search-input {
+  flex: 1 1 auto; min-width: 0; height: 100%;
+  border: 0; background: transparent; color: inherit;
+  font-size: .875rem; outline: none;
+}
+.landing .nav-search-input::placeholder { color: rgba(255, 255, 255, .72); }
+.landing .nav-search-input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.landing .nav-search-submit {
+  flex: 0 0 auto; display: grid; place-items: center;
+  width: 36px; height: 36px; border-radius: 999px;
+  background: var(--brand-lime); color: var(--accent-on-accent); border: 0; cursor: pointer;
+  transition: transform 160ms cubic-bezier(.22, 1, .36, 1);
+}
+.landing .nav-search-submit:active { transform: scale(.94); }
+.landing .nav-search-hint {
+  position: absolute; top: calc(100% + 8px); left: 12px; z-index: 5;
+  padding: 6px 12px; border-radius: 999px; white-space: nowrap;
+  background: rgba(13, 53, 36, .92); color: #FFFFFF;
+  font-size: .75rem; font-weight: 600; line-height: 1.3;
+  box-shadow: var(--shadow-2);
+}
+.landing .site-header.is-past-hero .nav-search {
+  background: rgba(13, 53, 36, .07); border-color: rgba(13, 53, 36, .16); color: var(--primary-soft-ink);
+}
+.landing .site-header.is-past-hero .nav-search-input::placeholder { color: #5C7A85; }
+.landing .mobile-drawer .nav-search { width: 100%; height: 52px; margin-bottom: 10px; flex: 0 0 auto; }
+.landing .mobile-drawer .nav-search.has-hint { margin-bottom: 44px; }
+.landing .mobile-drawer .nav-search-submit { width: 44px; height: 44px; }
+.landing .mobile-drawer.is-past-hero .nav-search {
+  background: rgba(13, 53, 36, .07); border-color: rgba(13, 53, 36, .16); color: var(--primary-soft-ink);
+}
+.landing .mobile-drawer.is-past-hero .nav-search-input::placeholder { color: #5C7A85; }
+.landing .site-header .nav-actions .btn { border-radius: 999px; }
+/* Only auth action on the bar: outlined "Đăng nhập" pill (solidroad-style). */
+.landing .site-header .btn-ghost {
+  color: #FFFFFF; border: 1px solid rgba(255, 255, 255, .45);
+}
+.landing .site-header.is-past-hero .btn-ghost { color: var(--primary-soft-ink); border-color: rgba(13, 53, 36, .30); }
+/* The shared .btn-ghost hover (pale surface-3) would wash the white hero-state
+   icon out; keep the toggle on the header's own glass hover instead. */
+.landing .site-header .theme-toggle:hover { background: rgba(255, 255, 255, .14); }
+.landing .site-header.is-past-hero .theme-toggle:hover { background: rgba(13, 53, 36, .07); }
+.landing .nav-user {
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 44px; padding: 8px 12px; border-radius: 999px;
+  background: rgba(255, 255, 255, .16); color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, .28);
+  font-size: .8125rem; font-weight: 700; max-width: 190px;
+  text-decoration: none;
+}
+.landing .nav-user:hover { background: rgba(255, 255, 255, .26); }
+.landing .site-header.is-past-hero .nav-user { background: var(--primary-soft); color: var(--primary-soft-ink); border-color: transparent; }
+.landing .site-header.is-past-hero .nav-user:hover { background: #E3F3D3; }
+.landing .nav-user span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.landing .nav-toggle {
+  display: none; min-width: 44px; min-height: 44px;
+  background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .3); color: #FFFFFF;
+}
+.landing .site-header.is-past-hero .nav-toggle { background: transparent; border-color: rgba(13, 53, 36, .18); color: var(--primary-soft-ink); }
+/* Mobile sheet: frosted glass matching the bar state, drops from under it. */
+.landing .mobile-drawer {
+  position: fixed; top: 84px; left: 16px; right: 16px; z-index: 55;
+  max-height: calc(100svh - 100px); overflow-y: auto;
+  padding: 16px; border-radius: 20px;
+  display: none; flex-direction: column; gap: 4px;
+  background: rgba(12, 38, 64, .72); color: #FFFFFF;
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, .24);
+  box-shadow: 0 20px 48px rgba(8, 26, 46, .3);
+  opacity: 0; transform: translateY(-8px); visibility: hidden;
+  transition: transform 260ms cubic-bezier(.22, 1, .36, 1), opacity 220ms cubic-bezier(.22, 1, .36, 1), visibility 260ms;
+}
+.landing .mobile-drawer.is-past-hero {
+  background: rgba(250, 249, 245, .92); color: var(--primary-soft-ink);
+  border-color: rgba(13, 53, 36, .12);
+  box-shadow: 0 20px 48px rgba(13, 53, 36, .16);
+}
+.landing .mobile-drawer.is-open { opacity: 1; transform: translateY(0); visibility: visible; }
+.landing .mobile-drawer nav { display: grid; gap: 2px; }
+.landing .mobile-drawer .nav-link { font-size: 1rem; padding: 14px 12px; color: inherit; }
+.landing .mobile-drawer .nav-link:hover { background: rgba(255, 255, 255, .12); color: inherit; }
+.landing .mobile-drawer.is-past-hero .nav-link:hover { background: rgba(13, 53, 36, .07); }
+.landing .mobile-drawer .btn-ghost { color: inherit; }
+.landing .mobile-drawer-actions { margin-top: 12px; padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, .18); display: grid; gap: 10px; }
+.landing .mobile-drawer.is-past-hero .mobile-drawer-actions { border-top-color: rgba(13, 53, 36, .12); }
+

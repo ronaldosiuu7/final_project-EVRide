@@ -1,47 +1,37 @@
-/* Admin-scoped aliases: values with no exact partner in evride-tokens.css.
-   Kept here (not in the shared token file) so /admin's visual identity is
-   unchanged while every colour now resolves through one local seam. */
+/* Admin surface: colours resolve through the shared evride-tokens.css
+   palette (light + dark), so /admin follows the theme like every other
+   surface. The sidebar intentionally keeps a constant deep ground in
+   both themes (like the customer sidebar's --c-sidebar), hence the three
+   sidebar-local literals below. Reset/typography/focus come from the
+   tokens' .admin-container scope. */
 .admin-container {
-  --admin-bg: #f4f6f9;
-  --admin-gray-900: #111827;
-  --admin-gray-800: #1f2937;
-  --admin-gray-700: #374151;
-  --admin-gray-500: #6b7280;
-  --admin-gray-300: #d1d5db;
-  --admin-gray-200: #e5e7eb;
-  --admin-gray-50: #f9fafb;
-  --admin-accent: #10b981;
-  --admin-badge-success-bg: #d1fae5;
-  --admin-badge-success-fg: #065f46;
-  --admin-badge-warning-bg: #fef3c7;
-  --admin-badge-warning-fg: #92400e;
-  --admin-badge-danger-bg: #fee2e2;
-  --admin-badge-danger-fg: #991b1b;
+  --admin-sidebar-bg: var(--primary-dark);
+  --admin-sidebar-ink: #EDF3EC;
+  --admin-sidebar-muted: #B9CFC0;
+  --admin-sidebar-line: rgba(255, 255, 255, .14);
 }
 
-.admin-container, .admin-container * {
-  box-sizing: border-box;
+.admin-container h2, .admin-container h3, .admin-container h4,
+.admin-container p, .admin-container ul {
   margin: 0;
-  padding: 0;
 }
 
 .admin-container {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background-color: var(--admin-bg);
-  color: var(--admin-gray-800);
+  background-color: var(--bg);
+  color: var(--ink);
   display: flex;
   min-height: 100vh;
 }
 
 .admin-container :focus-visible {
-  outline: 2px solid var(--admin-accent);
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
 .admin-sidebar {
   width: 250px;
-  background-color: var(--admin-gray-900);
-  color: var(--admin-gray-50);
+  background-color: var(--admin-sidebar-bg);
+  color: var(--admin-sidebar-ink);
   display: flex;
   flex-direction: column;
 }
@@ -50,8 +40,8 @@
   padding: 20px;
   font-size: 1.25rem;
   font-weight: 700;
-  border-bottom: 1px solid var(--admin-gray-700);
-  color: var(--admin-accent);
+  border-bottom: 1px solid var(--admin-sidebar-line);
+  color: var(--brand-lime);
 }
 
 .admin-nav {
@@ -66,7 +56,7 @@
   display: block;
   min-height: 44px;
   padding: 12px 16px;
-  color: var(--admin-gray-300);
+  color: var(--admin-sidebar-muted);
   text-decoration: none;
   border-radius: 6px;
   font-weight: 500;
@@ -75,8 +65,8 @@
 
 .admin-nav-link:hover,
 .admin-nav-link.active {
-  background-color: var(--admin-gray-800);
-  color: var(--admin-accent);
+  background-color: var(--surface-3);
+  color: var(--brand-lime);
 }
 
 .admin-main {
@@ -88,7 +78,7 @@
 .admin-header {
   height: 64px;
   background-color: var(--surface);
-  border-bottom: 1px solid var(--admin-gray-200);
+  border-bottom: 1px solid var(--line);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -111,11 +101,11 @@
   background: var(--surface);
   padding: 20px;
   border-radius: 8px;
-  border: 1px solid var(--admin-gray-200);
+  border: 1px solid var(--line);
 }
 
 .admin-container .stat-card h4 {
-  color: var(--admin-gray-500);
+  color: var(--muted);
   font-size: 0.875rem;
   margin-bottom: 8px;
 }
@@ -123,13 +113,13 @@
 .admin-container .stat-card p {
   font-size: 1.5rem;
   font-weight: 700;
-  color: var(--admin-gray-900);
+  color: var(--ink);
 }
 
 .admin-container .data-table-wrapper {
   background: var(--surface);
   border-radius: 8px;
-  border: 1px solid var(--admin-gray-200);
+  border: 1px solid var(--line);
   margin-top: 16px;
   overflow-x: auto;
 }
@@ -143,42 +133,23 @@
 .admin-container .data-table th,
 .admin-container .data-table td {
   padding: 14px 16px;
-  border-bottom: 1px solid var(--admin-gray-200);
+  border-bottom: 1px solid var(--line);
 }
 
 .admin-container .data-table th {
-  background-color: var(--admin-gray-50);
+  background-color: var(--surface-2);
   font-weight: 600;
-  color: var(--admin-gray-700);
+  color: var(--ink-soft);
 }
 
-.admin-container .badge {
-  display: inline-block;
-  padding: 4px 10px;
-  border-radius: 9999px;
-  font-size: 0.75rem;
-  font-weight: 600;
-}
+.admin-section-title { margin-top: 28px; }
+.admin-header-title { font-weight: 700; }
+.admin-header-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.admin-section-error { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
 
-.admin-container .badge-success {
-  background-color: var(--admin-badge-success-bg);
-  color: var(--admin-badge-success-fg);
-}
-
-.admin-container .badge-warning {
-  background-color: var(--admin-badge-warning-bg);
-  color: var(--admin-badge-warning-fg);
-}
-
-.admin-container .badge-danger {
-  background-color: var(--admin-badge-danger-bg);
-  color: var(--admin-badge-danger-fg);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .admin-container, .admin-container * {
-    animation-duration: .01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: .01ms !important;
-  }
+@media (max-width: 860px) {
+  .admin-container { flex-direction: column; }
+  .admin-sidebar { width: auto; }
+  .admin-nav { flex-direction: row; flex-wrap: wrap; }
+  .admin-header { height: auto; padding: 12px 16px; flex-wrap: wrap; gap: 8px; }
 }

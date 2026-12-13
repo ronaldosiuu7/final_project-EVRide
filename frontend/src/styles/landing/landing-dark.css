@@ -1,0 +1,47 @@
+/* ---------- Dark theme overrides (values scoped to .landing) ---------- */
+[data-theme='dark'] .landing .hero { background: var(--hero-sky); }
+/* Elements that use --ink as a *background* in light mode would flip to a
+   near-white slab in dark, so pin them to their intended deep/lime grounds. */
+/* .section-ink has no remaining JSX usage; kept scoped in dark.css for safety */
+[data-theme='dark'] .landing .section-ink { background: var(--surface-3); }
+[data-theme='dark'] .landing .skip-link { background: var(--primary); color: var(--accent-on-accent); }
+[data-theme='dark'] .landing ::selection { background: var(--brand-lime); color: #0D3524; }
+/* Pure-CSS dot terrain replaces the multiply PNG on dark (no light rectangle). */
+[data-theme='dark'] .landing .landing-closing-bg {
+  background-image: radial-gradient(rgba(197, 240, 99, .20) 1.1px, transparent 1.8px);
+  background-size: 14px 14px;
+  mix-blend-mode: normal;
+  opacity: .5;
+  -webkit-mask-image: linear-gradient(to top, black 55%, transparent 96%);
+  mask-image: linear-gradient(to top, black 55%, transparent 96%);
+}
+[data-theme='dark'] .landing .landing-closing-footer { border-top-color: var(--line-soft); }
+[data-theme='dark'] .landing .site-header::before { background: #12181D; }
+[data-theme='dark'] .landing .site-header.is-past-hero,
+[data-theme='dark'] .landing .site-header.is-scrolled {
+  border-bottom-color: var(--line-soft); box-shadow: 0 8px 32px rgba(0, 0, 0, .35);
+}
+[data-theme='dark'] .landing .site-header.is-past-hero .nav-link:hover { background: rgba(242, 247, 237, .08); }
+[data-theme='dark'] .landing .site-header.is-past-hero .nav-search,
+[data-theme='dark'] .landing .mobile-drawer.is-past-hero .nav-search {
+  background: rgba(242, 247, 237, .06); border-color: var(--line); color: var(--text-primary);
+}
+[data-theme='dark'] .landing .site-header.is-past-hero .nav-search-input::placeholder,
+[data-theme='dark'] .landing .mobile-drawer.is-past-hero .nav-search-input::placeholder { color: var(--text-muted); }
+[data-theme='dark'] .landing .site-header.is-past-hero .btn-ghost { border-color: var(--line); }
+[data-theme='dark'] .landing .site-header.is-past-hero .nav-toggle { border-color: var(--line); }
+[data-theme='dark'] .landing .site-header.is-past-hero .nav-user:hover { background: var(--surface-3); }
+[data-theme='dark'] .landing .mobile-drawer.is-past-hero {
+  background: rgba(18, 24, 29, .92); border-color: var(--line); box-shadow: 0 20px 48px rgba(0, 0, 0, .5);
+}
+[data-theme='dark'] .landing .mobile-drawer.is-past-hero .nav-link:hover { background: rgba(242, 247, 237, .08); }
+[data-theme='dark'] .landing .mobile-drawer.is-past-hero .mobile-drawer-actions { border-top-color: var(--line-soft); }
+[data-theme='dark'] .landing .theme-toggle { color: inherit; }
+[data-theme='dark'] .landing .site-header .theme-toggle { color: #FFFFFF; }
+[data-theme='dark'] .landing .site-header.is-past-hero .theme-toggle { color: var(--text-primary); }
+[data-theme='dark'] .landing .site-header.is-past-hero .theme-toggle:hover { background: rgba(242, 247, 237, .08); }
+[data-theme='dark'] .landing .price-card.is-featured { background: var(--primary); border-color: var(--primary); color: var(--accent-on-accent); }
+[data-theme='dark'] .landing .price-card.is-featured h3,
+[data-theme='dark'] .landing .price-card.is-featured .price-value { color: var(--accent-on-accent); }
+[data-theme='dark'] .landing .price-card.is-featured p,
+[data-theme='dark'] .landing .price-card.is-featured li { color: var(--accent-on-accent); opacity: .82; }
