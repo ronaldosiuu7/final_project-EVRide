@@ -268,6 +268,9 @@ export function getApiErrorMessage(error) {
   if (error.name === 'AbortError' || error.code === 'REQUEST_ABORTED') {
     return ERROR_MESSAGES_BY_CODE.REQUEST_ABORTED;
   }
+  if (error.code === 'REQUEST_TIMEOUT') {
+    return ERROR_MESSAGES_BY_CODE.REQUEST_TIMEOUT;
+  }
 
   const code = error.code;
   const status = Number(error.status) || 0;
@@ -279,8 +282,7 @@ export function getApiErrorMessage(error) {
     status >= 500 &&
     code !== 'POLICY_NOT_CONFIGURED' &&
     code !== 'FEATURE_NOT_ENABLED' &&
-    code !== 'DEPENDENCY_UNAVAILABLE' &&
-    code !== 'REQUEST_TIMEOUT';
+    code !== 'DEPENDENCY_UNAVAILABLE';
 
   const baseMessage = isInternal5xx
     ? fallback

@@ -28,6 +28,39 @@ npm.cmd run dev
 
 Mở **http://localhost:5173/** cho khách hàng; **http://localhost:5173/admin** cho vận hành (tài khoản demo vận hành trên backend: `staff@example.com` / `manager@example.com`).
 
+### 3.1. Header bảo mật HTTP khi triển khai bản tĩnh trên Nginx
+
+- Trong phát triển/xem thử cục bộ (`vite` / `vite preview`), `vite.config.js` đã tự động gửi HTTP response header `X-Content-Type-Options: nosniff` và `Referrer-Policy: strict-origin-when-cross-origin` (giữ lại origin `Referer` hợp lệ cho máy chủ tile OpenStreetMap nhưng ẩn toàn bộ đường dẫn và query).
+- Trình duyệt **không** áp dụng `X-Content-Type-Options` nếu chỉ đặt trong thẻ `<meta http-equiv>`. Khi phục vụ bản build `dist/` bằng Nginx trên máy chủ triển khai (VM1), cần khai báo HTTP header ở **cả block `server` (cho tài nguyên tĩnh JS/CSS/ảnh) và bên trong `location = /index.html`** (vì trong Nginx, `add_header` ở `location` con sẽ ghi đè `add_header` của block cha):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name thuexedien.me;
+    # ... cấu hình chứng chỉ TLS ...
+
+    root /usr/share/nginx/html;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    location = /index.html {
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    }
+}
+```
+
+Kiểm tra nhanh trên môi trường triển khai (cả trang HTML lẫn gói JS tĩnh phải có `x-content-type-options: nosniff`):
+```bash
+curl -sI https://thuexedien.me/ | grep -iE "x-content-type-options|referrer-policy|cache-control"
+curl -sI https://thuexedien.me/assets/<ten-chunk>.js | grep -iE "x-content-type-options|referrer-policy"
+```
+
 ---
 
 ## 4. Ma trận đường dẫn & phân quyền khu vực vận hành (#16)

@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 
 import {
   formatDateTimeVN,
@@ -17,7 +19,7 @@ import {
   validateDateRange,
   validateOperatingHours,
 } from '../src/utils/validation.js';
-import { getApiErrorMessage } from '../src/utils/errorMessages.js';
+import { ERROR_MESSAGES_BY_CODE, getApiErrorMessage } from '../src/utils/errorMessages.js';
 import {
   apiRequest,
   buildQuery,
@@ -382,7 +384,7 @@ test('security hardening: same-origin URL enforcement, entity ID validation, tim
     resetPlatformApi();
   }
 
-  // 7. 5xx raw server errors are masked
+  // 7. 5xx raw server errors (including 504 REQUEST_TIMEOUT) always use fixed safe messages
   const masked500 = getApiErrorMessage({
     status: 500,
     code: 'INTERNAL_ERROR',
@@ -390,6 +392,20 @@ test('security hardening: same-origin URL enforcement, entity ID validation, tim
   });
   assert.doesNotMatch(masked500, /psycopg|10\.0\.0\.5|password/i);
   assert.match(masked500, /Hệ thống tạm thời gián đoạn/i);
+
+  const masked504Timeout = getApiErrorMessage({
+    status: 504,
+    code: 'REQUEST_TIMEOUT',
+    message: 'Upstream worker node-internal-02 timed out waiting for pool',
+  });
+  assert.equal(masked504Timeout, ERROR_MESSAGES_BY_CODE.REQUEST_TIMEOUT);
+  assert.doesNotMatch(masked504Timeout, /node-internal-02|Upstream/i);
+
+  // 8. index.html preserves origin Referer for OpenStreetMap tiles and avoids ignored meta nosniff
+  const indexHtmlPath = fileURLToPath(new URL('../index.html', import.meta.url));
+  const indexHtml = await fs.readFile(indexHtmlPath, 'utf8');
+  assert.match(indexHtml, /<meta\s+name="referrer"\s+content="strict-origin-when-cross-origin"\s*\/?>/i);
+  assert.doesNotMatch(indexHtml, /http-equiv="X-Content-Type-Options"/i);
 });
 
 test('STAFF/MANAGER top-up approval and manager user wallet ledger follow PR #40/#43 strict contracts', async () => {
