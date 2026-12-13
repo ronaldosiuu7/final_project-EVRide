@@ -89,21 +89,29 @@ describe('customerResources', () => {
     expect(rentals).toHaveBeenCalledTimes(2);
   });
 
-  it('clears the cache on user switch and sign-out', async () => {
-    const wallet = vi.fn(async () => ({ data: { balance: 1 }, meta: {} }));
+  it('clears the cache on user switch and sign-out, masking the previous owner\u2019s data', async () => {
+    let balance = 111;
+    const wallet = vi.fn(async () => ({ data: { balance }, meta: {} }));
     const store = makeStore({ wallet });
     store.setOwner('u1');
 
     const first = renderHook(() => store.useWallet());
-    await waitFor(() => expect(first.result.current.data).toEqual({ balance: 1 }));
+    await waitFor(() => expect(first.result.current.data).toEqual({ balance: 111 }));
     expect(wallet).toHaveBeenCalledTimes(1);
 
+    balance = 222;
     act(() => { store.setOwner('u2'); });
+    // Masked synchronously: u1's retained balance must not paint for u2
+    // while u2's entry is still in flight.
+    expect(first.result.current.data).toBeNull();
     await waitFor(() => expect(wallet).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(first.result.current.data).toEqual({ balance: 1 }));
+    await waitFor(() => expect(first.result.current.data).toEqual({ balance: 222 }));
 
+    balance = 333;
     act(() => { store.setOwner(null); });
+    expect(first.result.current.data).toBeNull();
     await waitFor(() => expect(wallet).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(first.result.current.data).toEqual({ balance: 333 }));
   });
 
   it('does not let a previous owner\u2019s late resolution populate the cache', async () => {

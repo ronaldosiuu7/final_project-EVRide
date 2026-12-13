@@ -21,20 +21,3 @@ export function formatDateTime(value) {
   }).format(date);
 }
 
-function randomHex(bytes) {
-  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-    const arr = new Uint8Array(bytes);
-    crypto.getRandomValues(arr);
-    return [...arr].map((b) => b.toString(16).padStart(2, '0')).join('');
-  }
-  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
-}
-
-export function newRandomId(prefix) {
-  if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
-  return `${prefix}-${randomHex(16)}`;
-}
-
-export function newIdempotencyKey() {
-  return newRandomId('idem');
-}

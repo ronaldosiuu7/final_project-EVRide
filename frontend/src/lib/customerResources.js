@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, getSnapshot, subscribe } from './api.js';
 import { useAsync } from './useAsync.js';
+import { abortError, stableStringify } from './fetchHelpers.js';
 
 // Read-side owner for the customer wallet / rentals / documents resources,
 // extended to wallet transactions, rental detail, invoice, review, tickets
@@ -26,8 +27,8 @@ import { useAsync } from './useAsync.js';
 // Promotions deliberately stay OUT of this store (reload-local useAsync at
 // the landing ContentSections, CustomerPages overview and WalletPage):
 // - The landing section is mounted across logout -> login as another user
-//   and already guards that with useAsync ownerKey (Candidate 2); the two
-//   customer pages unmount on sign-out navigation. Pulling promotions in
+//   and guards that by keying its subtree with the user id (remount per
+//   account); the two customer pages unmount on sign-out navigation. Pulling promotions in
 //   would churn that just-landed wiring for no invalidation gain.
 // - No domain event below busts promotions: the only promotions mutation
 //   (landing claim) already reloads its own query on success, and no
@@ -46,24 +47,9 @@ import { useAsync } from './useAsync.js';
 // subscriber retries, while already-mounted hooks keep previous data
 // via useAsync for same-owner refetches. On an owner change the store
 // notify below only bumps the epoch (a retaining refetch), so useEntry
-// also passes the store owner as useAsync's ownerKey: retained hook
-// state is then cleared on owner change instead of rendering the
-// previous owner's data during the new owner's loading/error.
-
-function stableStringify(value) {
-  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
-  if (value && typeof value === 'object') {
-    const keys = Object.keys(value).filter((key) => value[key] !== undefined).sort();
-    return `{${keys.map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(',')}}`;
-  }
-  return JSON.stringify(value) ?? 'null';
-}
-
-function abortError() {
-  const error = new Error('The operation was aborted');
-  error.name = 'AbortError';
-  return error;
-}
+// owns the owner boundary itself: it masks retained hook state as
+// empty/loading until the new owner's run settles, instead of rendering
+// the previous owner's data during the new owner's loading/error.
 
 export function createCustomerResourceStore(fetchers) {
   const cache = new Map(); // key -> payload ({ data, meta } envelope from api)
@@ -164,7 +150,27 @@ export function createCustomerResourceStore(fetchers) {
       () => fetchEntry(resource, JSON.parse(paramsKey)),
       [resource, paramsKey],
     );
-    const query = useAsync(loader, [paramsKey, epoch], { enabled, ownerKey: ownerId });
+    const query = useAsync(loader, [paramsKey, epoch], { enabled });
+
+    // Owner boundary (the one place retained data is masked): track which
+    // owner the retained data / error belong to, advancing only on an
+    // observed loading true->false transition (the epoch-bump render still
+    // shows loading=false from the previous run, so a naive settle check
+    // would unmask one commit too early). Until a run for the current
+    // owner settles, previous-owner data never renders; a failed current-
+    // owner run shows its error with data masked, while a same-owner
+    // failed reload keeps its data (owner ids match).
+    const [dataOwnerId, setDataOwnerId] = useState(ownerId);
+    const [errorOwnerId, setErrorOwnerId] = useState(ownerId);
+    const wasLoadingRef = useRef(query.loading);
+    useEffect(() => {
+      const wasLoading = wasLoadingRef.current;
+      wasLoadingRef.current = query.loading;
+      if (wasLoading && !query.loading) {
+        setErrorOwnerId(ownerId);
+        if (!query.error) setDataOwnerId(ownerId);
+      }
+    }, [query.loading]);
 
     // Reload-through-resource: invalidating own key refetches every
     // subscriber of it (layout included) with one deduped fetch.
@@ -172,7 +178,13 @@ export function createCustomerResourceStore(fetchers) {
       () => invalidate(resource, JSON.parse(paramsKey)),
       [resource, paramsKey],
     );
-    return { ...query, reload };
+    return {
+      loading: query.loading,
+      data: dataOwnerId === ownerId ? query.data : null,
+      error: errorOwnerId === ownerId ? query.error : null,
+      meta: dataOwnerId === ownerId ? query.meta : undefined,
+      reload,
+    };
   }
 
   const useWallet = ({ enabled = true } = {}) => useEntry('wallet', undefined, { enabled });
@@ -267,8 +279,10 @@ export function createCustomerResourceStore(fetchers) {
   };
 }
 
-// Singleton wired to the real transport seam and auth snapshots.
-export const customerResources = createCustomerResourceStore({
+// Singleton wired to the real transport seam and auth snapshots. Not
+// exported: callers use the named hooks/invalidators below, and the
+// factory's internals (fetchEntry/subscribe/setOwner) stay test seams.
+const customerResources = createCustomerResourceStore({
   wallet: (_params, { signal }) => api.getWallet({ signal }),
   rentals: (params, { signal }) => api.getRentals(params, { signal }),
   documents: (params, { signal }) => api.getDocuments(params, { signal }),
