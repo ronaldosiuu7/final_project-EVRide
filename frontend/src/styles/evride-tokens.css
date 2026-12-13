@@ -74,20 +74,12 @@ body { margin: 0; }
   --header-h: 76px;
 }
 
-/* Legacy aliases so existing customer/map CSS keeps working without edits. */
+/* Customer-surface tokens with no core equivalent. Everything else is a
+   core token defined above/below; consume those names directly. */
 .customer-app {
-  --c-bg: var(--bg); --c-surface: var(--surface); --c-surface-2: var(--surface-2);
-  --c-ink: var(--ink); --c-muted: var(--muted); --c-faint: var(--faint);
-  --c-line: var(--line); --c-line-soft: var(--line-soft);
-  --c-primary: var(--primary); --c-primary-dark: var(--primary-dark);
-  --c-primary-soft: var(--primary-soft); --c-accent: var(--accent);
   --c-sidebar: var(--surface);
-  --c-shadow: var(--shadow-2); --c-ease: var(--ease-out);
-}
-.ev-explorer, .ev-map {
-  --ev-bg: var(--bg); --ev-surface: var(--surface); --ev-ink: var(--ink);
-  --ev-muted: var(--muted); --ev-line: var(--line); --ev-primary: var(--primary);
-  --ev-primary-soft: var(--primary-soft); --ev-accent: var(--accent); --ev-ease: var(--ease-out);
+  --c-line-strong: #CFE8AE;
+  --c-on-dark: #E7F5C8;
 }
 
 /* Dark theme: values only ever land on a real surface container.
@@ -140,6 +132,12 @@ html[data-theme='dark'] body { background: #0B0F12; }
   --shadow-2: 0 12px 32px -12px rgba(0, 0, 0, .5);
   --shadow-3: 0 28px 64px -24px rgba(0, 0, 0, .65);
   --shimmer: rgba(255, 255, 255, .14);
+}
+
+[data-theme='dark'] .customer-app {
+  --c-line-strong: rgba(197, 240, 99, .45);
+  --c-sidebar: #0B0F12;
+  --c-on-dark: #E7F5C8;
 }
 
 /* Colour-only crossfade, enabled only during an explicit toggle (the provider
@@ -356,4 +354,13 @@ html.theme-ready .landing img { transition: none; }
     scroll-behavior: auto !important;
   }
   .ev-enter, .ev-stagger > * { opacity: 1 !important; transform: none !important; animation: none !important; }
+}
+
+/* Print: force light grounds on the invoice panel regardless of theme.
+   Token definitions only; panel layout stays with its own rules. */
+@media print {
+  body:has(.hist-invoice-panel) .overlay .overlay-panel.hist-invoice-panel {
+    --surface: #FFFFFF; --surface-2: #F4F4F4; --ink: #111111; --muted: #444444;
+    --line: #CCCCCC; --line-soft: #DDDDDD; --primary: #175C2E;
+  }
 }
