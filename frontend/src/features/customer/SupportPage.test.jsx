@@ -85,7 +85,8 @@ describe('TicketForm', () => {
     expect(screen.getByLabelText(/Gắn vị trí hiện tại/)).not.toBeNull();
     expect(screen.getByText('Gửi báo cáo')).not.toBeNull();
     expect(screen.queryByText('Chủ đề')).toBeNull();
-    expect(container.querySelector('form').noValidate).toBe(false);
+    // Custom validation owns both modes now (no per-mode noValidate branch).
+    expect(container.querySelector('form').noValidate).toBe(true);
   });
 
   it('incident mode rejects an empty description without calling the API', async () => {

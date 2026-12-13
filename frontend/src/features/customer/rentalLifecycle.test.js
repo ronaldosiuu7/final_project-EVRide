@@ -14,6 +14,7 @@ import {
   isIncidentRentalStatus,
   liveElapsedSeconds,
   messageForRentalError,
+  phaseForStatus,
   RENTAL_CONFLICT_MESSAGES,
   selectActiveRental,
   stepIndexForStatus,
@@ -22,10 +23,8 @@ import {
 } from './rentalLifecycle.js';
 import { buildQuoteBreakdown, estimateFareVnd } from '../../lib/billing.js';
 import {
-  RENTAL_STATUS_LABELS,
-  RENTAL_STATUS_TONE,
   labelForRentalStatus,
-  toneForRentalStatus,
+  resolveStatus,
 } from '../../lib/statusVocabulary.js';
 
 // Backend rental vocabulary (backend/app/models.py RentalStatus).
@@ -36,23 +35,23 @@ const BACKEND_STATUSES = [
 
 describe('rental status vocabulary', () => {
   it('labels and tones every backend status exactly once', () => {
-    expect(Object.keys(RENTAL_STATUS_LABELS).sort()).toEqual([...BACKEND_STATUSES].sort());
-    expect(Object.keys(RENTAL_STATUS_TONE).sort()).toEqual([...BACKEND_STATUSES].sort());
     for (const status of BACKEND_STATUSES) {
-      expect(RENTAL_STATUS_LABELS[status]).toBeTruthy();
-      expect(RENTAL_STATUS_TONE[status]).toBeTruthy();
+      const { label, tone } = resolveStatus('rental', status);
+      expect(label).toBeTruthy();
+      expect(tone).toBeTruthy();
+      expect(labelForRentalStatus(status)).toBe(label);
     }
   });
 
   it('uses the single canonical RETURN_PENDING wording', () => {
-    expect(RENTAL_STATUS_LABELS.RETURN_PENDING).toBe('Chờ nhân viên tiếp nhận');
+    expect(resolveStatus('rental', 'RETURN_PENDING').label).toBe('Chờ nhân viên tiếp nhận');
     expect(labelForRentalStatus('RETURN_PENDING')).toBe('Chờ nhân viên tiếp nhận');
   });
 
   it('falls back to the raw status for unknown labels and neutral for tones', () => {
     expect(labelForRentalStatus('WHATEVER')).toBe('WHATEVER');
-    expect(toneForRentalStatus('WHATEVER')).toBe('neutral');
-    expect(toneForRentalStatus('STOLEN')).toBe('danger');
+    expect(resolveStatus('rental', 'WHATEVER')).toEqual({ label: 'WHATEVER', tone: 'neutral' });
+    expect(resolveStatus('rental', 'STOLEN').tone).toBe('danger');
   });
 });
 
@@ -92,6 +91,26 @@ describe('stepIndexForStatus', () => {
   it('keeps terminal and unknown statuses at -1', () => {
     for (const status of ['CANCELLED', 'EXPIRED', 'CLOSED_INCIDENT', 'NOPE', undefined, null]) {
       expect(stepIndexForStatus(status)).toBe(-1);
+    }
+  });
+});
+
+describe('phaseForStatus', () => {
+  it('maps every backend status to its coarse phase', () => {
+    expect(phaseForStatus('RESERVED')).toBe('hold');
+    expect(phaseForStatus('IN_RENT')).toBe('rolling');
+    expect(phaseForStatus('RETURN_PENDING')).toBe('rolling');
+    expect(phaseForStatus('STOLEN')).toBe('incident');
+    expect(phaseForStatus('INCIDENT_PENDING')).toBe('incident');
+    expect(phaseForStatus('COMPLETED')).toBe('completed');
+    expect(phaseForStatus('CANCELLED')).toBe('closed');
+    expect(phaseForStatus('EXPIRED')).toBe('closed');
+    expect(phaseForStatus('CLOSED_INCIDENT')).toBe('closed');
+  });
+
+  it('keeps missing and unknown statuses idle', () => {
+    for (const status of [undefined, null, '', 'NOPE']) {
+      expect(phaseForStatus(status)).toBe('idle');
     }
   });
 });

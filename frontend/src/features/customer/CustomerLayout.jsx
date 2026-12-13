@@ -1,6 +1,19 @@
 import React, { useCallback, useState } from 'react';
+// Customer styles, split by surface. Import order is cascade order —
+// preserved from the former single customer.css (rentals legacy loads
+// early, rentals-live last, after the audit/state chunks between them).
+import '../../styles/customer/customer-shell.css';
+import '../../styles/customer/customer-profile.css';
+import '../../styles/customer/customer-rentals-legacy.css';
+import '../../styles/customer/customer-wallet-history.css';
+import '../../styles/customer/customer-support.css';
+import '../../styles/customer/customer-shell-responsive.css';
+import '../../styles/customer/customer-dashboard.css';
+import '../../styles/customer/customer-audit.css';
+import '../../styles/customer/customer-station-map.css';
+import '../../styles/customer/customer-rentals-live.css';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth } from '../../lib/auth.jsx';
+import { useSession } from '../../lib/auth.jsx';
 import { invalidateDocuments, invalidateRentals, invalidateWallet, useDocuments, useRentals, useWallet } from '../../lib/customerResources.js';
 import { formatMoney } from '../../lib/format.js';
 import { Overlay } from '../../lib/overlay.jsx';
@@ -8,8 +21,7 @@ import { Icon } from '../../lib/icons.jsx';
 import { labelForRentalStatus } from '../../lib/statusVocabulary.js';
 import { selectActiveRental } from './rentalLifecycle.js';
 import { ThemeToggle } from '../../lib/theme.jsx';
-import { Skeleton } from '../../lib/primitives.jsx';
-import { HoldCountdown } from './shared.jsx';
+import { HoldCountdown, kycStage } from './shared.jsx';
 
 const navItems = [
   { to: '/app', label: 'Tổng quan', icon: 'grid', end: true, group: 'Chính' },
@@ -21,42 +33,59 @@ const navItems = [
   { to: '/app/support', label: 'Hỗ trợ & FAQ', icon: 'messageCircle', group: 'Tài khoản' },
 ];
 
+// Consecutive group runs, derived once (no per-render mutation).
+const NAV_GROUPS = navItems.reduce((groups, item) => {
+  const last = groups[groups.length - 1];
+  if (last && last.group === item.group) last.items.push(item);
+  else groups.push({ group: item.group, items: [item] });
+  return groups;
+}, []);
 
-export function CustomerShellSkeleton() {
-  return (
-    <div className="customer-app">
-      <aside className="customer-sidebar" aria-hidden="true">
-        <span className="customer-brand">
-          <span className="customer-brand-mark"><Icon name="bolt" size={21} /></span>
-          <span className="customer-brand-text">EVRide</span>
-        </span>
-        <div className="customer-skel-nav">
-          {navItems.map((item, index) => (
-            <span key={item.to} className={`customer-skel-bar${index === 0 ? ' is-active' : ''}`} />
-          ))}
-        </div>
-      </aside>
-      <div className="customer-body">
-        <header className="customer-topbar" aria-hidden="true">
-          <span className="customer-skel-pill" />
-        </header>
-        <main className="customer-content">
-          <div className="customer-session-loading" role="status" aria-live="polite">
-            <span className="customer-session-spinner"><Icon name="refresh" size={24} /></span>
-            <p>Đang khôi phục phiên của bạn…</p>
-          </div>
-          <div aria-hidden="true"><Skeleton count={3} /></div>
-        </main>
-      </div>
-      <div className="customer-skel-bottomnav" aria-hidden="true">
-        {navItems.slice(0, 5).map((item) => <span key={item.to} className="customer-skel-bar" />)}
-      </div>
-    </div>
+// Mobile bottom bar: first four destinations + "Thêm" (drawer). Short
+// labels keyed by destination so reordering navItems cannot silently
+// detach a label from its route.
+const BOTTOM_SHORT_LABELS = {
+  '/app': 'Tổng quan',
+  '/app/map': 'Bản đồ',
+  '/app/rentals': 'Thuê xe',
+  '/app/wallet': 'Ví',
+};
+const BOTTOM_ITEMS = navItems.slice(0, 4).map((item) => ({
+  ...item,
+  short: BOTTOM_SHORT_LABELS[item.to] ?? item.label,
+}));
+
+// Routes whose content animates as a map stage on navigation.
+const MAP_ROUTE_PATHS = new Set(['/app/map', '/app/rentals']);
+
+function NavLinks({ mobile = false, onNavigate, activeRental }) {
+  const link = (item) => (
+    <NavLink
+      key={item.to}
+      to={item.to}
+      end={item.end}
+      className={({ isActive }) => `customer-nav-link ${isActive ? 'is-active' : ''}`}
+      onClick={mobile ? onNavigate : undefined}
+    >
+      <Icon name={item.icon} size={18} />
+      <span className="customer-nav-label">{item.label}</span>
+      {item.to === '/app/rentals' && activeRental && (
+        <span className="customer-nav-dot" role="img" aria-label={`Đang có chuyến: ${labelForRentalStatus(activeRental.status)}`} />
+      )}
+    </NavLink>
   );
+  if (mobile) return navItems.map(link);
+  return NAV_GROUPS.map((group) => (
+    <React.Fragment key={group.group}>
+      <span className="customer-nav-group" aria-hidden="true">{group.group}</span>
+      {group.items.map(link)}
+    </React.Fragment>
+  ));
 }
 
+
 export default function CustomerLayout() {
-  const { user, signOut } = useAuth();
+  const { user, signOut } = useSession();
   const navigate = useNavigate();
   const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -70,12 +99,13 @@ export default function CustomerLayout() {
   const rentalsQuery = useRentals();
   const walletBalance = walletQuery.data?.balance ?? null;
   const documents = documentsQuery.data;
-  const kycVerified = documents != null && documents.some((d) => d.verified_status === 'VERIFIED');
+  const kyc = kycStage(documents);
+  const kycVerified = kyc.verified;
   const kycBadge = documents == null
     ? null
-    : (kycVerified
+    : (kyc.state === 'verified'
       ? 'Đã xác minh'
-      : (documents.some((d) => d.verified_status === 'PENDING') ? 'Chờ duyệt' : 'Chưa xác minh'));
+      : (kyc.state === 'pending' ? 'Chờ duyệt' : 'Chưa xác minh'));
   const activeRental = rentalsQuery.data ? selectActiveRental(rentalsQuery.data) : null;
   const loadSnapshot = useCallback(() => {
     invalidateWallet();
@@ -89,38 +119,6 @@ export default function CustomerLayout() {
     navigate('/');
   };
 
-  const navLinks = (mobile = false) => {
-    let lastGroup = null;
-    return navItems.map((item) => {
-      const showGroup = !mobile && item.group !== lastGroup;
-      lastGroup = item.group;
-      return (
-        <React.Fragment key={item.to}>
-          {showGroup && <span className="customer-nav-group" aria-hidden="true">{item.group}</span>}
-          <NavLink
-            to={item.to}
-            end={item.end}
-            className={({ isActive }) => `customer-nav-link ${isActive ? 'is-active' : ''}`}
-            onClick={mobile ? () => setDrawerOpen(false) : undefined}
-          >
-            <Icon name={item.icon} size={18} />
-            <span className="customer-nav-label">{item.label}</span>
-            {item.to === '/app/rentals' && activeRental && (
-              <span className="customer-nav-dot" role="img" aria-label={`Đang có chuyến: ${labelForRentalStatus(activeRental.status)}`} />
-            )}
-          </NavLink>
-        </React.Fragment>
-      );
-    });
-  };
-
-  const bottomItems = [
-    { ...navItems[0], short: 'Tổng quan' },
-    { ...navItems[1], short: 'Bản đồ' },
-    { ...navItems[2], short: 'Thuê xe' },
-    { ...navItems[3], short: 'Ví' },
-  ];
-
   return (
     <div className="customer-app">
       <aside className="customer-sidebar">
@@ -128,7 +126,7 @@ export default function CustomerLayout() {
           <span className="customer-brand-mark"><Icon name="bolt" size={21} /></span>
           <span className="customer-brand-text">EVRide</span>
         </Link>
-        <nav className="customer-nav" aria-label="Điều hướng khách hàng">{navLinks()}</nav>
+        <nav className="customer-nav" aria-label="Điều hướng khách hàng"><NavLinks activeRental={activeRental} /></nav>
         <div className="customer-sidebar-foot">
           <div className="customer-user-card">
             <span className="customer-user-avatar" aria-hidden="true">{(user?.name || 'K')[0].toUpperCase()}</span>
@@ -180,7 +178,7 @@ export default function CustomerLayout() {
         <main className="customer-content">
           <div
             key={location.pathname}
-            className={`customer-route-stage ${['/app/map', '/app/rentals'].includes(location.pathname) ? 'is-map-route' : ''}`}
+            className={`customer-route-stage ${MAP_ROUTE_PATHS.has(location.pathname) ? 'is-map-route' : ''}`}
           >
             <Outlet />
           </div>
@@ -188,7 +186,7 @@ export default function CustomerLayout() {
       </div>
 
       <nav className="customer-bottom-nav" aria-label="Điều hướng chính di động">
-        {bottomItems.map((item) => (
+        {BOTTOM_ITEMS.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
@@ -222,7 +220,7 @@ export default function CustomerLayout() {
             <span className="customer-role">{user?.role || 'CUSTOMER'}</span>
             <strong>{user?.name || 'Khách hàng'}</strong>
           </div>
-          <nav className="customer-nav" aria-label="Điều hướng khách hàng di động">{navLinks(true)}</nav>
+          <nav className="customer-nav" aria-label="Điều hướng khách hàng di động"><NavLinks mobile activeRental={activeRental} onNavigate={() => setDrawerOpen(false)} /></nav>
           <div className="customer-sidebar-foot">
             <button className="customer-logout" type="button" onClick={handleLogout}><Icon name="logout" size={17} /> Đăng xuất</button>
           </div>

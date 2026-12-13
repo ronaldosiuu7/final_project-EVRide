@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ListShell, resolveListShellState } from './listShell.jsx';
+import { AsyncView, ListShell, resolveListShellState } from './listShell.jsx';
 
 afterEach(() => cleanup());
 
@@ -24,56 +24,34 @@ function shell(props = {}) {
   );
 }
 
-describe('resolveListShellState', () => {
-  it('loading without data shows skeleton and no data; loading with data is a refetch', () => {
+describe('resolveListShellState (one stale-while-revalidate policy)', () => {
+  it('loading without data shows skeleton; loading with data is a refetch keeping data', () => {
     expect(resolveListShellState({ loading: true }).showSkeleton).toBe(true);
     const refetch = resolveListShellState({ loading: true, hasData: true, isEmpty: false });
     expect(refetch.showSkeleton).toBe(false);
     expect(refetch.isRefetching).toBe(true);
     expect(refetch.showData).toBe(true);
-    // Support divergence: hint stays visible during a refetch.
-    expect(resolveListShellState({ loading: true, hasData: true, loadingWithData: true }).showSkeleton).toBe(true);
   });
 
-  it('error without data shows ErrorState; error with data shows stale banner only when enabled', () => {
+  it('error without data shows ErrorState; error with data always shows the stale banner', () => {
     const noData = resolveListShellState({ error: err });
     expect(noData.showError).toBe(true);
     expect(noData.showStaleBanner).toBe(false);
 
-    const stale = resolveListShellState({ error: err, hasData: true, staleBanner: true });
+    const stale = resolveListShellState({ error: err, hasData: true });
     expect(stale.showStaleBanner).toBe(true);
     expect(stale.showError).toBe(false);
-
-    const plain = resolveListShellState({ error: err, hasData: true, errorWithData: true });
-    expect(plain.showError).toBe(true);
-    expect(plain.showStaleBanner).toBe(false);
-
-    const neither = resolveListShellState({ error: err, hasData: true });
-    expect(neither.showError).toBe(false);
-    expect(neither.showStaleBanner).toBe(false);
+    expect(stale.showData).toBe(true);
   });
 
-  it('empty gating diverges: with-data (Wallet/History) vs settled (Support)', () => {
+  it('empty shows only once settled with loaded-but-empty data', () => {
     expect(resolveListShellState({ hasData: true, isEmpty: true }).showEmpty).toBe(true);
     expect(resolveListShellState({ hasData: false, isEmpty: true }).showEmpty).toBe(false);
-    // with-data empty shows even alongside a stale error / refetch.
-    expect(resolveListShellState({ hasData: true, isEmpty: true, error: err, staleBanner: true }).showEmpty).toBe(true);
-    expect(resolveListShellState({ isEmpty: true, emptyMode: 'settled' }).showEmpty).toBe(true);
-    expect(resolveListShellState({ isEmpty: true, emptyMode: 'settled', loading: true }).showEmpty).toBe(false);
-    expect(resolveListShellState({ isEmpty: true, emptyMode: 'settled', error: err }).showEmpty).toBe(false);
+    expect(resolveListShellState({ hasData: true, isEmpty: true, loading: true }).showEmpty).toBe(false);
   });
 
-  it('data visibility: gated by hasData/!isEmpty unless alwaysRenderChildren (Support)', () => {
-    expect(resolveListShellState({ hasData: true, isEmpty: false }).showData).toBe(true);
-    expect(resolveListShellState({ hasData: true, isEmpty: true }).showData).toBe(false);
-    expect(resolveListShellState({ hasData: false, isEmpty: false }).showData).toBe(false);
-    expect(resolveListShellState({ alwaysRenderChildren: true }).showData).toBe(true);
-    expect(resolveListShellState({ alwaysRenderChildren: true, error: err }).showData).toBe(true);
-  });
-
-  it('pagination visibility is page-controlled', () => {
+  it('pagination visibility follows the passed object only', () => {
     expect(resolveListShellState({ hasPagination: true }).showPagination).toBe(true);
-    expect(resolveListShellState({ hasPagination: true, showPagination: false }).showPagination).toBe(false);
     expect(resolveListShellState({}).showPagination).toBe(false);
   });
 });
@@ -97,9 +75,10 @@ describe('ListShell rendering', () => {
     expect(container.querySelectorAll('.skeleton-line')).toHaveLength(3);
   });
 
-  it('hint skeleton variant renders the wal-hint text (Support)', () => {
-    shell({ loading: true, skeletonVariant: 'hint', skeletonText: 'Đang tải ticket…', loadingWithData: true, hasData: true });
+  it('skeletonText shows during initial load and refetch (Support hint)', () => {
+    shell({ loading: true, hasData: true, isEmpty: false, skeletonText: 'Đang tải ticket…' });
     expect(screen.getByText('Đang tải ticket…')).toBeTruthy();
+    expect(screen.getByText('Dữ liệu')).toBeTruthy();
   });
 
   it('error without data renders ErrorState and retry calls onRetry', () => {
@@ -112,9 +91,9 @@ describe('ListShell rendering', () => {
     expect(screen.queryByText('Dữ liệu')).toBeNull();
   });
 
-  it('error with data + staleBanner renders stale banner (not ErrorState), keeps data, retry works', () => {
+  it('error with data renders stale banner (not ErrorState), keeps data, retry works', () => {
     const onRetry = vi.fn();
-    const { container } = shell({ error: err, hasData: true, isEmpty: false, staleBanner: true, onRetry });
+    const { container } = shell({ error: err, hasData: true, isEmpty: false, onRetry });
     expect(container.querySelector('.wal-alert')).toBeTruthy();
     expect(screen.getByText(/Không tải được danh sách mới/)).toBeTruthy();
     expect(screen.queryByText('Không tải được dữ liệu')).toBeNull();
@@ -141,25 +120,43 @@ describe('ListShell rendering', () => {
     expect(onNext).toHaveBeenCalledTimes(1);
   });
 
-  it('showPagination=false hides Pagination (History single-page case)', () => {
-    shell({ hasData: true, isEmpty: false, showPagination: false });
+  it('pagination=null hides Pagination (History single-page case)', () => {
+    shell({ hasData: true, isEmpty: false, pagination: null });
     expect(screen.queryByText(/Trang 2 \/ 3/)).toBeNull();
     expect(screen.getByText('Dữ liệu')).toBeTruthy();
   });
+});
 
-  it('Support divergence: ErrorState + always-rendered list during error, settled empty hidden', () => {
-    shell({
-      error: err, hasData: true, isEmpty: true,
-      errorWithData: true, alwaysRenderChildren: true, emptyMode: 'settled',
-    });
-    expect(screen.getByText('Không tải được dữ liệu')).toBeTruthy();
-    expect(screen.getByText('Dữ liệu')).toBeTruthy();
-    expect(screen.queryByText('Trống')).toBeNull();
+describe('AsyncView (detail surfaces)', () => {
+  function view(props = {}) {
+    return render(
+      <AsyncView onRetry={vi.fn()} skeletonLabel="Đang tải" empty={<p>Trống</p>} {...props}>
+        <p>Chi tiết</p>
+      </AsyncView>,
+    );
+  }
+
+  it('shows the custom skeleton while loading without data', () => {
+    view({ loading: true, skeleton: <p>Khung xương</p> });
+    expect(screen.getByText('Khung xương')).toBeTruthy();
+    expect(screen.queryByText('Chi tiết')).toBeNull();
   });
 
-  it('Support settled empty shows only when settled and empty', () => {
-    shell({ hasData: true, isEmpty: true, emptyMode: 'settled', alwaysRenderChildren: true });
+  it('shows ErrorState on error without data', () => {
+    view({ error: err });
+    expect(screen.getByText('Không tải được dữ liệu')).toBeTruthy();
+    expect(screen.queryByText('Chi tiết')).toBeNull();
+  });
+
+  it('keeps children with a stale banner on error with data', () => {
+    view({ error: err, hasData: true });
+    expect(screen.getByText(/Không tải được danh sách mới/)).toBeTruthy();
+    expect(screen.getByText('Chi tiết')).toBeTruthy();
+  });
+
+  it('shows empty once settled with loaded-but-empty data', () => {
+    view({ hasData: true, isEmpty: true });
     expect(screen.getByText('Trống')).toBeTruthy();
-    expect(screen.getByText('Dữ liệu')).toBeTruthy();
+    expect(screen.queryByText('Chi tiết')).toBeNull();
   });
 });

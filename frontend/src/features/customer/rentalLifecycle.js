@@ -23,6 +23,21 @@ export function selectActiveRental(rentals) {
   return (rentals ?? []).find((item) => isActiveRentalStatus(item?.status)) || null;
 }
 
+// Coarse phase every surface actually switches on. Pages branch on the
+// phase once instead of re-spelling status literals (`IN_RENT ||
+// RETURN_PENDING` was copied across Rentals/Overview/Layout). Fine-grained
+// distinctions inside a phase (e.g. RETURN_PENDING checklist step) still
+// read the raw status via stepIndexForStatus.
+export function phaseForStatus(status) {
+  if (!status) return 'idle';
+  if (status === 'RESERVED') return 'hold';
+  if (status === 'IN_RENT' || status === 'RETURN_PENDING') return 'rolling';
+  if (isIncidentRentalStatus(status)) return 'incident';
+  if (status === 'COMPLETED') return 'completed';
+  if (status === 'CANCELLED' || status === 'EXPIRED' || status === 'CLOSED_INCIDENT') return 'closed';
+  return 'idle';
+}
+
 // Progress step shown by the rentals page stepper; unknown/terminal states stay -1.
 export function stepIndexForStatus(status) {
   switch (status) {
@@ -52,67 +67,105 @@ export function formatHoldCountdown(expiresAt, nowMs = Date.now()) {
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
-// Single shared hold clock behind every countdown: one 1s interval exists only
-// while a subscriber has a future expiresAt, expiry broadcasts once per
-// expiresAt while subscribers for it remain, and each adapter derives its own
-// values from the shared now. Evaluations run on subscribe/retarget, each tick,
-// and when the tab becomes visible again; onExpired fires after commit only —
-// never during render — and callers gate on RESERVED themselves.
-let holdClockNowMs = Date.now();
-const holdClockSubscribers = new Set();
-const holdClockListeners = new Set();
-const holdClockFiredTargets = new Set();
-let holdClockTimer = null;
+// One shared-clock factory behind every ticker in this module: a single
+// interval exists only while some subscriber's predicate holds, evaluations
+// run on subscribe/retarget, each tick, and on tab visibility return, and
+// each adapter derives its own values from the shared now via
+// useSyncExternalStore. Subscribers that never need ticks (null target)
+// derive a constant and are never notified. `onTick` runs before listeners
+// are notified (the hold clock fires expiry callbacks there — after commit,
+// never during render); `onUnsubscribe` lets an adapter clean up per-target
+// bookkeeping once its last subscriber for that target leaves.
+function createSharedNowClock({ shouldTick, onTick, onUnsubscribe } = {}) {
+  let nowMs = Date.now();
+  const subscribers = new Set();
+  const listeners = new Set();
+  let timer = null;
 
-function getHoldClockSnapshot() {
-  return holdClockNowMs;
-}
-
-function handleVisibilityChange() {
-  if (!document.hidden) evaluateHoldClock();
-}
-
-function syncHoldClockInterval(nowMs) {
-  const hasFuture = [...holdClockSubscribers].some(
-    (subscriber) => subscriber.expiresAtMs !== null && subscriber.expiresAtMs > nowMs,
-  );
-  if (hasFuture && holdClockTimer === null) {
-    holdClockTimer = setInterval(evaluateHoldClock, 1000);
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', handleVisibilityChange);
-    }
-  } else if (!hasFuture && holdClockTimer !== null) {
-    clearInterval(holdClockTimer);
-    holdClockTimer = null;
-    if (typeof document !== 'undefined') {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    }
+  function getSnapshot() {
+    return nowMs;
   }
-}
 
-function evaluateHoldClock() {
-  const nowMs = Date.now();
-  holdClockNowMs = nowMs;
-  const dueTargets = [...new Set(
-    [...holdClockSubscribers]
-      .map((subscriber) => subscriber.expiresAtMs)
-      .filter((expiresAtMs) => expiresAtMs !== null && nowMs >= expiresAtMs),
-  )];
-  for (const expiresAtMs of dueTargets) {
-    if (holdClockFiredTargets.has(expiresAtMs)) continue;
-    holdClockFiredTargets.add(expiresAtMs);
-    for (const subscriber of [...holdClockSubscribers]) {
-      if (subscriber.expiresAtMs !== expiresAtMs) continue;
-      try {
-        subscriber.onExpired?.();
-      } catch {
-        // One surface's callback must not starve the remaining surfaces.
+  function handleVisibilityChange() {
+    if (!document.hidden) evaluate();
+  }
+
+  function syncInterval() {
+    const checkedAt = Date.now();
+    const active = [...subscribers].some(
+      (subscriber) => (shouldTick ? shouldTick(subscriber, checkedAt) : subscriber.needsTick),
+    );
+    if (active && timer === null) {
+      timer = setInterval(evaluate, 1000);
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+      }
+    } else if (!active && timer !== null) {
+      clearInterval(timer);
+      timer = null;
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
       }
     }
   }
-  syncHoldClockInterval(nowMs);
-  for (const listener of [...holdClockListeners]) listener();
+
+  function evaluate() {
+    nowMs = Date.now();
+    onTick?.(nowMs, subscribers);
+    syncInterval();
+    for (const listener of [...listeners]) listener();
+  }
+
+  function subscribe(record, onStoreChange) {
+    subscribers.add(record);
+    if (record.needsTick) listeners.add(onStoreChange);
+    evaluate();
+    return () => {
+      subscribers.delete(record);
+      listeners.delete(onStoreChange);
+      onUnsubscribe?.(record, subscribers);
+      syncInterval();
+    };
+  }
+
+  return { subscribe, getSnapshot };
 }
+
+// Single shared hold clock behind every countdown: one 1s interval exists only
+// while a subscriber has a future expiresAt, expiry broadcasts once per
+// expiresAt while subscribers for it remain, and each adapter derives its own
+// values from the shared now. Callers gate on RESERVED themselves.
+const holdClockFiredTargets = new Set();
+const holdClock = createSharedNowClock({
+  shouldTick: (subscriber, nowMs) => subscriber.expiresAtMs !== null && subscriber.expiresAtMs > nowMs,
+  onTick: (nowMs, subscribers) => {
+    const dueTargets = [...new Set(
+      [...subscribers]
+        .map((subscriber) => subscriber.expiresAtMs)
+        .filter((expiresAtMs) => expiresAtMs !== null && nowMs >= expiresAtMs),
+    )];
+    for (const expiresAtMs of dueTargets) {
+      if (holdClockFiredTargets.has(expiresAtMs)) continue;
+      holdClockFiredTargets.add(expiresAtMs);
+      for (const subscriber of [...subscribers]) {
+        if (subscriber.expiresAtMs !== expiresAtMs) continue;
+        try {
+          subscriber.onExpired?.();
+        } catch {
+          // One surface's callback must not starve the remaining surfaces.
+        }
+      }
+    }
+  },
+  onUnsubscribe: (record, subscribers) => {
+    if (
+      record.expiresAtMs !== null
+      && ![...subscribers].some((subscriber) => subscriber.expiresAtMs === record.expiresAtMs)
+    ) {
+      holdClockFiredTargets.delete(record.expiresAtMs);
+    }
+  },
+});
 
 export function useHoldCountdown(expiresAt, { onExpired } = {}) {
   const parsed = Date.parse(expiresAt || '');
@@ -120,26 +173,20 @@ export function useHoldCountdown(expiresAt, { onExpired } = {}) {
   const onExpiredRef = useRef(onExpired);
   onExpiredRef.current = onExpired;
 
-  const subscribe = useCallback((onStoreChange) => {
-    const record = { expiresAtMs, onExpired: () => onExpiredRef.current?.() };
-    holdClockSubscribers.add(record);
-    // A null target derives null forever, so it never needs tick notifications.
-    if (expiresAtMs !== null) holdClockListeners.add(onStoreChange);
-    evaluateHoldClock();
-    return () => {
-      holdClockSubscribers.delete(record);
-      holdClockListeners.delete(onStoreChange);
-      if (
-        expiresAtMs !== null
-        && ![...holdClockSubscribers].some((subscriber) => subscriber.expiresAtMs === expiresAtMs)
-      ) {
-        holdClockFiredTargets.delete(expiresAtMs);
-      }
-      syncHoldClockInterval(Date.now());
-    };
-  }, [expiresAtMs]);
+  const subscribe = useCallback(
+    (onStoreChange) => holdClock.subscribe(
+      {
+        expiresAtMs,
+        // A null target derives null forever, so it never needs tick notifications.
+        needsTick: expiresAtMs !== null,
+        onExpired: () => onExpiredRef.current?.(),
+      },
+      onStoreChange,
+    ),
+    [expiresAtMs],
+  );
 
-  const nowMs = useSyncExternalStore(subscribe, getHoldClockSnapshot, getHoldClockSnapshot);
+  const nowMs = useSyncExternalStore(subscribe, holdClock.getSnapshot, holdClock.getSnapshot);
   const remainingMs = holdRemainingMs(expiresAt, nowMs);
   return {
     remainingMs,
@@ -162,63 +209,30 @@ export function liveElapsedSeconds(rental, nowMs) {
 
 // Single shared ride clock: one 1s interval exists only while a subscriber
 // has a finite ride start; each subscriber derives elapsed from the shared
-// now. Evaluations run on subscribe/retarget, each tick, and when the tab
-// becomes visible again. Subscribers without a finite start derive the
-// server fallback and never need tick notifications.
-let rideClockNowMs = Date.now();
-const rideClockSubscribers = new Set();
-const rideClockListeners = new Set();
-let rideClockTimer = null;
-
-function getRideClockSnapshot() {
-  return rideClockNowMs;
-}
-
-function handleRideClockVisibilityChange() {
-  if (!document.hidden) evaluateRideClock();
-}
-
-function syncRideClockInterval() {
-  const hasStart = [...rideClockSubscribers].some((subscriber) => subscriber.startMs !== null);
-  if (hasStart && rideClockTimer === null) {
-    rideClockTimer = setInterval(evaluateRideClock, 1000);
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', handleRideClockVisibilityChange);
-    }
-  } else if (!hasStart && rideClockTimer !== null) {
-    clearInterval(rideClockTimer);
-    rideClockTimer = null;
-    if (typeof document !== 'undefined') {
-      document.removeEventListener('visibilitychange', handleRideClockVisibilityChange);
-    }
-  }
-}
-
-function evaluateRideClock() {
-  rideClockNowMs = Date.now();
-  syncRideClockInterval();
-  for (const listener of [...rideClockListeners]) listener();
-}
+// now. Subscribers without a finite start derive the server fallback and
+// never need tick notifications.
+const rideClock = createSharedNowClock({
+  shouldTick: (subscriber) => subscriber.startMs !== null,
+});
 
 export function useLiveRideClock(rental) {
   const parsed = rental?.actual_start_time ? Date.parse(rental.actual_start_time) : NaN;
   const startMs = Number.isFinite(parsed) ? parsed : null;
 
-  const subscribe = useCallback((onStoreChange) => {
-    const record = { startMs };
-    rideClockSubscribers.add(record);
-    // No finite start derives the server fallback forever, so it never
-    // needs tick notifications.
-    if (startMs !== null) rideClockListeners.add(onStoreChange);
-    evaluateRideClock();
-    return () => {
-      rideClockSubscribers.delete(record);
-      rideClockListeners.delete(onStoreChange);
-      syncRideClockInterval();
-    };
-  }, [startMs]);
+  const subscribe = useCallback(
+    (onStoreChange) => rideClock.subscribe(
+      {
+        startMs,
+        // No finite start derives the server fallback forever, so it never
+        // needs tick notifications.
+        needsTick: startMs !== null,
+      },
+      onStoreChange,
+    ),
+    [startMs],
+  );
 
-  const nowMs = useSyncExternalStore(subscribe, getRideClockSnapshot, getRideClockSnapshot);
+  const nowMs = useSyncExternalStore(subscribe, rideClock.getSnapshot, rideClock.getSnapshot);
   return liveElapsedSeconds(rental, nowMs);
 }
 
@@ -254,7 +268,7 @@ export function estimateRangeKm(batteryPercent) {
 
 export const RETURN_CHECKLIST_STEPS = [
   'Đưa xe vào vạch đỗ tại trạm EVRide hợp lệ',
-  'Gạt chân chống và khóa cổ xe qua app',
+  'Gạt chân chống và dựng xe vững tại vạch đỗ',
   'Chụp ảnh xe đỗ đúng nơi quy định',
 ];
 

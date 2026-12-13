@@ -9,8 +9,8 @@ import { Overlay } from '../../lib/overlay.jsx';
 import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
 import { stationNameMap } from '../catalog/stationCatalog.js';
 import { useAllStations, useVehicleNameMap } from '../catalog/useCatalog.js';
-import { haversine, toLatLng } from '../map/mapUtils.js';
-import { HISTORY_RENTALS_PAGE_SIZE, InvoiceSummary, KpiRow, StatusBadge } from './shared.jsx';
+import { HISTORY_RENTALS_PAGE_SIZE, BreakdownList, InvoiceSummary, KpiRow, StatusBadge } from './shared.jsx';
+import { buildMonthOptions, csvCell, currentMonthValue, formatDuration, formatKm, isInMonth, monthRange, tripDistanceKm } from './historyLib.js';
 import { ListShell } from './listShell.jsx';
 import { buildInvoiceBreakdown } from '../../lib/billing.js';
 import { labelForRentalStatus } from '../../lib/statusVocabulary.js';
@@ -20,68 +20,6 @@ const STATUS_TABS = [
   { value: 'COMPLETED', label: labelForRentalStatus('COMPLETED') },
   { value: 'CANCELLED', label: labelForRentalStatus('CANCELLED') },
 ];
-
-function formatDuration(totalSeconds) {
-  const s = Number(totalSeconds);
-  if (!Number.isFinite(s) || s < 0) return null;
-  const minutes = Math.round(s / 60);
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  if (hours === 0) return `${minutes} phút`;
-  return rest ? `${hours} giờ ${rest} phút` : `${hours} giờ`;
-}
-
-function tripDistanceKm(rental, stationsById) {
-  if (!rental?.actual_return_station_id) return null;
-  const from = toLatLng(stationsById[String(rental.pickup_station_id)]);
-  const to = toLatLng(stationsById[String(rental.actual_return_station_id)]);
-  const meters = haversine(from, to);
-  return meters == null ? null : meters / 1000;
-}
-
-function formatKm(km) {
-  return km == null || !Number.isFinite(km) ? '—' : `${km.toFixed(1).replace('.', ',')} km`;
-}
-
-function pad2(value) {
-  return String(value).padStart(2, '0');
-}
-
-function currentMonthValue(now = new Date()) {
-  return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
-}
-
-// Last 12 months ending at the current month; 'all' clears the period filter.
-function buildMonthOptions(now = new Date()) {
-  const options = [{ value: 'all', label: 'Tất cả thời gian' }];
-  for (let i = 0; i < 12; i += 1) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    options.push({
-      value: `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`,
-      label: `Tháng ${d.getMonth() + 1}/${d.getFullYear()}`,
-    });
-  }
-  return options;
-}
-
-function monthRange(value) {
-  if (!value || value === 'all') return {};
-  const [year, month] = value.split('-').map(Number);
-  return {
-    created_from: new Date(Date.UTC(year, month - 1, 1)).toISOString(),
-    created_to: new Date(Date.UTC(year, month, 1)).toISOString(),
-  };
-}
-
-function isInMonth(value, monthValue) {
-  const date = new Date(value || '');
-  if (Number.isNaN(date.getTime())) return false;
-  return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}` === monthValue;
-}
-
-function csvCell(value) {
-  return `"${String(value ?? '').replaceAll('"', '""')}"`;
-}
 
 function ReviewBlock({ rentalId }) {
   // A failed load falls back to the review form, same as having no review yet.
@@ -234,21 +172,33 @@ function InvoiceDialog({ rentalId, onClose, stationNames = {}, stationsById = {}
               <div><dt>Thời gian thuê</dt><dd>{formatDateTime(rental.actual_start_time)} — {formatDateTime(rental.actual_end_time)}{duration ? ` (${duration})` : ''}</dd></div>
               <div><dt>Quãng đường ước tính</dt><dd>{formatKm(distanceKm)}</dd></div>
             </dl>
-            <dl className="hist-invoice-lines">
-              <div><dt>Cước cơ bản (30 phút đầu)</dt><dd>{formatMoney(breakdown?.baseFare)}</dd></div>
-              <div>
-                <dt>Phí phát sinh theo thời gian</dt>
-                <dd>
-                  {formatMoney(breakdown?.extraFee)}
-                  {breakdown?.extraMinutes != null && (
-                    <small>{breakdown.extraMinutes} phút phát sinh × {formatMoney(rental.extra_minute_price_snapshot)}/phút</small>
-                  )}
-                </dd>
-              </div>
-              <div><dt>Giảm giá (voucher)</dt><dd>{breakdown?.discount ? `−${formatMoney(breakdown.discount)}` : formatMoney(breakdown?.discount)}</dd></div>
-              <div className="is-total"><dt>Tổng thanh toán</dt><dd>{formatMoney(invoice?.total_amount ?? rental.total_price)}</dd></div>
-              <div><dt>Phương thức thanh toán</dt><dd>Ví EVRide{invoice ? ` · ${invoice.status}` : ''}</dd></div>
-            </dl>
+            <BreakdownList
+              className="hist-invoice-lines"
+              items={[
+                { key: 'base', label: 'Cước cơ bản (30 phút đầu)', amount: breakdown?.baseFare },
+                {
+                  key: 'extra',
+                  label: 'Phí phát sinh theo thời gian',
+                  amount: breakdown?.extraFee,
+                  extraMinutes: breakdown?.extraMinutes,
+                  perMinute: rental.extra_minute_price_snapshot,
+                },
+                {
+                  key: 'discount',
+                  label: 'Giảm giá (voucher)',
+                  amountText: breakdown?.discount ? `−${formatMoney(breakdown.discount)}` : formatMoney(breakdown?.discount),
+                },
+                { key: 'total', label: 'Tổng thanh toán', amount: invoice?.total_amount ?? rental.total_price },
+                {
+                  key: 'method',
+                  label: 'Phương thức thanh toán',
+                  amountText: `Ví EVRide${invoice ? ` · ${invoice.status}` : ''}`,
+                },
+              ]}
+              formatAmount={(item) => (item.key === 'extra' && item.extraMinutes != null
+                ? `${formatMoney(item.amount)} (${item.extraMinutes} phút phát sinh × ${formatMoney(item.perMinute)}/phút)`
+                : formatMoney(item.amount))}
+            />
             <p className="wal-hint">Quãng đường ước tính theo tọa độ trạm nhận/trả; cước được tính theo thời gian thuê như máy chủ đã áp dụng.</p>
           </>
         )}
@@ -300,24 +250,14 @@ export default function HistoryPage() {
     CANCELLED: cancelledCountQuery.meta?.total,
   };
 
-  // KPI aggregates + CSV source: all-time first 100 rentals (API page cap).
-  const totalsQuery = useRentals({ page: 1, page_size: 100 });
-  const allTrips = totalsQuery.data ?? [];
-  const totalsMeta = totalsQuery.meta ?? {};
-  const completedTrips = useMemo(() => allTrips.filter((item) => item.status === 'COMPLETED'), [allTrips]);
-  const totalKm = useMemo(
-    () => completedTrips.reduce((sum, item) => sum + (tripDistanceKm(item, stationsById) ?? 0), 0),
-    [completedTrips, stationsById],
-  );
-  const totalSpend = useMemo(
-    () => completedTrips.reduce((sum, item) => sum + (Number(item.total_price) || 0), 0),
-    [completedTrips],
-  );
-  const thisMonthCount = useMemo(
-    () => allTrips.filter((item) => isInMonth(item.created_at, currentMonthValue())).length,
-    [allTrips],
-  );
-  const hasTotalsData = totalsQuery.data != null;
+  // CSV source only: first 100 rentals (API page cap). Aggregates over a
+  // capped page would silently lie for heavier users, so KPIs below use
+  // server totals (meta) or an honest '—' instead. Export enables only
+  // when this capped set is provably the complete history.
+  const exportQuery = useRentals({ page: 1, page_size: 100 });
+  const allTrips = exportQuery.data ?? [];
+  const canExportComplete = exportQuery.data != null
+    && Number(exportQuery.meta?.total ?? allTrips.length) <= allTrips.length;
 
   const stationLabel = useCallback(
     (id) => (id ? stationNames[String(id)] || `#${id}` : '—'),
@@ -390,8 +330,6 @@ export default function HistoryPage() {
     URL.revokeObjectURL(url);
   };
 
-  const co2SavedKg = totalKm * 0.12;
-
   return (
     <div className="customer-page wal-grid hist-page ev-stagger">
       <header className="customer-page-head dash-head">
@@ -402,8 +340,9 @@ export default function HistoryPage() {
         <button
           type="button"
           className="btn btn-outline btn-sm"
-          disabled={!hasTotalsData || !allTrips.length}
+          disabled={!canExportComplete || !allTrips.length}
           onClick={exportCsv}
+          title={canExportComplete ? undefined : 'Sao kê đầy đủ chỉ khả dụng khi toàn bộ lịch sử nằm trong 100 chuyến gần nhất'}
         >
           <Icon name="download" size={16} /> Xuất sao kê (CSV)
         </button>
@@ -414,26 +353,26 @@ export default function HistoryPage() {
         items={[
           {
             label: 'Tổng chuyến đi',
-            value: hasTotalsData ? (totalsMeta.total ?? allTrips.length) : '—',
-            detail: `+${thisMonthCount} chuyến tháng này`,
+            value: allCountQuery.meta?.total ?? '—',
+            detail: month === 'all' ? 'Tất cả thời gian' : `Kỳ ${month}`,
             spotlight: true,
           },
           {
             label: 'Tổng quãng đường',
-            value: hasTotalsData ? formatKm(totalKm) : '—',
-            detail: `Tiết kiệm ${co2SavedKg.toFixed(1).replace('.', ',')} kg CO₂`,
+            value: '—',
+            detail: 'Chưa có số liệu tổng hợp',
             spotlight: true,
           },
           {
             label: 'Tổng chi tiêu',
-            value: hasTotalsData ? formatMoney(totalSpend) : '—',
-            detail: 'Đã áp dụng 5 ưu đãi',
+            value: '—',
+            detail: 'Chưa có số liệu tổng hợp',
             modifier: 'balance',
             spotlight: true,
           },
           {
             label: 'Hóa đơn điện tử',
-            value: hasTotalsData ? completedTrips.length : '—',
+            value: completedCountQuery.meta?.total ?? '—',
             detail: 'Sẵn sàng tải PDF',
             spotlight: true,
           },
@@ -476,9 +415,9 @@ export default function HistoryPage() {
               type="search"
               className="wal-search hist-search"
               value={search}
-              placeholder="Tìm mã chuyến hoặc trạm…"
-              aria-label="Tìm mã chuyến hoặc trạm"
-              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Tìm trong trang này: mã chuyến, trạm…"
+              aria-label="Tìm mã chuyến hoặc trạm trong trang hiện tại"
+              onChange={(event) => { setSearch(event.target.value); setPage(1); }}
             />
           </div>
         </div>
@@ -491,7 +430,6 @@ export default function HistoryPage() {
           onRetry={() => rentalsQuery.reload()}
           skeletonVariant="bare"
           skeletonLabel="Đang tải lịch sử"
-          staleBanner
           empty={hasActiveFilter ? (
             <div className="state-block">
               <span className="state-icon"><Icon name="search" size={22} /></span>
@@ -502,15 +440,14 @@ export default function HistoryPage() {
           ) : (
             <EmptyState title="Chưa có chuyến nào" text="Các chuyến thuê của bạn sẽ xuất hiện tại đây." />
           )}
-          pagination={{
+          pagination={total > HISTORY_RENTALS_PAGE_SIZE ? {
             page,
             totalPages,
             total: meta.total,
             label: 'chuyến',
             onPrev: () => setPage((n) => n - 1),
             onNext: () => setPage((n) => n + 1),
-          }}
-          showPagination={total > HISTORY_RENTALS_PAGE_SIZE}
+          } : null}
         >
           <>
             <div className="wal-table-wrap hist-table-wrap">

@@ -17,6 +17,16 @@ export function StatusBadge({ status, domain = 'rental' }) {
   );
 }
 
+// KYC stage derived from the documents list — the one VERIFIED/PENDING
+// derivation every surface switches on (layout nav, map gate, overview
+// hero/KPI). `documents == null` means not loaded yet.
+export function kycStage(documents) {
+  if (documents == null) return { state: 'loading', verified: false, pending: false };
+  const verified = documents.some((doc) => doc?.verified_status === 'VERIFIED');
+  const pending = !verified && documents.some((doc) => doc?.verified_status === 'PENDING');
+  return { state: verified ? 'verified' : pending ? 'pending' : 'none', verified, pending };
+}
+
 // Per-list page sizes (all 10 today, kept per list so one list can change
 // without touching the others). Each page must use its constant for BOTH the
 // page_size query and its totalPages computation — never a second literal.
@@ -89,6 +99,25 @@ export function Pagination({ page, totalPages, total, label, onPrev, onNext }) {
   );
 }
 
+// Generic money breakdown list: billing builders already return ordered
+// {key,label,amount} items (buildQuoteBreakdown) or fields that map onto
+// them 1:1 (buildInvoiceBreakdown) — surfaces render through this instead
+// of hand-mapping the same dl rows per page. `formatAmount` lets a caller
+// suffix a line (e.g. elapsed minutes on the rental fee).
+export function BreakdownList({ items, className = 'cust-dl', formatAmount = formatMoney }) {
+  if (!items?.length) return null;
+  return (
+    <dl className={className}>
+      {items.map((item) => (
+        <div key={item.key ?? item.label}>
+          <dt>{item.label}</dt>
+          <dd>{item.amountText != null ? item.amountText : formatAmount(item)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 // Hold countdown in its three surface shapes: the overview card (default),
 // the rentals-page timer (always rendered, '—' without a valid hold), and the
 // bare topbar chip timer. All tick from the shared hold clock in rentalLifecycle.
@@ -120,7 +149,7 @@ export function HoldCountdown({ expiresAt, onExpired, variant = 'card' }) {
 // Completed-rental invoice panel. The rentals surface shows line-by-line
 // detail plus a not-issued fallback; the history surface is a compact card
 // that hides entirely without an invoice. Page-owned actions go in children.
-export function InvoiceSummary({ invoice, variant = 'rentals', children }) {
+export function InvoiceSummary({ invoice, variant = 'rentals', loading = false, children }) {
   if (variant === 'history') {
     if (!invoice) return null;
     return (
@@ -143,7 +172,8 @@ export function InvoiceSummary({ invoice, variant = 'rentals', children }) {
           <p>Trạng thái: {invoice.status}</p>
           <p className="rent-muted">Ngày lập: {formatDateTime(invoice.created_at)}</p>
         </>
-      ) : <p className="rent-muted">Hóa đơn chưa được phát hành. Vui lòng thử lại sau khi nhân viên quyết toán.</p>}
+      ) : loading ? <p className="rent-muted">Đang tải hóa đơn…</p>
+        : <p className="rent-muted">Hóa đơn chưa được phát hành. Vui lòng thử lại sau khi nhân viên quyết toán.</p>}
       {children}
     </div>
   );

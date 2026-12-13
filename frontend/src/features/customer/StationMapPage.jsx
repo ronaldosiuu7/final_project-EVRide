@@ -1,22 +1,26 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useAsync } from '../../lib/useAsync.js';
 import { useDocuments, useWallet } from '../../lib/customerResources.js';
 import { formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
-import { useVehicleGate } from '../../lib/vehicleGate.js';
+import { useVehicleGate } from '../catalog/vehicleGate.js';
 import {
   applyStationFilter,
   directionsUrlForStation,
-  fetchVehiclesForStation,
+  findStationById,
   normalizeText,
   photoForVehicle,
   searchStationsByText,
   sortStationsByDistance,
 } from '../catalog/stationCatalog.js';
-import { useAllStations, useAllVehicles } from '../catalog/useCatalog.js';
-import { requiredBalanceForVehicle } from '../catalog/vehiclePricing.js';
+import { useAllStations, useAllVehicles, useVehiclesForStation } from '../catalog/useCatalog.js';
+import { deriveRequiredBalance } from '../../lib/billing.js';
+import { BatteryMeter } from '../../lib/primitives.jsx';
+import { getPositionOnce } from '../../lib/geolocation.js';
+import { useModKeyFocus } from '../../lib/hooks.js';
+import { kycStage } from './shared.jsx';
+import { reserveBlockReason } from './reserveGate.js';
 import StationMap from '../map/StationMap.jsx';
 import { formatDistance, haversine, toLatLng } from '../map/mapUtils.js';
 
@@ -59,7 +63,7 @@ export default function StationMapPage() {
   const documentsQuery = useDocuments();
   const walletBalance = walletQuery.data?.balance ?? null;
   const documents = documentsQuery.data ?? null;
-  const kycVerified = documents != null && documents.some((doc) => doc.verified_status === 'VERIFIED');
+  const kycVerified = kycStage(documents).verified;
 
   const stationsQuery = useAllStations();
   const stations = stationsQuery.data ?? [];
@@ -76,24 +80,11 @@ export default function StationMapPage() {
     return ids;
   }, [allVehiclesQuery.data]);
 
-  const vehiclesQuery = useAsync(
-    ({ signal }) => fetchVehiclesForStation(selectedId, { signal }),
-    [selectedId],
-    { enabled: Boolean(selectedId) },
-  );
+  const vehiclesQuery = useVehiclesForStation(selectedId);
   const vehicles = vehiclesQuery.loading ? [] : vehiclesQuery.data ?? [];
 
   // ⌘K / Ctrl+K focuses the floating search (the kbd hint advertises this).
-  useEffect(() => {
-    const onKeyDown = (event) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        searchRef.current?.focus();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, []);
+  useModKeyFocus(searchRef);
 
   const visibleStations = useMemo(() => {
     // Canonical text search; it returns [] for an empty normalized term, so
@@ -119,7 +110,7 @@ export default function StationMapPage() {
     return list;
   }, [stations, query, activeFilter, userPosition, highBatteryStationIds, allVehiclesQuery.data]);
 
-  const selectedStation = stations.find((station) => String(station.id) === String(selectedId)) || null;
+  const selectedStation = findStationById(stations, selectedId);
   const availableVehicles = vehicles.filter((vehicle) => vehicle.status === 'AVAILABLE');
   const selectableVehicles = availableVehicles.length ? availableVehicles : vehicles;
   const selectedVehicle = selectableVehicles.find((v) => String(v.id) === String(selectedVehicleId))
@@ -139,7 +130,6 @@ export default function StationMapPage() {
   useEffect(() => {
     setSelectedVehicleId(selectableVehicles[0]?.id ?? null);
     // selectableVehicles is derived from the query result for this station.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, vehiclesQuery.data]);
 
   const selectStation = (station) => {
@@ -149,28 +139,22 @@ export default function StationMapPage() {
     if (latlng) setFocusPosition(latlng);
   };
 
-  const locateUser = () => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGeoError('Trình duyệt không hỗ trợ định vị. Bản đồ vẫn hoạt động bình thường.');
-      return;
-    }
+  const locateUser = async () => {
     setLocating(true);
     setGeoError('');
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const latlng = [position.coords.latitude, position.coords.longitude];
-        setUserPosition(latlng);
-        setFocusPosition(latlng);
-        setLocating(false);
-      },
-      (error) => {
-        setLocating(false);
-        setGeoError(error?.code === 1
-          ? 'Bạn đã từ chối quyền định vị. Hãy bật quyền vị trí để xem trạm gần nhất.'
+    try {
+      const latlng = await getPositionOnce({ timeout: 8000 });
+      setUserPosition(latlng);
+      setFocusPosition(latlng);
+    } catch (error) {
+      setGeoError(error?.code === 1
+        ? 'Bạn đã từ chối quyền định vị. Hãy bật quyền vị trí để xem trạm gần nhất.'
+        : error?.code === 'GEO_UNSUPPORTED'
+          ? 'Trình duyệt không hỗ trợ định vị. Bản đồ vẫn hoạt động bình thường.'
           : 'Không lấy được vị trí. Bản đồ vẫn hoạt động bình thường.');
-      },
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 },
-    );
+    } finally {
+      setLocating(false);
+    }
   };
 
   const onFilterChange = (key) => {
@@ -181,27 +165,16 @@ export default function StationMapPage() {
 
   const onReserve = () => {
     if (!selectedVehicle) return;
-    const required = requiredBalanceForVehicle(selectedVehicle);
-    // Only block on data we actually loaded: a failed wallet/KYC fetch must
-    // not false-block — the rentals page and server own the final check.
-    if (documents != null && !kycVerified) {
-      setAlert({
-        tone: 'kyc',
-        title: 'Cần xác minh giấy tờ KYC',
-        text: 'Bạn cần hoàn thiện xác minh giấy tờ trước khi giữ xe. Giấy tờ đã duyệt mới đủ điều kiện thuê.',
-        actionLabel: 'Đi tới Hồ sơ & giấy tờ',
-        href: '/app/profile',
-      });
-      return;
-    }
-    if (required != null && walletBalance != null && Number(walletBalance) < required) {
-      setAlert({
-        tone: 'wallet',
-        title: 'Số dư ví chưa đủ',
-        text: `Xe này cần tối thiểu ${formatMoney(required)} trong ví (cọc + block thuê đầu). Số dư hiện tại: ${formatMoney(walletBalance)}.`,
-        actionLabel: 'Nạp tiền vào Ví',
-        href: '/app/wallet',
-      });
+    const required = deriveRequiredBalance({
+      depositAmount: selectedVehicle?.deposit_amount,
+      first30MinutesPrice: selectedVehicle?.first_30_minutes_price,
+    });
+    // One pre-gate for every reserve surface (see reserveGate.js); it only
+    // blocks on data actually loaded — the rentals page and server own the
+    // final check.
+    const blocked = reserveBlockReason({ documents, walletBalance, requiredBalance: required });
+    if (blocked) {
+      setAlert(blocked);
       return;
     }
     chooseVehicle(selectedVehicle);
@@ -376,23 +349,7 @@ export default function StationMapPage() {
                       : null}
                   </strong>
                   {batteryClamped != null && (
-                    <div className="station-map-meter">
-                      <span className="station-map-meter-label">
-                        <Icon name="battery" size={15} /> {batteryClamped}% Pin
-                      </span>
-                      <div
-                        className="station-map-meter-bar"
-                        role="progressbar"
-                        aria-label="Pin xe"
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-valuenow={batteryClamped}
-                      >
-                        {Array.from({ length: 10 }, (_, i) => (
-                          <span key={i} className={i < Math.round(batteryClamped / 10) ? 'is-filled' : ''} />
-                        ))}
-                      </div>
-                    </div>
+                    <BatteryMeter batteryPercent={batteryClamped} label={batteryClamped} />
                   )}
                   <div className="station-map-chips">
                     <span>{selectedVehicle.status === 'AVAILABLE' ? 'Sẵn sàng giữ xe' : 'Không khả dụng'}</span>

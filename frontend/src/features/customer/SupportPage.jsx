@@ -1,11 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api, getSnapshot } from '../../lib/api.js';
+import { api, captureIdentity, isSameIdentity } from '../../lib/api.js';
+import { useFocusFirstError, useSubmit } from '../../lib/useSubmit.js';
+import { getPositionOnce } from '../../lib/geolocation.js';
 import { invalidateForEvent, useRentals, useTicketAttachments, useTicketDetail, useTickets } from '../../lib/customerResources.js';
 import { formatDateTime } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
-import { EmptyState, ErrorState, FaqSourcePanel, faqSourceIdFromUrl } from '../../lib/primitives.jsx';
+import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
+import { FaqSourcePanel, faqSourceIdFromUrl } from '../../lib/faqSource.jsx';
 import { StatusBadge, SUPPORT_TICKETS_PAGE_SIZE } from './shared.jsx';
 import { ListShell } from './listShell.jsx';
 import { labelForTicketStatus } from '../../lib/statusVocabulary.js';
@@ -155,6 +158,26 @@ function TicketDetail({ ticketId, onClose }) {
   );
 }
 
+function ticketPayload({ title, description }) {
+  return { title: title.trim(), description: description.trim() };
+}
+
+async function incidentPayload({ category, description, useGps }) {
+  let coordinates = '';
+  if (useGps) {
+    try {
+      const [latitude, longitude] = await getPositionOnce({ timeout: 6000 });
+      coordinates = `Vị trí: ${latitude}, ${longitude}`;
+    } catch {
+      coordinates = 'Không lấy được vị trí.';
+    }
+  }
+  return {
+    title: `[Sự cố] ${category}`,
+    description: `${description.trim()}\n${coordinates}`.trim(),
+  };
+}
+
 // One implementation of opening a ticket for a rental with optional evidence
 // (create, then upload + attach). Incident mode is the same action decorated
 // with a category-derived title and optional GPS text in the description; it
@@ -177,90 +200,81 @@ export function TicketForm({ mode, rentals, onCreated, initialRentalId = '' }) {
   const [file, setFile] = useState(null);
   const [useGps, setUseGps] = useState(false);
   const [notice, setNotice] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [errors, setErrors] = useState({});
+  const [createdTicket, setCreatedTicket] = useState(null); // { id, identity } checkpoint, see submit chain
+  const identityRef = useRef(null);
   const titleRef = useRef(null);
   const descRef = useRef(null);
 
-  useEffect(() => {
-    if (!Object.keys(errors).length) return;
-    if (incident) {
-      descRef.current?.focus();
-      return;
-    }
-    if (busy) return;
-    const refs = { title: titleRef, description: descRef };
-    refs[Object.keys(errors)[0]]?.current?.focus();
-  }, [busy, errors, incident]);
-
-  const submit = async (event) => {
-    event.preventDefault();
-    if (busy || !rentalId) return;
-    if (incident && !description.trim()) {
-      setErrors({ description: 'Vui lòng mô tả sự cố để nhân viên tiếp nhận đúng.' });
-      return;
-    }
-    // Identity continuity across awaited steps: abort the chain instead of
-    // continuing the previous account's flow under a replaced session.
-    const startSnapshot = getSnapshot();
-    const identity = {
-      userId: startSnapshot.user?.id != null ? String(startSnapshot.user.id) : null,
-      sessionId: startSnapshot.sessionId,
-      epoch: startSnapshot.epoch,
-    };
-    const isSameIdentity = () => {
-      const snapshot = getSnapshot();
-      return (snapshot.user?.id != null ? String(snapshot.user.id) : null) === identity.userId
-        && snapshot.sessionId === identity.sessionId
-        && snapshot.epoch === identity.epoch;
-    };
-    setBusy(true);
-    setErrors({});
-    setNotice('');
-    try {
-      let payload;
-      if (incident) {
-        let coordinates = '';
-        if (useGps && navigator.geolocation) {
-          coordinates = await new Promise((resolve) => navigator.geolocation.getCurrentPosition(
-            (position) => resolve(`Vị trí: ${position.coords.latitude}, ${position.coords.longitude}`),
-            () => resolve('Không lấy được vị trí.'),
-            { timeout: 6000 },
-          ));
+  const form = useSubmit(
+    async () => {
+      const assertIdentity = () => {
+        if (!isSameIdentity(identityRef.current)) {
+          throw Object.assign(new Error('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'), { code: 'IDENTITY_CHANGED' });
         }
-        payload = {
-          title: `[Sự cố] ${category}`,
-          description: `${description.trim()}\n${coordinates}`.trim(),
-        };
-      } else {
-        payload = { title: title.trim(), description: description.trim() };
+      };
+      const payload = incident
+        ? await incidentPayload({ category, description, useGps })
+        : ticketPayload({ title, description });
+      assertIdentity();
+      // Checkpoint: once the ticket exists its id is kept (scoped to the
+      // identity that created it), so a retry after a failed upload/attach
+      // resumes at the attach step instead of creating a second ticket.
+      let ticketId = createdTicket && isSameIdentity(createdTicket.identity) ? createdTicket.id : null;
+      if (!ticketId) {
+        const data = await api.createTicket(rentalId, payload);
+        ticketId = data.id;
+        setCreatedTicket({ id: ticketId, identity: identityRef.current });
       }
-      if (!isSameIdentity()) { setNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return; }
-      const { data } = await api.createTicket(rentalId, payload);
-      if (!isSameIdentity()) { setNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return; }
+      assertIdentity();
       if (file) {
         const fileId = await uploadImage(file);
-        if (!isSameIdentity()) { setNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return; }
-        await api.attachTicketEvidence(fileId, { purpose: 'TICKET_EVIDENCE', support_ticket_id: String(data.id) });
+        assertIdentity();
+        await api.attachTicketEvidence(fileId, { purpose: 'TICKET_EVIDENCE', support_ticket_id: String(ticketId) });
       }
-      if (incident) {
-        setNotice('Đã gửi báo cáo sự cố dưới dạng ticket. Nhân viên sẽ tiếp nhận.');
-        setDescription(''); setFile(null);
-      } else {
-        setTitle(''); setDescription(''); setFile(null);
-        setNotice('Đã gửi ticket hỗ trợ.');
-      }
-      // Both modes create a ticket, so both notify exactly once here (after
-      // the full create + evidence chain succeeded); an incident report
-      // must reach the ticket list just like a normal ticket.
-      onCreated?.();
-    } catch (err) {
-      const fields = err?.fieldErrors ?? {};
-      if (Object.keys(fields).length) setErrors(fields);
-      else setNotice(err?.message || (incident ? 'Không gửi được báo cáo.' : 'Không gửi được ticket.'));
-    } finally {
-      setBusy(false);
+      return ticketId;
+    },
+    {
+      onSuccess: () => {
+        setCreatedTicket(null);
+        if (incident) {
+          setNotice('Đã gửi báo cáo sự cố dưới dạng ticket. Nhân viên sẽ tiếp nhận.');
+          setDescription(''); setFile(null);
+        } else {
+          setTitle(''); setDescription(''); setFile(null);
+          setNotice('Đã gửi ticket hỗ trợ.');
+        }
+        // Both modes create a ticket, so the store busts exactly once here,
+        // after the full create + evidence chain succeeded.
+        invalidateForEvent('ticket-created');
+        onCreated?.();
+      },
+      messageForError: (error, fields) => {
+        if (Object.keys(fields).length) return null;
+        if (error?.code === 'IDENTITY_CHANGED') {
+          setNotice(error.message);
+          return null;
+        }
+        const base = error?.message || (incident ? 'Không gửi được báo cáo.' : 'Không gửi được ticket.');
+        return createdTicket
+          ? `${base} Ticket đã được tạo — thử lại sẽ đính kèm ảnh vào ticket đó.`
+          : base;
+      },
+    },
+  );
+  const busy = form.busy;
+  const errors = form.fieldErrors;
+  useFocusFirstError(errors, busy, { title: titleRef, description: descRef });
+
+  const submit = (event) => {
+    event.preventDefault();
+    if (!rentalId) return undefined;
+    if (incident && !description.trim()) {
+      form.setFieldErrors({ description: 'Vui lòng mô tả sự cố để nhân viên tiếp nhận đúng.' });
+      return undefined;
     }
+    identityRef.current = captureIdentity();
+    setNotice('');
+    return form.submit();
   };
 
   const pickFile = (event) => {
@@ -272,7 +286,7 @@ export function TicketForm({ mode, rentals, onCreated, initialRentalId = '' }) {
 
   return (
     <>
-      <form className="support-form" onSubmit={submit} noValidate={mode === 'ticket'}>
+      <form className="support-form" onSubmit={submit} noValidate>
         <label>{incident ? 'Chuyến liên quan' : 'Chuyến thuê'}
           <select value={rentalId} onChange={(event) => setRentalId(event.target.value)}>
             <option value="">{incident ? 'Chọn chuyến' : 'Chọn chuyến thuê'}</option>
@@ -293,9 +307,8 @@ export function TicketForm({ mode, rentals, onCreated, initialRentalId = '' }) {
           </label>
         )}
         <label>Mô tả
-          <textarea ref={descRef} value={description} maxLength={5000} aria-invalid={Boolean(errors.description)} onChange={(event) => { setDescription(event.target.value); if (incident) setErrors((c) => ({ ...c, description: undefined })); }} placeholder={incident ? 'Mô tả sự cố…' : undefined} />
+          <textarea ref={descRef} value={description} maxLength={5000} aria-invalid={Boolean(errors.description)} onChange={(event) => { setDescription(event.target.value); form.clearFieldError('description'); }} placeholder={incident ? 'Mô tả sự cố…' : undefined} />
           {errors.description && <span className="customer-field-error">{errors.description}</span>}
-          {incident && errors.title && <span className="customer-field-error">{errors.title}</span>}
         </label>
         <label>{incident ? 'Ảnh hiện trường' : 'Ảnh minh họa (JPEG/PNG/WebP, ≤10 MB)'}
           <input type="file" accept="image/jpeg,image/png,image/webp" onChange={pickFile} />
@@ -304,11 +317,12 @@ export function TicketForm({ mode, rentals, onCreated, initialRentalId = '' }) {
         <button type="submit" className="hist-primary" disabled={busy || !rentalId}>{busy ? 'Đang gửi…' : incident ? 'Gửi báo cáo' : 'Gửi ticket'}</button>
       </form>
       {notice && <p className="wal-alert" role="status">{notice}</p>}
+      {form.formError && <p className="wal-alert" role="alert">{form.formError}</p>}
     </>
   );
 }
 
-function TicketsTab({ rentals, onCreate, initialRentalId = '' }) {
+function TicketsTab({ rentals, initialRentalId = '' }) {
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState(null);
 
@@ -324,7 +338,7 @@ function TicketsTab({ rentals, onCreate, initialRentalId = '' }) {
       <section className="wal-card">
         <h2>Tạo ticket mới</h2>
         <p className="wal-hint">Backend không có trường danh mục; hãy ghi rõ chủ đề và mô tả. Ticket gắn với một chuyến thuê.</p>
-        <TicketForm mode="ticket" rentals={rentals} initialRentalId={initialRentalId} onCreated={() => { invalidateForEvent('ticket-created'); onCreate?.(); }} />
+        <TicketForm mode="ticket" rentals={rentals} initialRentalId={initialRentalId} />
       </section>
 
       <section className="wal-card">
@@ -335,12 +349,7 @@ function TicketsTab({ rentals, onCreate, initialRentalId = '' }) {
           hasData={hasData}
           isEmpty={tickets.length === 0}
           onRetry={() => ticketsQuery.reload()}
-          skeletonVariant="hint"
           skeletonText="Đang tải ticket…"
-          loadingWithData
-          errorWithData
-          emptyMode="settled"
-          alwaysRenderChildren
           empty={<EmptyState title="Chưa có ticket" text="Các yêu cầu hỗ trợ của bạn sẽ xuất hiện tại đây." />}
           pagination={{
             page,
@@ -374,7 +383,7 @@ function IncidentTab({ rentals, onOpenTickets, initialRentalId = '' }) {
     <section className="wal-card">
       <h2>Báo cáo sự cố qua ticket</h2>
       <p className="wal-alert">Backend không có endpoint cho khách tạo hồ sơ sự cố trực tiếp. Báo cáo được gửi dưới dạng ticket kèm ảnh; nhân viên STAFF/MANAGER sẽ tiếp nhận.</p>
-      <TicketForm mode="incident" rentals={rentals} initialRentalId={initialRentalId} onCreated={() => invalidateForEvent('ticket-created')} />
+      <TicketForm mode="incident" rentals={rentals} initialRentalId={initialRentalId} />
       <button type="button" className="rent-secondary" onClick={onOpenTickets}>Xem ticket của tôi</button>
       {!rentals.length && <p className="wal-hint">Chưa có chuyến để báo cáo. <Link to="/app/history">Xem lịch sử chuyến</Link></p>}
     </section>

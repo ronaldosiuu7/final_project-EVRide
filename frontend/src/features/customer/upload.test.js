@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
-import { ALLOWED_MIME, MAX_FILE_SIZE, validateImage } from './upload.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ALLOWED_MIME, MAX_FILE_SIZE, uploadImage, validateImage } from './upload.js';
+import { api } from '../../lib/api.js';
+
+vi.mock('../../lib/api.js', () => ({
+  api: { uploadFile: vi.fn() },
+}));
 
 describe('validateImage', () => {
   it('requires a file', () => {
@@ -30,5 +35,23 @@ describe('validateImage', () => {
 
   it('checks MIME before size', () => {
     expect(validateImage({ type: 'image/gif', size: 0 })).toBe('Chỉ nhận JPEG, PNG hoặc WebP.');
+  });
+});
+
+describe('uploadImage', () => {
+  const file = { name: 'front.jpg', type: 'image/jpeg', size: 100 };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns the server file id as a string', async () => {
+    api.uploadFile.mockResolvedValue({ data: { file_id: 42 } });
+    await expect(uploadImage(file)).resolves.toBe('42');
+  });
+
+  it('throws instead of returning "undefined" when the server omits file_id', async () => {
+    api.uploadFile.mockResolvedValue({ data: {} });
+    await expect(uploadImage(file)).rejects.toThrow('không trả về mã tệp');
   });
 });

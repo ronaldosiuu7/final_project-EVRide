@@ -10,8 +10,19 @@ import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
 import { KpiRow, StatusBadge, WALLET_TRANSACTIONS_PAGE_SIZE } from './shared.jsx';
 import { ListShell } from './listShell.jsx';
 import { isCreditWalletTransactionType, labelForWalletTransactionStatus, labelForWalletTransactionType } from '../../lib/statusVocabulary.js';
+import { promoDiscountLabel } from '../../lib/billing.js';
 
 const QUICK_AMOUNTS = [50000, 100000, 200000, 500000];
+
+// One validator for both the CTA label and the submit guard (they used to
+// disagree: the CTA happily formatted amounts the submit then rejected).
+function topUpAmountError(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0 || num > 9999999999.99 || Math.abs(num - Number(num.toFixed(2))) > 1e-9) {
+    return 'Nhập số tiền từ 0,01 đến 9.999.999.999,99 với tối đa 2 chữ số thập phân.';
+  }
+  return null;
+}
 
 // Segmented filter → backend `type` query value (undefined = all types).
 const FILTERS = [
@@ -20,12 +31,6 @@ const FILTERS = [
   { value: 'ride', label: 'Chuyến đi', type: 'RENTAL_PAYMENT' },
 ];
 
-function promoDiscount(promo) {
-  if (!promo) return '';
-  return promo.discount_type === 'PERCENTAGE'
-    ? `Giảm ${Number(promo.discount_value)}%`
-    : `Giảm ${formatMoney(promo.discount_value)}`;
-}
 
 export default function WalletPage() {
   const [amount, setAmount] = useState('100000');
@@ -33,12 +38,7 @@ export default function WalletPage() {
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  const [autoTopUp, setAutoTopUp] = useState(false);
-  const [linkOpen, setLinkOpen] = useState(false);
   const [voucherOpen, setVoucherOpen] = useState(false);
-  const [cardLast4, setCardLast4] = useState('4820');
-  const [cardError, setCardError] = useState('');
-  const [appliedPromo, setAppliedPromo] = useState(null);
 
   // Overview's "Áp dụng mã ưu đãi" deep-links here via #vouchers.
   useEffect(() => {
@@ -97,9 +97,9 @@ export default function WalletPage() {
     },
   );
   const topUp = () => {
-    const value = Number(amount);
-    if (!Number.isFinite(value) || value <= 0 || value > 9999999999.99 || Math.abs(value - Number(value.toFixed(2))) > 1e-9) {
-      topUpForm.setFormError('Nhập số tiền từ 0,01 đến 9.999.999.999,99 với tối đa 2 chữ số thập phân.');
+    const error = topUpAmountError(amount);
+    if (error) {
+      topUpForm.setFormError(error);
       return undefined;
     }
     setNotice(null);
@@ -109,28 +109,11 @@ export default function WalletPage() {
   const alert = notice ?? (topUpForm.formError ? { tone: 'error', text: topUpForm.formError } : null);
 
   const amountNum = Number(amount);
-  const amountValid = Number.isFinite(amountNum) && amountNum > 0;
+  const amountValid = topUpAmountError(amount) === null;
 
   const totalPages = Math.max(1, Math.ceil(Number(meta.total || 0) / WALLET_TRANSACTIONS_PAGE_SIZE));
 
-  const featuredPromo = appliedPromo ?? promotions[0] ?? null;
-  const featuredText = featuredPromo
-    ? `${promoDiscount(featuredPromo)} · Áp dụng cho mọi chuyến`
-    : 'Giảm 1.000 đ · Áp dụng cho mọi chuyến';
-
-  const submitCardLink = (event) => {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const digits = String(form.get('cardNumber') || '').replace(/\D/g, '');
-    if (digits.length < 4) {
-      setCardError('Nhập số thẻ tối thiểu 4 chữ số để liên kết.');
-      return;
-    }
-    setCardError('');
-    setCardLast4(digits.slice(-4));
-    setLinkOpen(false);
-    setNotice({ tone: 'success', text: `Đã liên kết thẻ •••• ${digits.slice(-4)} làm phương thức mặc định.` });
-  };
+  const featuredPromo = promotions[0] ?? null;
 
   return (
     <div className="customer-page wal-page ev-stagger">
@@ -139,14 +122,6 @@ export default function WalletPage() {
           <h1>Ví &amp; giao dịch</h1>
           <p>Quản lý số dư ví, nạp tiền nhanh và lịch sử thanh toán</p>
         </div>
-        <button
-          type="button"
-          className="btn btn-outline btn-sm"
-          aria-haspopup="dialog"
-          onClick={() => { setCardError(''); setLinkOpen(true); }}
-        >
-          + Liên kết thẻ
-        </button>
       </header>
 
       {walletError && (
@@ -165,12 +140,12 @@ export default function WalletPage() {
             modifier: 'balance',
             spotlight: true,
           },
-          { label: 'Đã nạp tháng này', value: '350.000 đ', detail: '+2 giao dịch nạp', spotlight: true },
-          { label: 'Đã chi tiêu', value: '142.500 đ', detail: '6 chuyến hoàn tất', spotlight: true },
+          { label: 'Đã nạp tháng này', value: '—', detail: 'Chưa có số liệu tổng hợp', spotlight: true },
+          { label: 'Đã chi tiêu', value: '—', detail: 'Chưa có số liệu tổng hợp', spotlight: true },
           {
             label: 'Ưu đãi khả dụng',
-            value: promosOk ? `${promotions.length} mã` : '5 mã',
-            detail: 'Giảm tới 20.000 đ',
+            value: promosOk ? `${promotions.length} mã` : '—',
+            detail: promosOk ? 'Xem mục ưu đãi bên dưới' : 'Không tải được ưu đãi',
             spotlight: true,
           },
         ]}
@@ -206,17 +181,6 @@ export default function WalletPage() {
               onChange={(event) => setAmount(event.target.value)}
             />
           </label>
-          <div className="wal-switch-row">
-            <span id="wal-auto-label">Tự động nạp 100.000 đ khi dưới 50.000 đ</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={autoTopUp}
-              aria-labelledby="wal-auto-label"
-              className="wal-switch"
-              onClick={() => setAutoTopUp((value) => !value)}
-            />
-          </div>
           <button type="button" className="wal-primary wal-cta" disabled={busy} onClick={topUp}>
             <Icon name="wallet" size={16} /> {busy ? 'Đang nạp…' : amountValid ? `Nạp ${formatMoney(amountNum)} ngay` : 'Nạp tiền ngay'}
           </button>
@@ -229,29 +193,26 @@ export default function WalletPage() {
           <div className="wal-pay-row">
             <span className="wal-pay-icon" aria-hidden="true"><Icon name="wallet" size={18} /></span>
             <span className="wal-pay-main">
-              <strong>VietQR / Thẻ nội địa •••• {cardLast4}</strong>
-              <small>Dùng để nạp tiền vào ví</small>
+              <strong>Ví EVRide (nạp mô phỏng)</strong>
+              <small>Số dư dùng để giữ xe và thanh toán chuyến đi</small>
             </span>
-            <span className="badge badge-success">Mặc định</span>
           </div>
           <h3 className="wal-subhead">Mã ưu đãi khả dụng</h3>
           <div className="wal-pay-row wal-voucher-row">
             <span className="wal-pay-icon" aria-hidden="true"><Icon name="gift" size={18} /></span>
             <span className="wal-pay-main">
-              <strong>{featuredText}</strong>
-              <small>{featuredPromo?.code || 'Ưu đãi mẫu cho chuyến đi tiếp theo'}</small>
+              {featuredPromo ? (
+                <>
+                  <strong>{promoDiscountLabel(featuredPromo)} · {featuredPromo.code}</strong>
+                  <small>{featuredPromo.description || 'Ưu đãi cho chuyến xe điện của bạn.'}</small>
+                </>
+              ) : (
+                <>
+                  <strong>Chưa có ưu đãi khả dụng</strong>
+                  <small>Ưu đãi mới sẽ hiển thị tại đây khi có.</small>
+                </>
+              )}
             </span>
-            {appliedPromo ? (
-              <span className="badge badge-success"><Icon name="check" size={13} /> Đã áp dụng</span>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => featuredPromo && setAppliedPromo(featuredPromo)}
-              >
-                Áp dụng
-              </button>
-            )}
           </div>
           <button
             type="button"
@@ -259,7 +220,7 @@ export default function WalletPage() {
             aria-haspopup="dialog"
             onClick={() => setVoucherOpen(true)}
           >
-            Xem tất cả ưu đãi ({promosOk ? promotions.length : 5}) <Icon name="arrowRight" size={14} />
+            Xem tất cả ưu đãi ({promosOk ? promotions.length : '—'}) <Icon name="arrowRight" size={14} />
           </button>
         </section>
       </div>
@@ -285,9 +246,9 @@ export default function WalletPage() {
               type="search"
               className="wal-search"
               value={search}
-              placeholder="Tìm mã, nội dung…"
-              aria-label="Tìm kiếm giao dịch"
-              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Tìm trong trang này: mã, nội dung…"
+              aria-label="Tìm kiếm giao dịch trong trang hiện tại"
+              onChange={(event) => { setSearch(event.target.value); setPage(1); }}
             />
           </div>
         </div>
@@ -299,7 +260,6 @@ export default function WalletPage() {
           onRetry={() => txQuery.reload()}
           skeletonVariant="wallet"
           skeletonLabel="Đang tải giao dịch"
-          staleBanner
           empty={(
             <EmptyState
               title="Không tìm thấy giao dịch"
@@ -354,79 +314,28 @@ export default function WalletPage() {
         </ListShell>
       </section>
 
-      <Overlay open={linkOpen} onClose={() => setLinkOpen(false)} label="Liên kết thẻ thanh toán" className="wal-modal-panel">
-        <form className="wal-modal" onSubmit={submitCardLink}>
-          <div className="wal-modal-head">
-            <div>
-              <h2>Liên kết thẻ</h2>
-              <p className="wal-modal-sub">Thẻ dùng để nạp tiền nhanh vào ví EVRide.</p>
-            </div>
-            <button type="button" className="btn btn-ghost btn-icon" aria-label="Đóng" onClick={() => setLinkOpen(false)}>
-              <Icon name="close" size={18} />
-            </button>
-          </div>
-          <div className="form-field">
-            <label className="form-label" htmlFor="wal-card-number">Số thẻ</label>
-            <input id="wal-card-number" name="cardNumber" className="form-input" inputMode="numeric" autoComplete="cc-number" placeholder="9704 0000 0000 4820" />
-          </div>
-          <div className="form-field">
-            <label className="form-label" htmlFor="wal-card-name">Tên trên thẻ</label>
-            <input id="wal-card-name" name="cardName" className="form-input" autoComplete="cc-name" placeholder="NGUYEN VAN A" />
-          </div>
-          <div className="form-field">
-            <label className="form-label" htmlFor="wal-card-expiry">Ngày hết hạn</label>
-            <input id="wal-card-expiry" name="cardExpiry" className="form-input" inputMode="numeric" autoComplete="cc-exp" placeholder="12/28" />
-          </div>
-          {cardError && <p className="form-error" role="alert">{cardError}</p>}
-          <div className="wal-modal-actions">
-            <button type="button" className="btn btn-outline" onClick={() => setLinkOpen(false)}>HUỶ</button>
-            <button type="submit" className="btn btn-primary">Liên kết thẻ</button>
-          </div>
-        </form>
-      </Overlay>
-
       <Overlay open={voucherOpen} onClose={() => setVoucherOpen(false)} label="Ưu đãi khả dụng" className="wal-modal-panel">
         <div className="wal-modal">
           <div className="wal-modal-head">
             <div>
-              <h2>Ưu đãi khả dụng ({promosOk ? promotions.length : 5})</h2>
-              <p className="wal-modal-sub">Chọn một mã để áp dụng cho chuyến đi tiếp theo.</p>
+              <h2>Ưu đãi khả dụng ({promosOk ? promotions.length : '—'})</h2>
+              <p className="wal-modal-sub">Các mã khả dụng cho tài khoản của bạn.</p>
             </div>
             <button type="button" className="btn btn-ghost btn-icon" aria-label="Đóng" onClick={() => setVoucherOpen(false)}>
               <Icon name="close" size={18} />
             </button>
           </div>
           <div className="wal-voucher-list">
-            {promotions.map((promo) => {
-              const applied = appliedPromo?.id === promo.id;
-              return (
-                <div className="wal-voucher-item" key={promo.id}>
-                  <span className="wal-pay-main">
-                    <strong>{promoDiscount(promo)} · {promo.code}</strong>
-                    <small>{promo.description || 'Ưu đãi cho chuyến xe điện của bạn.'}</small>
-                  </span>
-                  {applied ? (
-                    <span className="badge badge-success"><Icon name="check" size={13} /> Đã áp dụng</span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      onClick={() => { setAppliedPromo(promo); setVoucherOpen(false); }}
-                    >
-                      Áp dụng
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-            {!promosOk && !promotions.length && (
-              <div className="wal-voucher-item">
+            {promotions.map((promo) => (
+              <div className="wal-voucher-item" key={promo.id}>
                 <span className="wal-pay-main">
-                  <strong>Giảm 1.000 đ · Áp dụng cho mọi chuyến</strong>
-                  <small>Ưu đãi mẫu cho chuyến đi tiếp theo.</small>
+                  <strong>{promoDiscountLabel(promo)} · {promo.code}</strong>
+                  <small>{promo.description || 'Ưu đãi cho chuyến xe điện của bạn.'}</small>
                 </span>
-                <span className="badge badge-warning">Đang tải</span>
               </div>
+            ))}
+            {!promosOk && !promotions.length && (
+              <EmptyState title="Không tải được ưu đãi" text="Không tải được danh sách mã. Vui lòng tải lại trang để thử lại." />
             )}
             {promosOk && promotions.length === 0 && <EmptyState title="Chưa có ưu đãi" text="Chưa có mã ưu đãi nào khả dụng lúc này." />}
           </div>

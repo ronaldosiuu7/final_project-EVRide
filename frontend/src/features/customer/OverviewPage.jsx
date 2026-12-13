@@ -7,17 +7,10 @@ import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { directionsUrlForStation, fetchStationById } from '../catalog/stationCatalog.js';
 import { useResolvedStationNames, useVehicleNameMap } from '../catalog/useCatalog.js';
-import { ErrorState } from '../../lib/primitives.jsx';
-import { HoldCountdown, KpiRow, StatusBadge } from './shared.jsx';
-import { estimateFareVnd } from '../../lib/billing.js';
-import { formatElapsedPillClock, isActiveRentalStatus, isIncidentRentalStatus, selectActiveRental, useLiveRideClock } from './rentalLifecycle.js';
-
-function promoDiscount(promo) {
-  if (!promo) return '';
-  return promo.discount_type === 'PERCENTAGE'
-    ? `Giảm ${Number(promo.discount_value)}%`
-    : `Giảm ${formatMoney(promo.discount_value)}`;
-}
+import { BatteryMeter, ErrorState } from '../../lib/primitives.jsx';
+import { HoldCountdown, KpiRow, StatusBadge, kycStage } from './shared.jsx';
+import { estimateFareVnd, promoDiscountLabel } from '../../lib/billing.js';
+import { formatElapsedPillClock, isActiveRentalStatus, isIncidentRentalStatus, phaseForStatus, selectActiveRental, useLiveRideClock } from './rentalLifecycle.js';
 
 export function CustomerOverview() {
   const rentalsQuery = useRentals();
@@ -69,7 +62,7 @@ export function CustomerOverview() {
   // Live ride clock: the shared ticker advances pill/fare from the
   // server-stamped start time without a refetch (useLiveRideClock).
   const liveElapsedSeconds = useLiveRideClock(activeRental);
-  const isRolling = activeRental?.status === 'IN_RENT' || activeRental?.status === 'RETURN_PENDING';
+  const isRolling = phaseForStatus(activeRental?.status) === 'rolling';
   // Live pill clock/fare go through the canonical rentalLifecycle/billing
   // derivations (display-only estimates; the server settles at return).
   const liveElapsedClock = formatElapsedPillClock(liveElapsedSeconds);
@@ -80,15 +73,18 @@ export function CustomerOverview() {
     },
     liveElapsedSeconds ?? undefined,
   ) : null;
-  const batteryPercent = activeRental
-    ? (() => {
-      const raw = allVehicles.find((v) => String(v.id) === String(activeRental.vehicle_id))?.battery_percent;
-      const n = Number(raw);
-      return raw != null && Number.isFinite(n) ? Math.min(100, Math.max(0, Math.round(n))) : null;
-    })()
+  // Battery comes from the single-vehicle detail read (the canonical
+  // RentalsPage pattern) — never a fleet sweep for one vehicle's meter.
+  const vehicleDetailQuery = useAsync(
+    ({ signal }) => api.vehicle(activeRental.vehicle_id, { signal }),
+    [activeRental?.vehicle_id],
+    { enabled: Boolean(activeRental?.vehicle_id) },
+  );
+  const batteryRaw = vehicleDetailQuery.data?.battery_percent;
+  const batteryPercent = batteryRaw != null && Number.isFinite(Number(batteryRaw))
+    ? Math.min(100, Math.max(0, Math.round(Number(batteryRaw))))
     : null;
-  const verified = documents?.some((doc) => doc.verified_status === 'VERIFIED');
-  const pendingKyc = documents?.some((doc) => doc.verified_status === 'PENDING');
+  const { verified, pending: pendingKyc } = kycStage(documents);
   const directionsUrl = directionsUrlForStation(origin);
   const totalTrips = meta?.total != null ? Number(meta.total) : null;
 
@@ -142,21 +138,7 @@ export function CustomerOverview() {
             </p>
             {isRolling && batteryPercent != null && (
               <div className="dash-meter">
-                <span className="dash-meter-label">
-                  <Icon name="battery" size={16} /> {batteryPercent}% Pin
-                </span>
-                <div
-                  className="dash-meter-bar"
-                  role="progressbar"
-                  aria-label="Pin xe"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={batteryPercent}
-                >
-                  {Array.from({ length: 10 }, (_, i) => (
-                    <span key={i} className={`dash-meter-seg${i < Math.round(batteryPercent / 10) ? ' is-filled' : ''}`} />
-                  ))}
-                </div>
+                <BatteryMeter batteryPercent={batteryPercent} label={batteryPercent} />
               </div>
             )}
             {activeIncident && (
@@ -263,7 +245,7 @@ export function CustomerOverview() {
               {
                 label: 'Ưu đãi',
                 value: promosOk ? `${promotions.length} mã` : '—',
-                detail: !promosOk ? 'Không tải được' : (promotions.length ? promoDiscount(promotions[0]) : 'Chưa có ưu đãi'),
+                detail: !promosOk ? 'Không tải được' : (promotions.length ? promoDiscountLabel(promotions[0]) : 'Chưa có ưu đãi'),
               },
             ]}
           />
