@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user, require_role
+from app.core.rate_limit import enforce_user_rate_limit, env_int
 from app.core.responses import make_list_response, make_response
 from app.database import get_db
 from app.models import (
@@ -543,6 +544,14 @@ def post_chat_message(
     request: Request,
     actor: Customer,
 ):
+    enforce_user_rate_limit(
+        request,
+        actor.id,
+        scope="chatbot",
+        max_requests=env_int("CHATBOT_RATE_LIMIT_MAX_ATTEMPTS", 30),
+        window_seconds=env_int("CHATBOT_RATE_LIMIT_WINDOW_SECONDS", 60),
+        message="Bạn gửi câu hỏi quá nhanh. Vui lòng thử lại sau.",
+    )
     def source_url(source_id):
         return str(
             request.url_for("faq_source", source_id=source_id)

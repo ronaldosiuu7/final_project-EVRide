@@ -1,5 +1,5 @@
 """Schemas cho đăng ký, đăng nhập, đổi mật khẩu."""
-from pydantic import BaseModel, ConfigDict, EmailStr, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 class RegisterRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
@@ -24,10 +24,10 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: EmailStr
-    password: str
+    password: str = Field(min_length=1, max_length=128)
 class ChangePasswordRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    current_password: str
+    current_password: str = Field(min_length=1, max_length=128)
     new_password: str
     @field_validator("new_password")
     @classmethod

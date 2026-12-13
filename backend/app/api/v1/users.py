@@ -4,6 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.core.dependencies import get_current_user, require_role
 from app.core.login_guard import login_guard
+from app.core.rate_limit import enforce_user_rate_limit, env_int
 from app.core.responses import make_list_response, make_response
 from app.core.security import hash_password
 from app.database import get_db
@@ -41,6 +42,14 @@ def change_password(
     response: Response,
     current_user: User = Depends(get_current_user),
 ):
+    enforce_user_rate_limit(
+        request,
+        current_user.id,
+        scope="change_password",
+        max_requests=env_int("CHANGE_PASSWORD_RATE_LIMIT_MAX_ATTEMPTS", 5),
+        window_seconds=env_int("CHANGE_PASSWORD_RATE_LIMIT_WINDOW_SECONDS", 60),
+        message="Bạn thử đổi mật khẩu quá nhiều lần. Vui lòng thử lại sau.",
+    )
     sid = request.state.auth_sid
     result = change_session_password(
         current_user.id, sid, body.current_password, body.new_password
