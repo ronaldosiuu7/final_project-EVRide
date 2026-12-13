@@ -3,11 +3,11 @@ import { useAsync } from '../../lib/useAsync.js';
 import {
   applyStationFilter,
   directionsUrlForStation,
-  fetchAllStations,
   fetchVehiclesForStation,
   normalizeStationFilter,
 } from '../catalog/stationCatalog.js';
 import { labelForVehicleStatus } from '../../lib/statusVocabulary.js';
+import { useAllStations } from '../catalog/useCatalog.js';
 import { formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { isLowBattery } from '../../lib/primitives.jsx';
@@ -19,10 +19,7 @@ import { formatDistance, haversine, toLatLng } from './mapUtils.js';
 export default function StationExplorerPage() {
   const [filters, setFilters] = useState(() => normalizeStationFilter());
   const [selectedId, setSelectedId] = useState(null);
-  const stationsQuery = useAsync(
-    ({ signal }) => fetchAllStations({ signal }),
-    [],
-  );
+  const stationsQuery = useAllStations();
   const stations = stationsQuery.data ?? [];
   const loading = stationsQuery.loading;
   const error = stationsQuery.error;

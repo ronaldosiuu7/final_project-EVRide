@@ -8,7 +8,8 @@ import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
 import StationMap from '../map/StationMap.jsx';
-import { directionsUrlForStation, fetchAllStations, fetchStationById, fetchStationPage, fetchVehiclesForStation, photoForVehicle } from '../catalog/stationCatalog.js';
+import { directionsUrlForStation, fetchStationById, fetchStationPage, fetchVehiclesForStation, photoForVehicle } from '../catalog/stationCatalog.js';
+import { useAllStations } from '../catalog/useCatalog.js';
 import { requiredBalanceForVehicle } from '../catalog/vehiclePricing.js';
 import { formatDistance, haversine, toLatLng, trailDistanceMeters } from '../map/mapUtils.js';
 import { Photo } from '../../lib/primitives.jsx';
@@ -229,11 +230,7 @@ export default function RentalsPage() {
   }, [vehicleQuery.data]);
 
   // Booking-form catalogs are best-effort loads; failures leave the pickers empty/manual.
-  const stationsQuery = useAsync(
-    ({ signal }) => fetchAllStations({ signal }),
-    [!rental, vehicleId],
-    { enabled: !rental && Boolean(vehicleId) },
-  );
+  const stationsQuery = useAllStations({ enabled: !rental && Boolean(vehicleId) });
   const stations = stationsQuery.data ?? [];
 
   const walletQuery = useWallet({ enabled: !rental });

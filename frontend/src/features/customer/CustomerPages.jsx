@@ -5,7 +5,8 @@ import { useAsync } from '../../lib/useAsync.js';
 import { invalidateDocuments, invalidateRentals, invalidateWallet, useDocuments, useRentals, useWallet } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
-import { directionsUrlForStation, fetchAllVehicles, fetchStationById, resolveStationNames, vehicleNameMap } from '../catalog/stationCatalog.js';
+import { directionsUrlForStation, fetchStationById } from '../catalog/stationCatalog.js';
+import { useResolvedStationNames, useVehicleNameMap } from '../catalog/useCatalog.js';
 import { ErrorState } from '../../lib/primitives.jsx';
 import { HoldCountdown, KpiRow, StatusBadge } from './shared.jsx';
 import { estimateFareVnd } from '../../lib/billing.js';
@@ -26,10 +27,7 @@ export function CustomerOverview() {
     ({ signal }) => api.promotions(undefined, { signal }),
     [],
   );
-  const vehicleNamesQuery = useAsync(
-    async ({ signal }) => fetchAllVehicles({ signal }),
-    [],
-  );
+  const vehicleNamesQuery = useVehicleNameMap();
 
   const rentals = rentalsQuery.data ?? [];
   const meta = rentalsQuery.meta ?? {};
@@ -38,8 +36,7 @@ export function CustomerOverview() {
   const documents = documentsQuery.data ?? null;
   const promotions = promotionsQuery.data ?? [];
   const promosOk = promotionsQuery.data != null && !promotionsQuery.error;
-  const allVehicles = vehicleNamesQuery.data ?? [];
-  const vehicleNames = vehicleNameMap(allVehicles);
+  const vehicleNames = vehicleNamesQuery.data ?? {};
   const rentalsOk = rentalsQuery.data != null && !rentalsQuery.error;
   const rentalsError = rentalsQuery.error;
   const loading = [rentalsQuery, walletQuery, documentsQuery, promotionsQuery, vehicleNamesQuery]
@@ -64,11 +61,8 @@ export function CustomerOverview() {
   const origin = originQuery.loading ? null : originQuery.data ?? null;
 
   const recentTrips = rentals.filter((item) => !isActiveRentalStatus(item.status)).slice(0, 3);
-  const recentStationIds = recentTrips.map((item) => item.pickup_station_id).filter(Boolean).join(',');
-  const recentStationsQuery = useAsync(
-    ({ signal }) => resolveStationNames(recentStationIds ? recentStationIds.split(',') : [], { signal }),
-    [recentStationIds],
-    { enabled: Boolean(recentStationIds) },
+  const recentStationsQuery = useResolvedStationNames(
+    recentTrips.map((item) => item.pickup_station_id).filter(Boolean),
   );
   const recentStationNames = recentStationsQuery.data ?? {};
 

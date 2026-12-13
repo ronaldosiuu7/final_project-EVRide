@@ -1,14 +1,14 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api.js';
-import { useAsync } from '../../lib/useAsync.js';
 import { useSubmit } from '../../lib/useSubmit.js';
 import { useInvoice, useRentalDetail, useRentals, useReview } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
 import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
-import { fetchAllStations, fetchAllVehicles, stationNameMap, vehicleNameMap } from '../catalog/stationCatalog.js';
+import { stationNameMap } from '../catalog/stationCatalog.js';
+import { useAllStations, useVehicleNameMap } from '../catalog/useCatalog.js';
 import { haversine, toLatLng } from '../map/mapUtils.js';
 import { HISTORY_RENTALS_PAGE_SIZE, InvoiceSummary, KpiRow, StatusBadge } from './shared.jsx';
 import { ListShell } from './listShell.jsx';
@@ -272,14 +272,8 @@ export default function HistoryPage() {
   const [openId, setOpenId] = useState(searchParams.get('rentalId') || null);
   const [invoiceId, setInvoiceId] = useState(null);
 
-  const stationsQuery = useAsync(
-    async ({ signal }) => fetchAllStations({ signal }),
-    [],
-  );
-  const vehicleNamesQuery = useAsync(
-    async ({ signal }) => vehicleNameMap(await fetchAllVehicles({ signal })),
-    [],
-  );
+  const stationsQuery = useAllStations();
+  const vehicleNamesQuery = useVehicleNameMap();
   const stations = stationsQuery.data ?? [];
   const stationNames = useMemo(() => stationNameMap(stations), [stations]);
   const stationsById = useMemo(

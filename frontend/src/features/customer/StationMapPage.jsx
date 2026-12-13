@@ -9,14 +9,13 @@ import { useVehicleGate } from '../../lib/vehicleGate.js';
 import {
   applyStationFilter,
   directionsUrlForStation,
-  fetchAllStations,
-  fetchAllVehicles,
   fetchVehiclesForStation,
   normalizeText,
   photoForVehicle,
   searchStationsByText,
   sortStationsByDistance,
 } from '../catalog/stationCatalog.js';
+import { useAllStations, useAllVehicles } from '../catalog/useCatalog.js';
 import { requiredBalanceForVehicle } from '../catalog/vehiclePricing.js';
 import StationMap from '../map/StationMap.jsx';
 import { formatDistance, haversine, toLatLng } from '../map/mapUtils.js';
@@ -62,11 +61,11 @@ export default function StationMapPage() {
   const documents = documentsQuery.data ?? null;
   const kycVerified = documents != null && documents.some((doc) => doc.verified_status === 'VERIFIED');
 
-  const stationsQuery = useAsync(({ signal }) => fetchAllStations({ signal }), []);
+  const stationsQuery = useAllStations();
   const stations = stationsQuery.data ?? [];
 
   // Fleet-wide sweep powers only the "Pin > 80%" station filter.
-  const allVehiclesQuery = useAsync(({ signal }) => fetchAllVehicles({ signal }), []);
+  const allVehiclesQuery = useAllVehicles();
   const highBatteryStationIds = useMemo(() => {
     const ids = new Set();
     (allVehiclesQuery.data ?? []).forEach((vehicle) => {

@@ -1,0 +1,126 @@
+// @vitest-environment jsdom
+import { renderHook, waitFor } from '@testing-library/react';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { api, setTransportForTests } from '../../lib/api.js';
+import {
+  useAllStations,
+  useAllVehicles,
+  useResolvedStationNames,
+  useVehicleNameMap,
+} from './useCatalog.js';
+
+// In-memory transport adapter, same seam as stationCatalog.test.js.
+const calls = [];
+let handler = () => ({ status: 200, body: { data: null } });
+
+function json(status, body) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+let restoreTransport;
+
+beforeAll(async () => {
+  restoreTransport = setTransportForTests(async (url, init) => {
+    calls.push({ url, init });
+    return json(...Object.values(handler(url, init)));
+  });
+  handler = (url) => {
+    if (url.includes('/auth/login')) {
+      return { status: 200, body: { data: { access_token: 'tok', session_id: 's1', user: { id: '1', role: 'CUSTOMER' } } } };
+    }
+    if (url.includes('/users/me')) {
+      return { status: 200, body: { data: { id: '1', role: 'CUSTOMER' } } };
+    }
+    return { status: 200, body: { data: null } };
+  };
+  await api.login({ email: 'a@b.c', password: 'secret' });
+  calls.length = 0;
+});
+
+afterAll(() => restoreTransport());
+
+const mounted = [];
+
+function mount(hookFn) {
+  const hook = renderHook(hookFn);
+  mounted.push(hook);
+  return hook;
+}
+
+afterEach(() => {
+  while (mounted.length) mounted.pop().unmount();
+});
+
+function sweepPage(data) {
+  return { status: 200, body: { data, meta: { total: data.length, page: 1, page_size: 100 } } };
+}
+
+describe('useAllStations / useAllVehicles', () => {
+  it('transitions loading -> data for the stations sweep', async () => {
+    handler = () => sweepPage([{ id: 's1', name: 'One' }, { id: 's2', name: 'Two' }]);
+    const hook = mount(() => useAllStations());
+
+    expect(hook.result.current.loading).toBe(true);
+    expect(hook.result.current.data).toBeNull();
+
+    await waitFor(() => expect(hook.result.current.loading).toBe(false));
+    expect(hook.result.current.data).toEqual([{ id: 's1', name: 'One' }, { id: 's2', name: 'Two' }]);
+    expect(hook.result.current.error).toBeNull();
+  });
+
+  it('does not fetch when disabled', () => {
+    const before = calls.length;
+    handler = () => sweepPage([]);
+    const hook = mount(() => useAllStations({ enabled: false }));
+
+    expect(hook.result.current.loading).toBe(false);
+    expect(hook.result.current.data).toBeNull();
+    expect(calls.slice(before)).toHaveLength(0);
+  });
+
+  it('useAllVehicles sweeps vehicles', async () => {
+    handler = () => sweepPage([{ id: 'v1', name: 'Xe 1' }]);
+    const hook = mount(() => useAllVehicles());
+
+    await waitFor(() => expect(hook.result.current.data).toEqual([{ id: 'v1', name: 'Xe 1' }]));
+  });
+});
+
+describe('useVehicleNameMap', () => {
+  it('derives the id -> name map from the vehicles sweep', async () => {
+    handler = () => sweepPage([{ id: 1, name: 'Xe A' }, { id: 'v2', name: 'Xe B' }]);
+    const hook = mount(() => useVehicleNameMap());
+
+    await waitFor(() => expect(hook.result.current.data).toEqual({ 1: 'Xe A', v2: 'Xe B' }));
+  });
+});
+
+describe('useResolvedStationNames', () => {
+  it('does not fetch for empty ids', () => {
+    const before = calls.length;
+    handler = () => sweepPage([{ id: 's1', name: 'One' }]);
+    const hook = mount(() => useResolvedStationNames([]));
+
+    expect(hook.result.current.loading).toBe(false);
+    expect(hook.result.current.data).toBeNull();
+    expect(calls.slice(before)).toHaveLength(0);
+  });
+
+  it('resolves names for wanted ids and omits unknown ones', async () => {
+    handler = (url) => {
+      const detail = url.match(/\/stations\/([^/?]+)/);
+      if (detail) {
+        return detail[1] === 's1'
+          ? { status: 200, body: { data: { id: 's1', name: 'One' } } }
+          : { status: 404, body: { message: 'missing' } };
+      }
+      return sweepPage([{ id: 's1', name: 'One' }, { id: 's2', name: 'Two' }]);
+    };
+    const hook = mount(() => useResolvedStationNames(['s1', 's9']));
+
+    await waitFor(() => expect(hook.result.current.data).toEqual({ s1: 'One' }));
+  });
+});

@@ -1,22 +1,16 @@
 import { useMemo } from 'react';
-import { useAsync } from '../../lib/useAsync.js';
-import {
-  fetchAllStations,
-  fetchAllVehicles,
-  priceRangeForVehicles,
-  resolveStationNames,
-  stationNameMap,
-} from '../catalog/stationCatalog.js';
+import { useAllStations, useAllVehicles, useResolvedStationNames } from '../catalog/useCatalog.js';
+import { priceRangeForVehicles, stationNameMap } from '../catalog/stationCatalog.js';
 
 // Shared landing catalog data: every vehicle, the station catalog, the
 // resolved station-name map, and the hero price range. One fetch feeds
 // Hero, VehiclesSection, HowSection and PricingSection; sections stay
 // presentational and receive plain state.
 export function useLandingVehicles() {
-  const stationCatalogQuery = useAsync(({ signal }) => fetchAllStations({ signal }), []);
+  const stationCatalogQuery = useAllStations();
   const catalogStations = stationCatalogQuery.data ?? [];
 
-  const vehiclesQuery = useAsync(({ signal }) => fetchAllVehicles({ signal }), []);
+  const vehiclesQuery = useAllVehicles();
   const vehiclesState = {
     loading: vehiclesQuery.loading,
     data: vehiclesQuery.data ?? [],
@@ -35,12 +29,7 @@ export function useLandingVehicles() {
       vehiclesState.data.map((vehicle) => vehicle.current_station_id).filter(Boolean),
     )).filter((id) => !catalogStationNames[id]);
   }, [catalogStationNames, stationCatalogQuery.loading, vehiclesState.data, vehiclesState.loading]);
-  const missingStationKey = missingStationIds.join(',');
-  const missingNamesQuery = useAsync(
-    ({ signal }) => resolveStationNames(missingStationIds, { signal }),
-    [missingStationKey],
-    { enabled: missingStationIds.length > 0 },
-  );
+  const missingNamesQuery = useResolvedStationNames(missingStationIds);
   const missingNamesData = missingNamesQuery.data;
 
   const stationNames = useMemo(
