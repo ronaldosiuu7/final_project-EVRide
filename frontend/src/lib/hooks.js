@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export function useDebouncedValue(value, delay = 300) {
   const [debounced, setDebounced] = useState(value);
@@ -9,43 +9,67 @@ export function useDebouncedValue(value, delay = 300) {
   return debounced;
 }
 
-export function useReveal() {
+// ⌘K / Ctrl+K focuses the element behind the ref (search boxes advertise
+// the shortcut with a kbd hint). One implementation for every surface that
+// currently hand-listens: navbar search, customer map search. The ref may
+// hold a single element or an array of candidate elements (e.g. desktop
+// bar + mobile drawer inputs) — the first visible one wins.
+export function useModKeyFocus(ref) {
   useEffect(() => {
-    const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entries) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          entry.target.setAttribute('data-revealed', '');
-          observer.unobserve(entry.target);
-        }
-      });
-    }, { rootMargin: '0px 0px -6% 0px', threshold: 0.01 });
-
-    const observeNew = () => {
-      const elements = document.querySelectorAll('[data-reveal]:not([data-revealed])');
-      elements.forEach((element) => {
-        if (observer) observer.observe(element);
-        else element.setAttribute('data-revealed', '');
-      });
+    const onKeyDown = (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() !== 'k') return;
+      const current = ref.current;
+      const target = Array.isArray(current)
+        ? current.find((el) => el && el.getClientRects().length > 0)
+        : current;
+      if (!target) return;
+      event.preventDefault();
+      target.focus();
+      target.select?.();
     };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [ref]);
+}
 
-    // Let the browser paint the hidden frame before the observer reveals anything.
-    let initRaf2 = 0;
-    const initRaf1 = requestAnimationFrame(() => { initRaf2 = requestAnimationFrame(observeNew); });
-    let frame = 0;
-    const schedule = () => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => { frame = 0; observeNew(); });
-    };
-    // Sections may mount after async data arrives (or after auth state changes).
-    const mutations = new MutationObserver(schedule);
-    mutations.observe(document.querySelector('.landing') || document.body, { childList: true, subtree: true });
+const SCRAMBLE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
-    return () => {
-      cancelAnimationFrame(initRaf1);
-      if (initRaf2) cancelAnimationFrame(initRaf2);
-      if (frame) cancelAnimationFrame(frame);
-      observer?.disconnect();
-      mutations.disconnect();
-    };
+// Text-scramble effect (Motion Primitives defaults: 40ms/step, 20 frames):
+// reveals the text left-to-right with random chars ahead of the front.
+// Array.from iterates code points, so Vietnamese diacritics never split.
+// `start()` replays the scramble; it locks to the final text and cleans up
+// on unmount. Callers gate on reduced-motion themselves.
+export function useScramble(text, { speedMs = 40, frames = 20 } = {}) {
+  const [current, setCurrent] = useState(text);
+  const timerRef = useRef(null);
+  const frameRef = useRef(0);
+
+  useEffect(() => { setCurrent(text); }, [text]);
+
+  const start = useCallback(() => {
+    if (timerRef.current !== null) return;
+    frameRef.current = 0;
+    timerRef.current = window.setInterval(() => {
+      frameRef.current += 1;
+      if (frameRef.current >= frames) {
+        window.clearInterval(timerRef.current);
+        timerRef.current = null;
+        setCurrent(text);
+        return;
+      }
+      const chars = Array.from(text);
+      const progress = frameRef.current / frames;
+      setCurrent(chars.map((ch, i) => {
+        if (ch === ' ') return ' ';
+        if (progress * chars.length > i) return ch;
+        return SCRAMBLE_CHARS[Math.floor(Math.random() * SCRAMBLE_CHARS.length)];
+      }).join(''));
+    }, speedMs);
+  }, [text, speedMs, frames]);
+
+  useEffect(() => () => {
+    if (timerRef.current !== null) window.clearInterval(timerRef.current);
   }, []);
+
+  return { text: current, start };
 }

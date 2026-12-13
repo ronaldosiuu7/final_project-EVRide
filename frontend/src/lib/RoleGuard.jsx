@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from './auth.jsx';
 import { Icon } from './icons.jsx';
+import '../styles/status.css';
 
 /**
  * Route guard shared by the customer (/app) and admin (/admin) surfaces.
@@ -14,11 +15,9 @@ import { Icon } from './icons.jsx';
  */
 function SessionSkeleton() {
   return (
-    <div className="customer-app">
-      <div className="customer-session-loading" role="status" aria-live="polite">
-        <span className="customer-session-spinner"><Icon name="refresh" size={24} /></span>
-        <p>Đang khôi phục phiên của bạn…</p>
-      </div>
+    <div className="route-loading" role="status" aria-live="polite">
+      <span className="route-spinner"><Icon name="refresh" size={24} /></span>
+      <p>Đang khôi phục phiên của bạn…</p>
     </div>
   );
 }
@@ -30,6 +29,7 @@ export default function RoleGuard({
   loginMessage,
   loginSuccess,
   returnToPrefix,
+  forbiddenTo = '/403',
   restoringFallback,
   children,
 }) {
@@ -57,9 +57,9 @@ export default function RoleGuard({
     }
     if (status === 'authenticated' && user?.role && !allow(user)) {
       showNotice(forbiddenMessage);
-      navigate('/403', { replace: true });
+      navigate(forbiddenTo, { replace: true });
     }
-  }, [status, user?.role, location.pathname, location.search, allow, forbiddenMessage, anonymousAction, loginMessage, loginSuccess, returnToPrefix, setReturnTo, openAuth, showNotice, navigate]);
+  }, [status, user?.role, location.pathname, location.search, allow, forbiddenMessage, anonymousAction, loginMessage, loginSuccess, returnToPrefix, forbiddenTo, setReturnTo, openAuth, showNotice, navigate]);
 
   if (status === 'idle' || status === 'restoring') return restoringFallback ?? <SessionSkeleton />;
   if (status !== 'authenticated' || !allow(user)) return null;

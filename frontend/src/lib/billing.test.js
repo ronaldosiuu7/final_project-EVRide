@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { formatMoney } from './format.js';
 import {
   buildInvoiceBreakdown,
   buildQuoteBreakdown,
@@ -8,6 +9,7 @@ import {
   estimateFareVnd,
   extraMinutesFromElapsedSeconds,
   extraMinutesFromMinutes,
+  promoDiscountLabel,
 } from './billing.js';
 
 // Characterisation tests: expectations copied from the pre-collapse
@@ -183,5 +185,14 @@ describe('buildQuoteBreakdown', () => {
     expect(items[0].amount).toBeUndefined();
     expect(buildQuoteBreakdown(null)).toEqual([]);
     expect(buildQuoteBreakdown(undefined)).toEqual([]);
+  });
+});
+
+describe('promoDiscountLabel', () => {
+  it('formats percentage and fixed-amount promos, empty without a promo', () => {
+    expect(promoDiscountLabel(null)).toBe('');
+    expect(promoDiscountLabel({ discount_type: 'PERCENTAGE', discount_value: '15' })).toBe('Giảm 15%');
+    expect(promoDiscountLabel({ discount_type: 'FIXED_AMOUNT', discount_value: 20000 }))
+      .toBe(`Giảm ${formatMoney(20000)}`);
   });
 });

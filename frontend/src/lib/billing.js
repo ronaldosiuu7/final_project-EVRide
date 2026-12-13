@@ -1,3 +1,5 @@
+import { formatMoney } from './format.js';
+
 // Billing derivation: the single pure home for fare maths that mirrors the
 // server quote in backend rentals.py `_quote_financials` — first-30-minutes
 // flat fee + ceil(extra minutes) x per-minute price, minus voucher/discount —
@@ -128,4 +130,13 @@ const QUOTE_LINE_ITEMS = [
 export function buildQuoteBreakdown(quote) {
   if (!quote) return [];
   return QUOTE_LINE_ITEMS.map(([key, label, kind]) => ({ key, label, amount: quote[key], kind }));
+}
+
+// Promotion discount summary shared by the wallet and overview surfaces
+// (previously copy-pasted into both pages).
+export function promoDiscountLabel(promo) {
+  if (!promo) return '';
+  return promo.discount_type === 'PERCENTAGE'
+    ? `Giảm ${Number(promo.discount_value)}%`
+    : `Giảm ${formatMoney(promo.discount_value)}`;
 }

@@ -6,8 +6,6 @@ import {
   BatteryMeter,
   EmptyState,
   ErrorState,
-  FaqSourcePanel,
-  faqSourceIdFromUrl,
   formatStationOperatingHours,
   isLowBattery,
   LOW_BATTERY_PERCENT,
@@ -17,6 +15,7 @@ import {
   StationVehicleBadge,
   ToneBadge,
 } from './primitives.jsx';
+import { FaqSourcePanel, faqSourceIdFromUrl } from './faqSource.jsx';
 
 describe('primitives (shared UI kit)', () => {
   afterEach(() => cleanup());

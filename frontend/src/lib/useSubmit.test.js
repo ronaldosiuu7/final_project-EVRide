@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { useSubmit } from './useSubmit.js';
+import { useFocusFirstError, useSubmit } from './useSubmit.js';
 
 function fieldError(message = 'Lỗi trường.') {
   const error = new Error(message);
@@ -97,5 +97,45 @@ describe('useSubmit', () => {
 
     act(() => { result.current.setFormError('Nhập số tiền hợp lệ.'); });
     expect(result.current.formError).toBe('Nhập số tiền hợp lệ.');
+  });
+});
+
+describe('useFocusFirstError', () => {
+  function fakeRef() {
+    return { current: { focus: vi.fn() } };
+  }
+
+  it('focuses the first errored field with a ref once idle', () => {
+    const emailRef = fakeRef();
+    const passwordRef = fakeRef();
+    const refs = { email: emailRef, password: passwordRef };
+    const { rerender } = renderHook(
+      ({ errors, busy }) => useFocusFirstError(errors, busy, refs),
+      { initialProps: { errors: {}, busy: false } },
+    );
+    rerender({ errors: { password: 'Sai mật khẩu.', email: 'Sai email.' }, busy: false });
+    expect(passwordRef.current.focus).toHaveBeenCalledTimes(1);
+    expect(emailRef.current.focus).not.toHaveBeenCalled();
+  });
+
+  it('waits while busy, then focuses when the submit settles', () => {
+    const nameRef = fakeRef();
+    const { rerender } = renderHook(
+      ({ errors, busy }) => useFocusFirstError(errors, busy, { name: nameRef }),
+      { initialProps: { errors: { name: 'Thiếu tên.' }, busy: true } },
+    );
+    expect(nameRef.current.focus).not.toHaveBeenCalled();
+    rerender({ errors: { name: 'Thiếu tên.' }, busy: false });
+    expect(nameRef.current.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips errored fields without refs', () => {
+    const onlyRef = fakeRef();
+    const { rerender } = renderHook(
+      ({ errors }) => useFocusFirstError(errors, false, { present: onlyRef }),
+      { initialProps: { errors: {} } },
+    );
+    rerender({ errors: { missing: 'Lỗi.', present: 'Lỗi.' } });
+    expect(onlyRef.current.focus).toHaveBeenCalledTimes(1);
   });
 });

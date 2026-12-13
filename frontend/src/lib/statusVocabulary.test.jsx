@@ -1,19 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import {
-  DOCUMENT_STATUS_LABELS,
-  DOCUMENT_STATUS_TONE,
-  DOCUMENT_TYPE_LABELS,
   DOCUMENT_TYPES,
-  RENTAL_STATUS_LABELS,
-  RENTAL_STATUS_TONE,
-  TICKET_STATUS_LABELS,
-  TICKET_STATUS_TONE,
-  VEHICLE_STATUS_LABELS,
-  WALLET_CREDIT_TYPES,
-  WALLET_TRANSACTION_STATUS_LABELS,
-  WALLET_TRANSACTION_STATUS_TONE,
-  WALLET_TRANSACTION_TYPE_LABELS,
   isCreditWalletTransactionType,
   labelForDocumentStatus,
   labelForDocumentType,
@@ -23,15 +11,13 @@ import {
   labelForWalletTransactionStatus,
   labelForWalletTransactionType,
   resolveStatus,
-  toneForDocumentStatus,
-  toneForRentalStatus,
-  toneForTicketStatus,
-  toneForWalletTransactionStatus,
 } from './statusVocabulary.js';
 
 // Characterisation tables: exact strings/tones previously hard-coded on
 // WalletPage, SupportPage, ProfilePage, HistoryPage and the catalog.
-// If a row here changes, a visible string changed.
+// If a row here changes, a visible string changed. Assertions go through
+// the public helpers only (labelFor* / resolveStatus) — the raw tables
+// and their projections are module internals, not contract.
 const RENTAL_TABLE = [
   ['RESERVED', 'Đang giữ xe', 'warning'],
   ['IN_RENT', 'Đang thuê', 'info'],
@@ -74,55 +60,41 @@ const DOCUMENT_STATUS_TABLE = [
 ];
 
 const VEHICLE_TABLE = [
-  ['AVAILABLE', 'Sẵn sàng'],
-  ['RESERVED', 'Đã giữ xe'],
-  ['IN_RENT', 'Đang thuê'],
-  ['RETURN_PENDING', 'Chờ trả xe'],
-  ['MAINTENANCE', 'Đang bảo trì'],
-  ['INCIDENT_PENDING', 'Sự cố chờ xử lý'],
+  ['AVAILABLE', 'Sẵn sàng', 'success'],
+  ['RESERVED', 'Đã giữ xe', 'warning'],
+  ['IN_RENT', 'Đang thuê', 'info'],
+  ['RETURN_PENDING', 'Chờ trả xe', 'warning'],
+  ['MAINTENANCE', 'Đang bảo trì', 'warning'],
+  ['INCIDENT_PENDING', 'Sự cố chờ xử lý', 'danger'],
 ];
 
 describe('rental vocabulary', () => {
   it.each(RENTAL_TABLE)('%s -> %s / %s', (status, label, tone) => {
     expect(labelForRentalStatus(status)).toBe(label);
-    expect(toneForRentalStatus(status)).toBe(tone);
-    expect(RENTAL_STATUS_LABELS[status]).toBe(label);
-    expect(RENTAL_STATUS_TONE[status]).toBe(tone);
     expect(resolveStatus('rental', status)).toEqual({ label, tone });
-  });
-
-  it('owns exactly the nine rental statuses, no more', () => {
-    expect(Object.keys(RENTAL_STATUS_LABELS)).toEqual(RENTAL_TABLE.map(([s]) => s));
-    expect(Object.keys(RENTAL_STATUS_TONE)).toEqual(RENTAL_TABLE.map(([s]) => s));
   });
 });
 
 describe('wallet transaction vocabulary', () => {
   it.each(WALLET_STATUS_TABLE)('status %s -> %s / %s', (status, label, tone) => {
     expect(labelForWalletTransactionStatus(status)).toBe(label);
-    expect(toneForWalletTransactionStatus(status)).toBe(tone);
-    expect(WALLET_TRANSACTION_STATUS_LABELS[status]).toBe(label);
-    expect(WALLET_TRANSACTION_STATUS_TONE[status]).toBe(tone);
     expect(resolveStatus('walletTransaction', status)).toEqual({ label, tone });
   });
 
   it.each(WALLET_TYPE_TABLE)('type %s -> %s (credit=%s)', (type, label, credit) => {
     expect(labelForWalletTransactionType(type)).toBe(label);
-    expect(WALLET_TRANSACTION_TYPE_LABELS[type]).toBe(label);
     expect(isCreditWalletTransactionType(type)).toBe(credit);
   });
 
-  it('owns exactly the credited type set', () => {
-    expect([...WALLET_CREDIT_TYPES].sort()).toEqual(['COMPENSATION_REFUND', 'RENTAL_REFUND', 'TOPUP']);
+  it('credits exactly the topup/refund types', () => {
+    expect(WALLET_TYPE_TABLE.filter(([, , credit]) => credit).map(([type]) => type).sort())
+      .toEqual(['COMPENSATION_REFUND', 'RENTAL_REFUND', 'TOPUP']);
   });
 });
 
 describe('ticket vocabulary', () => {
   it.each(TICKET_TABLE)('%s -> %s / %s', (status, label, tone) => {
     expect(labelForTicketStatus(status)).toBe(label);
-    expect(toneForTicketStatus(status)).toBe(tone);
-    expect(TICKET_STATUS_LABELS[status]).toBe(label);
-    expect(TICKET_STATUS_TONE[status]).toBe(tone);
     expect(resolveStatus('ticket', status)).toEqual({ label, tone });
   });
 });
@@ -130,9 +102,6 @@ describe('ticket vocabulary', () => {
 describe('document vocabulary', () => {
   it.each(DOCUMENT_STATUS_TABLE)('%s -> %s / %s', (status, label, tone) => {
     expect(labelForDocumentStatus(status)).toBe(label);
-    expect(toneForDocumentStatus(status)).toBe(tone);
-    expect(DOCUMENT_STATUS_LABELS[status]).toBe(label);
-    expect(DOCUMENT_STATUS_TONE[status]).toBe(tone);
     expect(resolveStatus('document', status)).toEqual({ label, tone });
   });
 
@@ -142,34 +111,27 @@ describe('document vocabulary', () => {
       { value: 'PASSPORT', label: 'Hộ chiếu' },
       { value: 'DRIVER_LICENSE', label: 'Bằng lái' },
     ]);
-    expect(DOCUMENT_TYPE_LABELS).toEqual({ CCCD: 'CCCD', PASSPORT: 'Hộ chiếu', DRIVER_LICENSE: 'Bằng lái' });
     expect(labelForDocumentType('PASSPORT')).toBe('Hộ chiếu');
   });
 });
 
 describe('vehicle vocabulary', () => {
-  it.each(VEHICLE_TABLE)('%s -> %s', (status, label) => {
+  it.each(VEHICLE_TABLE)('%s -> %s / %s', (status, label, tone) => {
     expect(labelForVehicleStatus(status)).toBe(label);
-    expect(VEHICLE_STATUS_LABELS[status]).toBe(label);
-    expect(resolveStatus('vehicle', status)).toEqual({ label, tone: 'neutral' });
-  });
-
-  it('owns exactly the six vehicle labels (no invented RENTED/STOLEN rows)', () => {
-    expect(Object.keys(VEHICLE_STATUS_LABELS)).toEqual(VEHICLE_TABLE.map(([s]) => s));
+    expect(resolveStatus('vehicle', status)).toEqual({ label, tone });
   });
 });
 
 describe('unknown-status fallbacks (the old per-page inline fallbacks)', () => {
   const helpers = [
-    ['rental', labelForRentalStatus, toneForRentalStatus],
-    ['walletTransaction', labelForWalletTransactionStatus, toneForWalletTransactionStatus],
-    ['ticket', labelForTicketStatus, toneForTicketStatus],
-    ['document', labelForDocumentStatus, toneForDocumentStatus],
+    ['rental', labelForRentalStatus],
+    ['walletTransaction', labelForWalletTransactionStatus],
+    ['ticket', labelForTicketStatus],
+    ['document', labelForDocumentStatus],
   ];
 
-  it.each(helpers)('%s: raw label, neutral tone', (domain, labelFor, toneFor) => {
+  it.each(helpers)('%s: raw label, neutral tone', (domain, labelFor) => {
     expect(labelFor('SOME_FUTURE_STATUS')).toBe('SOME_FUTURE_STATUS');
-    expect(toneFor('SOME_FUTURE_STATUS')).toBe('neutral');
     expect(resolveStatus(domain, 'SOME_FUTURE_STATUS')).toEqual({ label: 'SOME_FUTURE_STATUS', tone: 'neutral' });
   });
 

@@ -24,10 +24,6 @@ function readStoredTheme() {
   }
 }
 
-function resolveTheme(theme) {
-  return theme === 'system' ? (systemPrefersDark() ? 'dark' : 'light') : theme;
-}
-
 function applyResolvedTheme(resolvedTheme) {
   const root = document.documentElement;
   root.dataset.theme = resolvedTheme;

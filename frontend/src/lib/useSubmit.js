@@ -48,3 +48,18 @@ export function useSubmit(action, { onSuccess, messageForError } = {}) {
 
   return { busy, fieldErrors, formError, submit, clearFieldError, setFieldErrors, setFormError };
 }
+
+// Focus-on-error companion to useSubmit: when field errors land (client
+// validation sets them while idle; server errors land as busy clears),
+// move focus to the first errored field that has a ref. `refsMap` maps
+// field name -> ref object. Replaces the per-form focus effects that
+// ProfilePage/SupportPage used to hand-roll three times.
+export function useFocusFirstError(fieldErrors, busy, refsMap) {
+  useEffect(() => {
+    if (busy || !fieldErrors || !Object.keys(fieldErrors).length) return;
+    const first = Object.keys(fieldErrors).find((key) => refsMap?.[key]?.current);
+    refsMap?.[first]?.current?.focus();
+    // refsMap is a fresh object per render by design; fieldErrors identity
+    // + busy are the meaningful triggers.
+  }, [fieldErrors, busy]);
+}

@@ -7,20 +7,11 @@
 // verified against the backend CHECK constraints (backend/app/models.py)
 // and the strings/tones previously hard-coded on the pages. Do not invent
 // statuses or wording here without a matching backend/frontend usage.
-// Vehicle is label-only: no owned surface badged a vehicle tone
-// (landing/map show the label as text), so its entries carry no tone and
-// resolveStatus falls back to 'neutral' if ever badged.
-
-function labelsOf(table) {
-  return Object.fromEntries(Object.entries(table).map(([status, entry]) => [status, entry.label]));
-}
-
-function tonesOf(table) {
-  return Object.fromEntries(Object.entries(table).map(([status, entry]) => [status, entry.tone]));
-}
+// Vehicle carries a tone like every other domain: the admin surface
+// badges vehicle status, and resolveStatus is the one door for it.
 
 // Rental (backend RentalStatus; previously owned by rentalLifecycle.js).
-export const RENTAL_STATUSES = {
+const RENTAL_STATUSES = {
   RESERVED: { label: 'Đang giữ xe', tone: 'warning' },
   IN_RENT: { label: 'Đang thuê', tone: 'info' },
   RETURN_PENDING: { label: 'Chờ nhân viên tiếp nhận', tone: 'warning' },
@@ -33,7 +24,7 @@ export const RENTAL_STATUSES = {
 };
 
 // Wallet transaction status (backend ck_wallet_transactions_status).
-export const WALLET_TRANSACTION_STATUSES = {
+const WALLET_TRANSACTION_STATUSES = {
   PENDING: { label: 'Đang xử lý', tone: 'warning' },
   SUCCESS: { label: 'Thành công', tone: 'success' },
   FAILED: { label: 'Thất bại', tone: 'danger' },
@@ -42,7 +33,7 @@ export const WALLET_TRANSACTION_STATUSES = {
 // Wallet transaction type (backend ck_wallet_transactions_type; no tone —
 // types render as content text, not badges). Credit types display with a
 // leading '+', the rest with '−' on WalletPage.
-export const WALLET_TRANSACTION_TYPE_LABELS = {
+const WALLET_TRANSACTION_TYPE_LABELS = {
   TOPUP: 'Nạp tiền',
   WITHDRAW: 'Rút tiền',
   RENTAL_PAYMENT: 'Thanh toán thuê',
@@ -52,10 +43,10 @@ export const WALLET_TRANSACTION_TYPE_LABELS = {
   COMPENSATION_REFUND: 'Hoàn bồi thường',
 };
 
-export const WALLET_CREDIT_TYPES = new Set(['TOPUP', 'RENTAL_REFUND', 'COMPENSATION_REFUND']);
+const WALLET_CREDIT_TYPES = new Set(['TOPUP', 'RENTAL_REFUND', 'COMPENSATION_REFUND']);
 
 // Support ticket (backend ck_support_tickets_status).
-export const TICKET_STATUSES = {
+const TICKET_STATUSES = {
   OPEN: { label: 'Mở', tone: 'warning' },
   IN_PROGRESS: { label: 'Đang xử lý', tone: 'info' },
   RESOLVED: { label: 'Đã giải quyết', tone: 'success' },
@@ -63,7 +54,7 @@ export const TICKET_STATUSES = {
 };
 
 // User document (backend verified_status + document_type constraints).
-export const DOCUMENT_STATUSES = {
+const DOCUMENT_STATUSES = {
   PENDING: { label: 'Chờ duyệt', tone: 'warning' },
   VERIFIED: { label: 'Đã xác minh', tone: 'success' },
   REJECTED: { label: 'Bị từ chối', tone: 'danger' },
@@ -75,27 +66,17 @@ export const DOCUMENT_TYPES = [
   { value: 'DRIVER_LICENSE', label: 'Bằng lái' },
 ];
 
-// Vehicle (frontend catalog vocabulary; RENTED arrives aliased as IN_RENT
-// upstream in adminData, so this map intentionally keeps IN_RENT).
-export const VEHICLE_STATUSES = {
-  AVAILABLE: { label: 'Sẵn sàng' },
-  RESERVED: { label: 'Đã giữ xe' },
-  IN_RENT: { label: 'Đang thuê' },
-  RETURN_PENDING: { label: 'Chờ trả xe' },
-  MAINTENANCE: { label: 'Đang bảo trì' },
-  INCIDENT_PENDING: { label: 'Sự cố chờ xử lý' },
+// Vehicle (frontend catalog vocabulary).
+const VEHICLE_STATUSES = {
+  AVAILABLE: { label: 'Sẵn sàng', tone: 'success' },
+  RESERVED: { label: 'Đã giữ xe', tone: 'warning' },
+  IN_RENT: { label: 'Đang thuê', tone: 'info' },
+  RETURN_PENDING: { label: 'Chờ trả xe', tone: 'warning' },
+  MAINTENANCE: { label: 'Đang bảo trì', tone: 'warning' },
+  INCIDENT_PENDING: { label: 'Sự cố chờ xử lý', tone: 'danger' },
 };
 
-export const RENTAL_STATUS_LABELS = labelsOf(RENTAL_STATUSES);
-export const RENTAL_STATUS_TONE = tonesOf(RENTAL_STATUSES);
-export const WALLET_TRANSACTION_STATUS_LABELS = labelsOf(WALLET_TRANSACTION_STATUSES);
-export const WALLET_TRANSACTION_STATUS_TONE = tonesOf(WALLET_TRANSACTION_STATUSES);
-export const TICKET_STATUS_LABELS = labelsOf(TICKET_STATUSES);
-export const TICKET_STATUS_TONE = tonesOf(TICKET_STATUSES);
-export const DOCUMENT_STATUS_LABELS = labelsOf(DOCUMENT_STATUSES);
-export const DOCUMENT_STATUS_TONE = tonesOf(DOCUMENT_STATUSES);
-export const DOCUMENT_TYPE_LABELS = Object.fromEntries(DOCUMENT_TYPES.map((type) => [type.value, type.label]));
-export const VEHICLE_STATUS_LABELS = labelsOf(VEHICLE_STATUSES);
+const DOCUMENT_TYPE_LABELS = Object.fromEntries(DOCUMENT_TYPES.map((type) => [type.value, type.label]));
 
 const STATUS_TABLES = {
   rental: RENTAL_STATUSES,
@@ -117,16 +98,8 @@ export function labelForRentalStatus(status) {
   return RENTAL_STATUSES[status]?.label ?? status;
 }
 
-export function toneForRentalStatus(status) {
-  return RENTAL_STATUSES[status]?.tone || 'neutral';
-}
-
 export function labelForWalletTransactionStatus(status) {
   return WALLET_TRANSACTION_STATUSES[status]?.label ?? status;
-}
-
-export function toneForWalletTransactionStatus(status) {
-  return WALLET_TRANSACTION_STATUSES[status]?.tone || 'neutral';
 }
 
 export function labelForWalletTransactionType(type) {
@@ -141,16 +114,8 @@ export function labelForTicketStatus(status) {
   return TICKET_STATUSES[status]?.label ?? status;
 }
 
-export function toneForTicketStatus(status) {
-  return TICKET_STATUSES[status]?.tone || 'neutral';
-}
-
 export function labelForDocumentStatus(status) {
   return DOCUMENT_STATUSES[status]?.label ?? status;
-}
-
-export function toneForDocumentStatus(status) {
-  return DOCUMENT_STATUSES[status]?.tone || 'neutral';
 }
 
 export function labelForDocumentType(type) {
@@ -159,5 +124,5 @@ export function labelForDocumentType(type) {
 
 // Preserves stationCatalog's original fallback chain exactly.
 export function labelForVehicleStatus(status) {
-  return VEHICLE_STATUS_LABELS[status] || status || '';
+  return VEHICLE_STATUSES[status]?.label || status || '';
 }

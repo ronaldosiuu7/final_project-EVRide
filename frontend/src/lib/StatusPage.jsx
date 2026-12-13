@@ -1,26 +1,31 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth, isCustomer } from './auth.jsx';
+import { useSession, isCustomer, isStaffOrManager } from './auth.jsx';
 import { Icon } from './icons.jsx';
+import '../styles/status.css';
 
 /**
  * Standalone status presenter for /403 and *. Both former pages carried the
- * identical actions block (home link, plus the customer link when signed in
- * as a customer), so actions stay owned here — only code/title/text vary
- * per route, supplied by the caller.
+ * identical actions block (home link, plus the surface link matching the
+ * signed-in role), so actions stay owned here — only code/title/text vary
+ * per route, supplied by the caller. Styled by status.css (not the
+ * customer sheet) so error pages work on every route.
  */
 export default function StatusPage({ code, title, text }) {
-  const { status, user } = useAuth();
+  const { status, user } = useSession();
   return (
-    <div className="customer-app">
-      <div className="customer-status-page">
-        <span className="customer-status-code">{code}</span>
+    <div className="status-page">
+      <div className="status-shell">
+        <span className="status-code">{code}</span>
         <h1>{title}</h1>
         <p>{text}</p>
-        <div className="customer-status-actions">
-          <Link className="customer-primary-link" to="/"><Icon name="home" size={17} /> Về Landing Page</Link>
+        <div className="status-actions">
+          <Link className="status-link-primary" to="/"><Icon name="home" size={17} /> Về Landing Page</Link>
           {status === 'authenticated' && isCustomer(user) && (
-            <Link className="customer-secondary-link" to="/app">Vào Tài khoản của tôi</Link>
+            <Link className="status-link-secondary" to="/app">Vào Tài khoản của tôi</Link>
+          )}
+          {status === 'authenticated' && isStaffOrManager(user) && (
+            <Link className="status-link-secondary" to="/admin">Vào khu vực quản trị</Link>
           )}
         </div>
       </div>

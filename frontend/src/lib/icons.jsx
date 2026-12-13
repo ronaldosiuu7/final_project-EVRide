@@ -50,7 +50,10 @@ const paths = {
 
 export function Icon({ name, size = 20, className = '', title }) {
   const content = paths[name];
-  if (!content) return null;
+  if (!content) {
+    if (import.meta.env?.DEV) console.warn(`Icon: unknown name "${name}"`);
+    return null;
+  }
   return (
     <svg
       className={`icon ${className}`}
