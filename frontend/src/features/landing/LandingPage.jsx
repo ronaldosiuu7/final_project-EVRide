@@ -1,21 +1,43 @@
 import React, { useCallback, useState } from 'react';
-import '../../styles/landing.css';
-import { useReveal } from '../../lib/hooks.js';
+// Landing styles, split by section. Import order is cascade order —
+// preserved from the former single landing.css.
+import '../../styles/landing/landing-base.css';
+import '../../styles/landing/landing-hero.css';
+import '../../styles/landing/landing-cards.css';
+import '../../styles/landing/landing-marquee.css';
+import '../../styles/landing/landing-walkthrough.css';
+import '../../styles/landing/landing-values.css';
+import '../../styles/landing/landing-closing.css';
+import '../../styles/landing/landing-pricing.css';
+import '../../styles/landing/landing-promotions.css';
+import '../../styles/landing/landing-faq.css';
+import '../../styles/landing/landing-reveal.css';
+import '../../styles/landing/landing-navbar.css';
+import '../../styles/landing/landing-responsive.css';
+import '../../styles/landing/landing-dark.css';
+import { useReveal } from './useReveal.js';
 import Navbar from './Navbar.jsx';
 import Hero from './Hero.jsx';
 import { StationsExplorer } from './StationsSection.jsx';
 import StationDrawer from './StationDrawer.jsx';
 import VehiclesSection from './VehiclesSection.jsx';
-import { FaqSection, HowSection, LandingClosingFooter, PricingSection, PromotionsSection, ValueSection } from './ContentSections.jsx';
+import { HowSection } from './HowSection.jsx';
+import { ValueSection } from './ValueSection.jsx';
+import { LandingClosingFooter } from './ClosingFooter.jsx';
+import { PricingSection } from './PricingSection.jsx';
+import { PromotionsSection } from './PromotionsSection.jsx';
+import { FaqSection } from './FaqSection.jsx';
 import { useLandingVehicles } from './useLandingVehicles.js';
 
 export default function LandingPage() {
   const [stationId, setStationId] = useState(null);
+  // Navbar search lifts its submitted query here (prop state — the window
+  // CustomEvent bus between Navbar and StationsExplorer is gone).
+  const [stationQuery, setStationQuery] = useState('');
   const {
-    vehiclesState,
+    vehiclesQuery,
     catalogStations,
     stationNames,
-    priceRange,
     reloadVehicles,
   } = useLandingVehicles();
 
@@ -26,22 +48,17 @@ export default function LandingPage() {
   return (
     <div className="landing">
       <a className="skip-link" href="#main">Chuyển đến nội dung chính</a>
-      <Navbar />
+      <Navbar onSearch={setStationQuery} />
       <main id="main">
-        <Hero priceRange={priceRange} />
-        <StationsExplorer onOpenStation={setStationId} />
+        <Hero />
+        <StationsExplorer onOpenStation={setStationId} query={stationQuery} />
         <VehiclesSection
-          state={vehiclesState}
+          query={vehiclesQuery}
           stationNames={stationNames}
           onRetry={reloadVehicles}
         />
-        <HowSection stations={catalogStations} vehicles={vehiclesState.data} stationNames={stationNames} />
-        <PricingSection
-          vehicles={vehiclesState.data}
-          loading={vehiclesState.loading}
-          error={vehiclesState.error}
-          onRetry={reloadVehicles}
-        />
+        <HowSection stations={catalogStations} vehicles={vehiclesQuery.data ?? []} stationNames={stationNames} />
+        <PricingSection query={vehiclesQuery} onRetry={reloadVehicles} />
         <ValueSection />
         <PromotionsSection />
         <FaqSection />

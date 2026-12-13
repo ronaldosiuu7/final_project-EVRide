@@ -3,53 +3,92 @@ import { useNavigate } from 'react-router-dom';
 import { Overlay } from '../../lib/overlay.jsx';
 import { Icon } from '../../lib/icons.jsx';
 import { useAuth } from '../../lib/auth.jsx';
+import { useSubmit } from '../../lib/useSubmit.js';
+import { buildPixelDelays, PIXELS_COLS } from './authWipe.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const REGISTER_SUCCESS_BANNER = 'Đăng ký thành công. Vui lòng đăng nhập để tiếp tục.';
-
-// 20-column pixel grid sweeping bottom-to-top as ONE horizontal front.
-// Row count is derived from the measured card aspect ratio at success time
-// (17-22 rows, ~square cells). Delay depends on the row only:
-//   delay = ((rows - 1 - row) / rows) * WIPE_SWEEP_MS   (bottom row first)
-// plus a small hash jitter (0..WIPE_JITTER_MS, never column-correlated), so
-// pixels pop in a random ragged order while the front clearly rises.
-const PIXELS_COLS = 20;
-const WIPE_SWEEP_MS = 420;
-const WIPE_JITTER_MS = 36;
-function pixelHash(row, col) {
-  let h = (row * 374761393 + col * 668265263) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-function buildPixelDelays(rows) {
-  return Array.from({ length: PIXELS_COLS * rows }, (_, index) => {
-    const row = Math.floor(index / PIXELS_COLS);
-    const col = index % PIXELS_COLS;
-    return ((rows - 1 - row) / rows) * WIPE_SWEEP_MS + pixelHash(row, col) * WIPE_JITTER_MS;
-  });
-}
 
 export default function AuthModal() {
   const { modal, closeAuth, switchMode, signIn, signUp, showNotice, returnTo, setReturnTo } = useAuth();
   const navigate = useNavigate();
   const [values, setValues] = useState({ name: '', email: '', password: '' });
-  const [errors, setErrors] = useState({});
-  const [formError, setFormError] = useState('');
-  const [phase, setPhase] = useState('idle'); // idle | submitting | error | success_wipe | closing
+  // Banner notices carry their tone explicitly ({tone:'success'|'error',text});
+  // success is never detected by sniffing the message text.
+  const [banner, setBanner] = useState(null);
+  const [phase, setPhase] = useState('idle'); // idle | success_wipe | closing
   const [successText, setSuccessText] = useState('');
   const [successSub, setSuccessSub] = useState('');
   const [wipeRows, setWipeRows] = useState(20);
   const [showPassword, setShowPassword] = useState(false);
   const modalRef = useRef(null);
   const fieldRefs = useRef({});
-  const pendingBannerRef = useRef('');
+  const pendingBannerRef = useRef(null);
   const pendingFocusRef = useRef(null);
   const timersRef = useRef([]);
+
+  const isRegisterMode = modal.mode === 'register';
+  const authForm = useSubmit(
+    async () => {
+      if (isRegisterMode) {
+        const result = await signUp({ name: values.name.trim(), email: values.email.trim(), password: values.password });
+        return { type: 'register', result };
+      }
+      await signIn({ email: values.email.trim(), password: values.password });
+      return { type: 'login' };
+    },
+    {
+      onSuccess: (outcome) => {
+        if (outcome.type === 'register') {
+          if (outcome.result?.autoLogin) {
+            const notice = context?.success || 'Đã tạo tài khoản. Chọn trạm rồi bấm Giữ xe này để đặt xe.';
+            succeed('Tạo tài khoản xong', 'Tài khoản đã sẵn sàng để giữ xe.', () => completeAuth(notice));
+          } else {
+            succeed('Tạo tài khoản xong', 'Đăng nhập lại để tiếp tục.', () => {
+              pendingBannerRef.current = { tone: 'success', text: REGISTER_SUCCESS_BANNER };
+              switchMode('login');
+            });
+          }
+        } else {
+          const notice = context?.success || 'Đã đăng nhập. Chọn trạm rồi bấm Giữ xe này để đặt xe.';
+          succeed('Đăng nhập thành công', 'Đang vào tài khoản của bạn.', () => completeAuth(notice));
+        }
+      },
+      messageForError: (error, fields) => {
+        const visibleFields = isRegisterMode ? ['name', 'email', 'password'] : ['email', 'password'];
+        const visibleErrors = {};
+        // Backend validators may return raw English messages (email-validator);
+        // surface a plain Vietnamese message for the format case instead.
+        const localizeFieldError = (key, message) => (
+          key === 'email' && /email/i.test(message) ? 'Email chưa đúng định dạng.' : message
+        );
+        visibleFields.forEach((key) => { if (fields[key]) visibleErrors[key] = localizeFieldError(key, fields[key]); });
+        if (Object.keys(visibleErrors).length) {
+          authForm.setFieldErrors(visibleErrors);
+          pendingFocusRef.current = Object.keys(visibleErrors)[0];
+          return null;
+        }
+        if (isRegisterMode && (error?.status === 409 || error?.code === 'EMAIL_EXISTS')) {
+          authForm.setFieldErrors({ email: 'Email này đã có tài khoản. Đăng nhập hoặc dùng email khác.' });
+          pendingFocusRef.current = 'email';
+          return null;
+        }
+        if (error?.status === 401 && !isRegisterMode) {
+          pendingFocusRef.current = 'password';
+          return 'Email hoặc mật khẩu chưa đúng. Kiểm tra lại rồi thử lại.';
+        }
+        if (error?.status === 422) {
+          return 'Thông tin chưa hợp lệ. Kiểm tra lại các trường đã đánh dấu.';
+        }
+        return error?.message || 'Không thể hoàn tất. Vui lòng thử lại.';
+      },
+    },
+  );
 
   const mode = modal.mode;
   const isRegister = mode === 'register';
   const context = modal.context;
-  const busy = phase === 'submitting';
+  const busy = authForm.busy;
   const locked = busy || phase === 'success_wipe' || phase === 'closing';
   const wiping = phase === 'success_wipe' || phase === 'closing';
 
@@ -66,10 +105,10 @@ export default function AuthModal() {
       clearTimers();
       setPhase('idle');
       setValues({ name: '', email: '', password: '' });
-      setErrors({});
-      setFormError('');
+      authForm.setFieldErrors({});
+      setBanner(null);
       setShowPassword(false);
-      pendingBannerRef.current = '';
+      pendingBannerRef.current = null;
       pendingFocusRef.current = null;
     }
   }, [modal.open]);
@@ -77,10 +116,11 @@ export default function AuthModal() {
   useEffect(() => {
     if (!modal.open) return;
     setPhase('idle');
-    setErrors({});
-    setFormError(pendingBannerRef.current || '');
+    authForm.setFieldErrors({});
+    setBanner(pendingBannerRef.current);
     setShowPassword(false);
     if (pendingBannerRef.current) {
+      pendingBannerRef.current = null;
       setValues((current) => ({ ...current, password: '' }));
       pendingFocusRef.current = 'password';
     }
@@ -130,6 +170,7 @@ export default function AuthModal() {
   };
 
   const pixelDelays = useMemo(() => buildPixelDelays(wipeRows), [wipeRows]);
+  const displayBanner = banner ?? (authForm.formError ? { tone: 'error', text: authForm.formError } : null);
 
   const changeMode = (next) => {
     if (locked) return;
@@ -139,9 +180,8 @@ export default function AuthModal() {
 
   const change = (key) => (event) => {
     setValues((current) => ({ ...current, [key]: event.target.value }));
-    setErrors((current) => ({ ...current, [key]: undefined }));
-    setFormError((current) => (resultSuccess(current) ? current : ''));
-    setPhase((current) => (current === 'error' ? 'idle' : current));
+    authForm.setFieldErrors((current) => ({ ...current, [key]: undefined }));
+    setBanner((current) => (current?.tone === 'success' ? current : null));
   };
 
   const validate = () => {
@@ -154,63 +194,17 @@ export default function AuthModal() {
     return next;
   };
 
-  const submit = async (event) => {
+  const submit = (event) => {
     event.preventDefault();
-    if (locked) return;
+    if (locked) return undefined;
     const localErrors = validate();
     if (Object.keys(localErrors).length) {
-      setErrors(localErrors);
-      setPhase('error');
+      authForm.setFieldErrors(localErrors);
       fieldRefs.current[Object.keys(localErrors)[0]]?.focus();
-      return;
+      return undefined;
     }
-    setPhase('submitting');
-    setFormError('');
-    try {
-      if (isRegister) {
-        const result = await signUp({ name: values.name.trim(), email: values.email.trim(), password: values.password });
-        if (result?.autoLogin) {
-          const notice = context?.success || 'Đã tạo tài khoản. Chọn trạm rồi bấm Giữ xe này để đặt xe.';
-          succeed('Tạo tài khoản xong', 'Tài khoản đã sẵn sàng để giữ xe.', () => completeAuth(notice));
-        } else {
-          succeed('Tạo tài khoản xong', 'Đăng nhập lại để tiếp tục.', () => {
-            pendingBannerRef.current = REGISTER_SUCCESS_BANNER;
-            switchMode('login');
-          });
-        }
-      } else {
-        await signIn({ email: values.email.trim(), password: values.password });
-        const notice = context?.success || 'Đã đăng nhập. Chọn trạm rồi bấm Giữ xe này để đặt xe.';
-        succeed('Đăng nhập thành công', 'Đang vào tài khoản của bạn.', () => completeAuth(notice));
-      }
-    } catch (error) {
-      setPhase('error');
-      const fieldErrors = error?.fieldErrors ?? {};
-      const visibleFields = isRegister ? ['name', 'email', 'password'] : ['email', 'password'];
-      const visibleErrors = {};
-      // Backend validators may return raw English messages (email-validator);
-      // surface a plain Vietnamese message for the format case instead.
-      const localizeFieldError = (key, message) => (
-        key === 'email' && /email/i.test(message) ? 'Email chưa đúng định dạng.' : message
-      );
-      visibleFields.forEach((key) => { if (fieldErrors[key]) visibleErrors[key] = localizeFieldError(key, fieldErrors[key]); });
-      if (Object.keys(visibleErrors).length) {
-        setErrors(visibleErrors);
-        pendingFocusRef.current = Object.keys(visibleErrors)[0];
-      } else if (isRegister && (error?.status === 409 || error?.code === 'EMAIL_EXISTS')) {
-        setErrors({ email: 'Email này đã có tài khoản. Đăng nhập hoặc dùng email khác.' });
-        pendingFocusRef.current = 'email';
-      } else if (error?.status === 401 && !isRegister) {
-        setFormError('Email hoặc mật khẩu chưa đúng. Kiểm tra lại rồi thử lại.');
-        pendingFocusRef.current = 'password';
-      } else if (error?.status === 422) {
-        setFormError('Thông tin chưa hợp lệ. Kiểm tra lại các trường đã đánh dấu.');
-      } else {
-        setFormError(error?.message || 'Không thể hoàn tất. Vui lòng thử lại.');
-      }
-    } finally {
-      setPhase((current) => (current === 'submitting' ? 'idle' : current));
-    }
+    setBanner(null);
+    return authForm.submit();
   };
 
   const inputProps = (key) => ({
@@ -219,8 +213,8 @@ export default function AuthModal() {
     name: key,
     value: values[key],
     onChange: change(key),
-    'aria-invalid': Boolean(errors[key]),
-    'aria-describedby': errors[key] ? `auth-${key}-error` : undefined,
+    'aria-invalid': Boolean(authForm.fieldErrors[key]),
+    'aria-describedby': authForm.fieldErrors[key] ? `auth-${key}-error` : undefined,
     className: 'form-input',
     disabled: locked,
   });
@@ -256,14 +250,14 @@ export default function AuthModal() {
             <div className="form-field">
               <label className="form-label" htmlFor="auth-name">Họ tên</label>
               <input {...inputProps('name')} type="text" autoComplete="name" placeholder="Nguyễn Văn A…" spellCheck="false" />
-              {errors.name && <span className="form-error" id="auth-name-error">{errors.name}</span>}
+              {authForm.fieldErrors.name && <span className="form-error" id="auth-name-error">{authForm.fieldErrors.name}</span>}
             </div>
           )}
 
           <div className="form-field">
             <label className="form-label" htmlFor="auth-email">Email</label>
             <input {...inputProps('email')} type="email" inputMode="email" autoComplete="email" placeholder="ban@email.com…" spellCheck="false" />
-            {errors.email && <span className="form-error" id="auth-email-error">{errors.email}</span>}
+            {authForm.fieldErrors.email && <span className="form-error" id="auth-email-error">{authForm.fieldErrors.email}</span>}
           </div>
 
           <div className="form-field">
@@ -274,10 +268,10 @@ export default function AuthModal() {
                 <Icon name={showPassword ? 'eyeOff' : 'eye'} size={18} />
               </button>
             </div>
-            {errors.password && <span className="form-error" id="auth-password-error">{errors.password}</span>}
+            {authForm.fieldErrors.password && <span className="form-error" id="auth-password-error">{authForm.fieldErrors.password}</span>}
           </div>
 
-          {formError && <div className={`form-alert ${resultSuccess(formError) ? 'is-success' : ''}`} role="alert"><Icon name="info" size={17} /> {formError}</div>}
+          {displayBanner && <div className={`form-alert ${displayBanner.tone === 'success' ? 'is-success' : ''}`} role={displayBanner.tone === 'error' ? 'alert' : 'status'}><Icon name="info" size={17} /> {displayBanner.text}</div>}
 
           <div className="auth-actions">
             <button className="btn btn-primary auth-submit" type="submit" disabled={locked} aria-busy={busy}>
@@ -316,8 +310,4 @@ export default function AuthModal() {
       </div>
     </Overlay>
   );
-}
-
-function resultSuccess(message) {
-  return typeof message === 'string' && message.startsWith('Đăng ký thành công');
 }

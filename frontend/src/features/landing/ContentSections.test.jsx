@@ -3,7 +3,7 @@ import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { setTransportForTests } from '../../lib/api.js';
 import { AuthProvider, useAuth } from '../../lib/auth.jsx';
-import { PromotionsSection } from './ContentSections.jsx';
+import { PromotionsSection } from './PromotionsSection.jsx';
 
 function json(status, body) {
   return new Response(JSON.stringify(body), {

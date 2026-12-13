@@ -1,12 +1,17 @@
-import React, { useMemo } from 'react';
+import React, { lazy, Suspense, useMemo } from 'react';
 import { useAsync } from '../../lib/useAsync.js';
-import { fetchStationById, fetchVehiclesForStation, photoForStation, STATION_FALLBACK_PHOTO } from '../catalog/stationCatalog.js';
+import { fetchStationById, photoForStation, STATION_FALLBACK_PHOTO } from '../catalog/stationCatalog.js';
+import { VehicleRow } from '../catalog/VehicleRow.jsx';
+import { StationFacts } from '../catalog/StationDetail.jsx';
+import { useVehiclesForStation } from '../catalog/useCatalog.js';
 import { Overlay } from '../../lib/overlay.jsx';
 import { Icon } from '../../lib/icons.jsx';
-import StationMap from '../map/StationMap.jsx';
+// Leaflet (StationMap) lazy-loads with the drawer instead of riding the
+// landing entry chunk for visitors who never open a station.
+const StationMap = lazy(() => import('../map/StationMap.jsx'));
 import { toLatLng } from '../map/mapUtils.js';
-import { EmptyState, ErrorState, formatStationOperatingHours, Photo, Skeleton, StationSpacesBadge, StationVehicleBadge } from '../../lib/primitives.jsx';
-import { useVehicleGate } from '../../lib/vehicleGate.js';
+import { EmptyState, ErrorState, Photo, Skeleton } from '../../lib/primitives.jsx';
+import { useVehicleGate } from '../catalog/vehicleGate.js';
 
 export default function StationDrawer({ stationId, onClose }) {
   const detail = useAsync(
@@ -14,11 +19,7 @@ export default function StationDrawer({ stationId, onClose }) {
     [stationId],
     { enabled: Boolean(stationId) },
   );
-  const vehicles = useAsync(
-    ({ signal }) => fetchVehiclesForStation(stationId, { signal }),
-    [stationId],
-    { enabled: Boolean(stationId) },
-  );
+  const vehicles = useVehiclesForStation(stationId);
   const reloadAll = () => { detail.reload(); vehicles.reload(); };
   const chooseVehicle = useVehicleGate({ onBeforeOpenAuth: onClose });
 
@@ -27,6 +28,8 @@ export default function StationDrawer({ stationId, onClose }) {
     () => (station ? toLatLng(station) : null),
     [station?.latitude, station?.longitude],
   );
+  // Stable array identity: a fresh [station] per render rebuilt every marker.
+  const drawerStations = useMemo(() => (station ? [station] : []), [station]);
 
   return (
     <Overlay open={Boolean(stationId)} onClose={onClose} label="Chi tiết trạm xe" className="sheet">
@@ -45,25 +48,18 @@ export default function StationDrawer({ stationId, onClose }) {
         {station && !detail.loading && !detail.error && (
           <>
             <Photo src={photoForStation(station)} fallbackSrc={STATION_FALLBACK_PHOTO} alt="" className="flat" />
-            <div className="card-badges" style={{ position: 'static', marginBottom: 12 }}>
-              <StationVehicleBadge station={station} />
-              <StationSpacesBadge station={station} variant="detail" />
-            </div>
-            <div className="detail-grid">
-              <div className="detail-row"><small>Địa chỉ</small><span>{station.address || '—'}</span></div>
-              <div className="detail-row"><small>Giờ hoạt động</small><span>{formatStationOperatingHours(station, ' – ')}</span></div>
-              <div className="detail-row"><small>Sức chứa</small><span>{station.capacity ?? '—'} chỗ</span></div>
-              <div className="detail-row"><small>Xe có thể thuê</small><span>{station.rentable_vehicles ?? '—'} xe</span></div>
-            </div>
+            <StationFacts station={station} variant="drawer" />
             {stationPosition ? (
-              <StationMap
-                stations={[station]}
-                mode="pickup"
-                selectedId={station.id}
-                focusPosition={stationPosition}
-                height="220px"
-                className="drawer-map"
-              />
+              <Suspense fallback={<div className="drawer-map ev-map-fallback" role="status">Đang tải bản đồ…</div>}>
+                <StationMap
+                  stations={drawerStations}
+                  mode="pickup"
+                  selectedId={station.id}
+                  focusPosition={stationPosition}
+                  height="220px"
+                  className="drawer-map"
+                />
+              </Suspense>
             ) : (
               <p className="ev-map-fallback">Trạm này chưa có tọa độ để hiển thị bản đồ.</p>
             )}
@@ -78,13 +74,7 @@ export default function StationDrawer({ stationId, onClose }) {
         )}
         <div className="drawer-vehicles">
           {(vehicles.loading ? [] : vehicles.data ?? []).map((vehicle) => (
-            <div className="drawer-vehicle" key={vehicle.id}>
-              <div className="drawer-vehicle-info">
-                <strong>{vehicle.name}</strong>
-                <span>{vehicle.model} · PIN {vehicle.battery_percent}%</span>
-              </div>
-              <button className="btn btn-teal btn-sm" type="button" disabled={vehicle.status !== 'AVAILABLE'} onClick={() => chooseVehicle(vehicle)}>{vehicle.status === 'AVAILABLE' ? 'Giữ xe này' : 'Tạm không khả dụng'}</button>
-            </div>
+            <VehicleRow key={vehicle.id} vehicle={vehicle} variant="drawer" onChoose={chooseVehicle} />
           ))}
         </div>
       </div>

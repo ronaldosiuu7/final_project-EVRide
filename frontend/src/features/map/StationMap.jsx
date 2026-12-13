@@ -3,7 +3,6 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import '../../styles/map.css';
 import { pinCount, pinTone, toLatLng } from './mapUtils.js';
-import { MOUNT_SETTLE_MS, VIEWMODE_SETTLE_MS, scheduleFramedSettledInvalidate, scheduleSettledInvalidate } from './remeasure.js';
 import { useTheme } from '../../lib/theme.jsx';
 
 const DEFAULT_CENTER = [21.0285, 105.8542];
@@ -63,10 +62,7 @@ export default function StationMap({
 
     const observer = new ResizeObserver(() => map.invalidateSize());
     observer.observe(containerRef.current);
-    const cancelSettle = scheduleSettledInvalidate(map, MOUNT_SETTLE_MS);
-
     return () => {
-      cancelSettle();
       observer.disconnect();
       map.remove();
       tileLayerRef.current = null;
@@ -129,13 +125,6 @@ export default function StationMap({
     if (!focusPosition || !mapRef.current) return;
     mapRef.current.flyTo(focusPosition, 16, { duration: 0.6 });
   }, [focusPosition]);
-
-  // Mobile map/list switch: re-measure right after the panel becomes visible.
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !viewMode) return undefined;
-    return scheduleFramedSettledInvalidate(map, VIEWMODE_SETTLE_MS);
-  }, [viewMode]);
 
   useEffect(() => {
     const map = mapRef.current;

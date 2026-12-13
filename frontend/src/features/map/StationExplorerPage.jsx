@@ -1,17 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import { useAsync } from '../../lib/useAsync.js';
 import {
   applyStationFilter,
   directionsUrlForStation,
-  fetchVehiclesForStation,
+  findStationById,
   normalizeStationFilter,
 } from '../catalog/stationCatalog.js';
-import { labelForVehicleStatus } from '../../lib/statusVocabulary.js';
-import { useAllStations } from '../catalog/useCatalog.js';
-import { formatMoney } from '../../lib/format.js';
+import { useAllStations, useVehiclesForStation } from '../catalog/useCatalog.js';
+import { VehicleRow } from '../catalog/VehicleRow.jsx';
+import { StationDetailHeader, StationFacts } from '../catalog/StationDetail.jsx';
 import { Icon } from '../../lib/icons.jsx';
-import { isLowBattery } from '../../lib/primitives.jsx';
-import { useVehicleGate } from '../../lib/vehicleGate.js';
+import { useVehicleGate } from '../catalog/vehicleGate.js';
 import MapSearchBar from './MapSearchBar.jsx';
 import StationMap from './StationMap.jsx';
 import { formatDistance, haversine, toLatLng } from './mapUtils.js';
@@ -23,11 +21,7 @@ export default function StationExplorerPage() {
   const stations = stationsQuery.data ?? [];
   const loading = stationsQuery.loading;
   const error = stationsQuery.error;
-  const vehiclesQuery = useAsync(
-    ({ signal }) => fetchVehiclesForStation(selectedId, { signal }),
-    [selectedId],
-    { enabled: Boolean(selectedId) },
-  );
+  const vehiclesQuery = useVehiclesForStation(selectedId);
   const vehicles = vehiclesQuery.loading ? [] : vehiclesQuery.data ?? [];
   const vehiclesLoading = vehiclesQuery.loading;
   const [userPosition, setUserPosition] = useState(null);
@@ -43,7 +37,7 @@ export default function StationExplorerPage() {
     [stations, filters, reference],
   );
 
-  const selectedStation = stations.find((station) => String(station.id) === String(selectedId)) || null;
+  const selectedStation = findStationById(stations, selectedId);
   const directionsUrl = directionsUrlForStation(selectedStation);
   const selectedDistance = selectedStation && reference ? haversine(reference, toLatLng(selectedStation)) : null;
 
@@ -82,18 +76,12 @@ export default function StationExplorerPage() {
 
         {selectedStation && (
           <section key={selectedId} className="ev-detail" aria-label="Chi tiết trạm">
-            <div className="ev-detail-head">
-              <div>
-                <h2>{selectedStation.name}</h2>
-                <p><Icon name="pin" size={15} /> {selectedStation.address}</p>
-                {selectedDistance !== null && <p className="ev-distance">Cách {formatDistance(selectedDistance)}</p>}
-              </div>
-              <button type="button" aria-label="Đóng chi tiết trạm" onClick={() => setSelectedId(null)}><Icon name="close" size={18} /></button>
-            </div>
-            <div className="ev-detail-stats">
-              <span><strong>{selectedStation.available_vehicle_count ?? 0}</strong> xe sẵn sàng</span>
-              <span><strong>{selectedStation.available_spaces ?? 0}</strong> chỗ trả trống</span>
-            </div>
+            <StationDetailHeader
+              station={selectedStation}
+              distanceLabel={selectedDistance !== null ? `Cách ${formatDistance(selectedDistance)}` : null}
+              onClose={() => setSelectedId(null)}
+            />
+            <StationFacts station={selectedStation} variant="explorer" />
             <div className="ev-detail-actions">
               {directionsUrl && (
                 <a
@@ -110,22 +98,9 @@ export default function StationExplorerPage() {
             {vehiclesLoading && <p className="ev-muted">Đang tải xe…</p>}
             {!vehiclesLoading && vehicles.length === 0 && <p className="ev-muted">Trạm này hiện không có xe khả dụng.</p>}
             <div className="ev-vehicle-list">
-              {vehicles.map((vehicle) => {
-                const available = vehicle.status === 'AVAILABLE';
-                const lowBattery = isLowBattery(vehicle.battery_percent);
-                return (
-                  <div className="ev-vehicle" key={vehicle.id}>
-                    <div className="ev-vehicle-info">
-                      <strong>{vehicle.name}</strong>
-                      <span className={lowBattery ? 'ev-low' : ''}>PIN {vehicle.battery_percent}% · {labelForVehicleStatus(vehicle.status)}</span>
-                      <span>{formatMoney(vehicle.first_30_minutes_price)} / 30 phút</span>
-                    </div>
-                    <button type="button" disabled={!available} onClick={() => chooseVehicle(vehicle)}>
-                      {available ? 'Chọn xe' : 'Không khả dụng'}
-                    </button>
-                  </div>
-                );
-              })}
+              {vehicles.map((vehicle) => (
+                <VehicleRow key={vehicle.id} vehicle={vehicle} variant="explorer" onChoose={chooseVehicle} />
+              ))}
             </div>
           </section>
         )}
@@ -166,7 +141,7 @@ export default function StationExplorerPage() {
           <button type="button" className={mobileView === 'list' ? 'is-active' : ''} onClick={() => setMobileView('list')}><Icon name="route" size={16} /> Danh sách</button>
         </div>
         <StationMap
-          stations={stations}
+          stations={visibleStations}
           mode="pickup"
           selectedId={selectedId}
           onSelectStation={selectStation}

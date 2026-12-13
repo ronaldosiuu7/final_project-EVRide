@@ -1,8 +1,9 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../../lib/icons.jsx';
 import { useAuth, isCustomer } from '../../lib/auth.jsx';
 import { ThemeToggle } from '../../lib/theme.jsx';
+import { useModKeyFocus } from '../../lib/hooks.js';
 
 const links = [
   { href: '#stations', label: 'Trạm xe' },
@@ -19,15 +20,16 @@ function shortName(name) {
 }
 
 // Compact station search integrated into the floating top bar (and reused
-// full-width inside the mobile drawer). Submitting hands the query to
-// StationsExplorer via a window event, then scrolls to the stations list.
-function NavSearch({ inputId, value, onChange, onSubmit, hint }) {
+// full-width inside the mobile drawer). Submitting hands the query up to
+// LandingPage (prop state, no window event bus), then scrolls to the list.
+function NavSearch({ inputId, inputRef, value, onChange, onSubmit, hint }) {
   const hintId = hint ? `${inputId}-hint` : undefined;
   return (
     <form className={`nav-search${hint ? ' has-hint' : ''}`} role="search" aria-label="Tìm trạm xe nhanh" onSubmit={onSubmit}>
       <Icon name="search" size={16} className="nav-search-icon" />
       <label className="sr-only" htmlFor={inputId}>Tìm theo tên trạm hoặc địa chỉ</label>
       <input
+        ref={inputRef}
         id={inputId}
         className="nav-search-input"
         type="search"
@@ -60,12 +62,13 @@ function AccountChip({ user }) {
   return <span className="nav-user"><Icon name="user" size={16} /><span>{shortName(user?.name)}</span></span>;
 }
 
-export default function Navbar() {
+export default function Navbar({ onSearch }) {
   const { status, user, openAuth, setReturnTo } = useAuth();
   const [pastHero, setPastHero] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [navQuery, setNavQuery] = useState('');
   const [searchHint, setSearchHint] = useState('');
+  const searchRefs = useRef([null, null]);
   const searchId = useId().replace(/:/g, '');
 
   const changeNavQuery = (event) => {
@@ -81,19 +84,17 @@ export default function Navbar() {
       return;
     }
     setSearchHint('');
-    window.dispatchEvent(new CustomEvent('evride:station-search', { detail: { q } }));
+    onSearch?.(q);
     setDrawer(false);
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     document.getElementById('stations')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
   };
 
-  // Glass state follows the Hero sentinel (Hero bottom), not raw scroll depth:
-  // transparent over the full-bleed image, opaque white once the sentinel
-  // passes under the bar (swap lands when the hero bottom reaches the bar's
-  // lower edge at 72px). IntersectionObserver alone can stall in throttled
-  // or embedded previews, leaving white text stranded on pale sections —
-  // so a scroll/resize listener measuring the sentinel directly is the
-  // guaranteed path, with IO as the cheap idle-time trigger.
+  // Glass state follows the Hero sentinel (Hero bottom), not raw scroll
+  // depth: transparent over the full-bleed image, opaque once the sentinel
+  // passes the bar's lower edge (72px). One mechanism only — a scroll/resize
+  // rAF measurement of the sentinel (an IntersectionObserver twin used to
+  // race the same boolean and could stall in throttled previews).
   useEffect(() => {
     const sentinel = document.querySelector('[data-hero-sentinel]');
     let rafId = null;
@@ -108,19 +109,10 @@ export default function Navbar() {
     update();
     window.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', schedule);
-    let observer = null;
-    if (sentinel && typeof IntersectionObserver !== 'undefined') {
-      observer = new IntersectionObserver((entries) => {
-        const entry = entries[0];
-        if (entry) setPastHero(entry.boundingClientRect.top < 72);
-      }, { rootMargin: '-72px 0px 0px 0px', threshold: 0 });
-      observer.observe(sentinel);
-    }
     return () => {
       window.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
-      observer?.disconnect();
     };
   }, []);
 
@@ -131,33 +123,19 @@ export default function Navbar() {
     return () => document.removeEventListener('keydown', onKey);
   }, [drawer]);
 
-  // Ctrl/Cmd+K focuses the visible station search (bar on desktop, drawer
-  // search when the mobile drawer is open); no-op when neither is shown.
-  useEffect(() => {
-    const onKey = (event) => {
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
-      const target = [...document.querySelectorAll('.nav-search-input')]
-        .find((input) => input.getClientRects().length > 0);
-      if (!target) return;
-      event.preventDefault();
-      target.focus();
-      target.select?.();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, []);
+  // Ctrl/Cmd+K focuses the visible station search (bar, or drawer input
+  // while the mobile drawer is open).
+  useModKeyFocus(searchRefs);
 
-  const authButtons = (mobile = false) => (status === 'authenticated' ? (
-    mobile ? null : <AccountChip user={user} />
-  ) : (
+  const loginButton = (
     <>
       {/* Topbar carries only "Đăng nhập" — no register button (per request);
           account creation stays reachable from the auth modal's mode tabs. */}
-      <button className={`btn btn-ghost ${mobile ? 'btn-block' : 'btn-sm'}`} type="button" onClick={() => { setDrawer(false); setReturnTo(null); openAuth({ mode: 'login' }); }}>
+      <button className="btn btn-ghost btn-sm" type="button" onClick={() => { setDrawer(false); setReturnTo(null); openAuth({ mode: 'login' }); }}>
         Đăng nhập
       </button>
     </>
-  ));
+  );
 
   return (
     <>
@@ -171,10 +149,10 @@ export default function Navbar() {
             {links.map((link) => <a className="nav-link" href={link.href} key={link.href}>{link.label}</a>)}
             <Link className="nav-link" to="/map">Bản đồ trạm</Link>
           </nav>
-          <NavSearch inputId={`${searchId}-bar`} value={navQuery} onChange={changeNavQuery} onSubmit={submitNavSearch} hint={searchHint} />
+          <NavSearch inputId={`${searchId}-bar`} inputRef={(node) => { searchRefs.current[0] = node; }} value={navQuery} onChange={changeNavQuery} onSubmit={submitNavSearch} hint={searchHint} />
           <div className="nav-actions">
             <ThemeToggle />
-            {authButtons()}
+            {status === 'authenticated' ? <AccountChip user={user} /> : loginButton}
             <button
               className="btn btn-icon btn-outline nav-toggle"
               type="button"
@@ -189,14 +167,14 @@ export default function Navbar() {
         </div>
       </header>
       <div className={`mobile-drawer${pastHero ? ' is-past-hero' : ''} ${drawer ? 'is-open' : ''}`} id="mobile-nav" aria-hidden={!drawer} inert={drawer ? undefined : ''}>
-        <NavSearch inputId={`${searchId}-drawer`} value={navQuery} onChange={changeNavQuery} onSubmit={submitNavSearch} hint={searchHint} />
+        <NavSearch inputId={`${searchId}-drawer`} inputRef={(node) => { searchRefs.current[1] = node; }} value={navQuery} onChange={changeNavQuery} onSubmit={submitNavSearch} hint={searchHint} />
         <nav aria-label="Điều hướng di động">
           {links.map((link) => (
             <a className="nav-link" href={link.href} key={link.href} onClick={() => setDrawer(false)}>{link.label}</a>
           ))}
           <Link className="nav-link" to="/map" onClick={() => setDrawer(false)}>Bản đồ trạm</Link>
         </nav>
-        {status !== 'authenticated' && <div className="mobile-drawer-actions">{authButtons(true)}</div>}
+        {status !== 'authenticated' && <div className="mobile-drawer-actions">{loginButton}</div>}
       </div>
     </>
   );

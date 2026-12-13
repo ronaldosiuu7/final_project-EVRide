@@ -1,21 +1,16 @@
 import { useMemo } from 'react';
 import { useAllStations, useAllVehicles, useResolvedStationNames } from '../catalog/useCatalog.js';
-import { priceRangeForVehicles, stationNameMap } from '../catalog/stationCatalog.js';
+import { stationNameMap } from '../catalog/stationCatalog.js';
 
-// Shared landing catalog data: every vehicle, the station catalog, the
-// resolved station-name map, and the hero price range. One fetch feeds
-// Hero, VehiclesSection, HowSection and PricingSection; sections stay
-// presentational and receive plain state.
+// Shared landing catalog data: every vehicle, the station catalog, and the
+// resolved station-name map. One fetch feeds VehiclesSection, HowSection
+// and PricingSection; sections stay presentational and receive plain state.
 export function useLandingVehicles() {
   const stationCatalogQuery = useAllStations();
   const catalogStations = stationCatalogQuery.data ?? [];
 
   const vehiclesQuery = useAllVehicles();
-  const vehiclesState = {
-    loading: vehiclesQuery.loading,
-    data: vehiclesQuery.data ?? [],
-    error: vehiclesQuery.error,
-  };
+  const vehicles = vehiclesQuery.data ?? [];
 
   const catalogStationNames = useMemo(
     () => stationNameMap(catalogStations),
@@ -24,12 +19,14 @@ export function useLandingVehicles() {
 
   // Vehicle cards reference station ids that may fall outside the first catalog page.
   const missingStationIds = useMemo(() => {
-    if (stationCatalogQuery.loading || vehiclesState.loading) return [];
+    if (stationCatalogQuery.loading || vehiclesQuery.loading) return [];
     return Array.from(new Set(
-      vehiclesState.data.map((vehicle) => vehicle.current_station_id).filter(Boolean),
+      vehicles.map((vehicle) => vehicle.current_station_id).filter(Boolean),
     )).filter((id) => !catalogStationNames[id]);
-  }, [catalogStationNames, stationCatalogQuery.loading, vehiclesState.data, vehiclesState.loading]);
-  const missingNamesQuery = useResolvedStationNames(missingStationIds);
+  }, [catalogStationNames, stationCatalogQuery.loading, vehicles, vehiclesQuery.loading]);
+  // Already-swept catalog goes in as `known`: only genuinely missing ids
+  // pay a per-id GET, never a second full sweep.
+  const missingNamesQuery = useResolvedStationNames(missingStationIds, catalogStations);
   const missingNamesData = missingNamesQuery.data;
 
   const stationNames = useMemo(
@@ -37,16 +34,10 @@ export function useLandingVehicles() {
     [catalogStationNames, missingNamesData],
   );
 
-  const priceRange = useMemo(
-    () => priceRangeForVehicles(vehiclesState.data),
-    [vehiclesState.data],
-  );
-
   return {
-    vehiclesState,
+    vehiclesQuery,
     catalogStations,
     stationNames,
-    priceRange,
     reloadVehicles: vehiclesQuery.reload,
   };
 }

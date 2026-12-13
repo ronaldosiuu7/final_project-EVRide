@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAsync } from '../../lib/useAsync.js';
 import { Icon } from '../../lib/icons.jsx';
 import { fetchStationPage, photoForStation, STATION_FALLBACK_PHOTO } from '../catalog/stationCatalog.js';
-import { EmptyState, ErrorState, formatStationOperatingHours, Photo, Skeleton, StationSpacesBadge, StationVehicleBadge } from '../../lib/primitives.jsx';
+import { AsyncSection, EmptyState, formatStationOperatingHours, Photo, Skeleton, StationSpacesBadge, StationVehicleBadge } from '../../lib/primitives.jsx';
 import { SectionHeading } from './ui.jsx';
 import { cardPointerFx } from '../../lib/pointerFx.js';
 import Marquee from './Marquee.jsx';
@@ -42,9 +42,7 @@ function StationCard({ station, onOpen, isClone = false }) {
   );
 }
 
-export default function StationsSection({ state, onOpen, onRetry, total }) {
-  const stations = Array.isArray(state.data) ? state.data : [];
-
+export default function StationsSection({ query, onOpen, onRetry, total }) {
   return (
     <section className="section stations-section" aria-label="Trạm xe gần bạn">
       <div className="container">
@@ -59,87 +57,60 @@ export default function StationsSection({ state, onOpen, onRetry, total }) {
             </div>
           )}
         />
-        {state.loading && <Skeleton count={3} />}
-        {state.error && <ErrorState error={state.error} onRetry={onRetry} />}
-        {!state.loading && !state.error && stations.length === 0 && (
-          <EmptyState title="Không tìm thấy trạm phù hợp" text="Thử bỏ bớt bộ lọc hoặc đổi từ khóa tìm kiếm." />
-        )}
-        {!state.loading && !state.error && stations.length > 0 && (
-          <Marquee
-            items={stations}
-            viewportClassName="stations-marquee"
-            trackClassName="stations-marquee-track"
-            groupClassName="stations-marquee-group"
-            cardSelector=".stations-marquee-card"
-            renderCard={(station, isClone) => (
-              <StationCard station={station} onOpen={onOpen} isClone={isClone} />
-            )}
-          />
-        )}
+        <AsyncSection
+          query={query}
+          onRetry={onRetry}
+          skeleton={<Skeleton count={3} />}
+          empty={<EmptyState title="Không tìm thấy trạm phù hợp" text="Thử bỏ bớt bộ lọc hoặc đổi từ khóa tìm kiếm." />}
+        >
+          {(stations) => (
+            <Marquee
+              items={stations}
+              viewportClassName="stations-marquee"
+              trackClassName="stations-marquee-track"
+              groupClassName="stations-marquee-group"
+              cardSelector=".stations-marquee-card"
+              renderCard={(station, isClone) => (
+                <StationCard station={station} onOpen={onOpen} isClone={isClone} />
+              )}
+            />
+          )}
+        </AsyncSection>
       </div>
     </section>
   );
 }
 
-function readFilters() {
-  const params = new URLSearchParams(window.location.search);
-  return {
-    q: params.get('q') || '',
-    hasAvailableVehicles: params.get('available') === '1',
-    hasReturnSpace: params.get('return') === '1',
-  };
-}
+// Station finder + list: owns the query state (seeded from ?q= and driven
+// by the navbar search through LandingPage prop state — no window event
+// bus), its URL sync, and the paged station query. The old
+// available/return URL booleans had no UI left that set them, so the
+// plumbing (and the params) are deleted rather than kept as dead filters.
+export function StationsExplorer({ onOpenStation, query: externalQuery = '' }) {
+  const [q, setQ] = useState(() => new URLSearchParams(window.location.search).get('q') || '');
 
-// Self-contained station finder + list: owns the filter state, its URL
-// sync, and the filtered station query. The page only wires station
-// opening (drawer) through `onOpenStation`.
-export function StationsExplorer({ onOpenStation }) {
-  const [filters, setFilters] = useState(readFilters);
-  const filterKey = JSON.stringify(filters);
-
-  // Topbar search (Navbar) hands its query over through this event; the
-  // below-hero finder card was removed, so the filter state lives here.
   useEffect(() => {
-    const onExternalSearch = (event) => {
-      const q = event.detail?.q ?? '';
-      setFilters((prev) => (prev.q === q ? prev : { ...prev, q }));
-    };
-    window.addEventListener('evride:station-search', onExternalSearch);
-    return () => window.removeEventListener('evride:station-search', onExternalSearch);
-  }, []);
+    if (externalQuery) setQ(externalQuery);
+  }, [externalQuery]);
 
   useEffect(() => {
     const params = new URLSearchParams();
-    if (filters.q) params.set('q', filters.q);
-    if (filters.hasAvailableVehicles) params.set('available', '1');
-    if (filters.hasReturnSpace) params.set('return', '1');
+    if (q) params.set('q', q);
     const search = params.toString();
     window.history.replaceState(null, '', `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`);
-  }, [filterKey]);
+  }, [q]);
 
   const stationsQuery = useAsync(
-    ({ signal }) => fetchStationPage({
-      q: filters.q,
-      filter: filters,
-      signal,
-    }),
-    [filterKey],
+    ({ signal }) => fetchStationPage({ q, signal }),
+    [q],
   );
-  const stationsState = {
-    loading: stationsQuery.loading,
-    data: stationsQuery.data ?? [],
-    meta: stationsQuery.meta ?? {},
-    error: stationsQuery.error,
-  };
 
   return (
-    <>
-      <StationsSection
-        state={stationsState}
-        total={stationsState.meta.total}
-        onOpen={onOpenStation}
-        onRetry={() => stationsQuery.reload()}
-      />
-    </>
+    <StationsSection
+      query={stationsQuery}
+      total={stationsQuery.meta?.total}
+      onOpen={onOpenStation}
+      onRetry={() => stationsQuery.reload()}
+    />
   );
 }
