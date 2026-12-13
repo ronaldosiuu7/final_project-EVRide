@@ -8,23 +8,19 @@ import {
   fetchStationById,
   fetchStationPage,
   fetchVehiclesForStation,
-  filterStationsByQuickFilter,
   normalizeStationFilter,
   normalizeText,
   photoForStation,
   photoForVehicle,
-  priceRangeForVehicles,
-  quickForStationFilter,
   resolveStationNames,
   searchStationsByText,
   sortStationsByDistance,
-  stationFilterForQuick,
   stationFilterPredicate,
   stationFilterToQueryParams,
   stationNameMap,
   vehicleNameMap,
 } from './stationCatalog.js';
-import { labelForVehicleStatus, VEHICLE_STATUS_LABELS } from '../../lib/statusVocabulary.js';
+import { labelForVehicleStatus } from '../../lib/statusVocabulary.js';
 
 // In-memory transport adapter: stands in for the HTTP adapter at the seam.
 const calls = [];
@@ -78,7 +74,10 @@ describe('normalizeText', () => {
 
 describe('vehicle status labels', () => {
   it('owns the six vehicle statuses', () => {
-    expect(VEHICLE_STATUS_LABELS).toEqual({
+    expect(Object.fromEntries(
+      ['AVAILABLE', 'RESERVED', 'IN_RENT', 'RETURN_PENDING', 'MAINTENANCE', 'INCIDENT_PENDING']
+        .map((status) => [status, labelForVehicleStatus(status)]),
+    )).toEqual({
       AVAILABLE: 'Sẵn sàng',
       RESERVED: 'Đã giữ xe',
       IN_RENT: 'Đang thuê',
@@ -134,10 +133,10 @@ describe('pure station list operations', () => {
     { id: 3, name: 'Trạm Không Tọa Độ', address: 'Unknown', available_vehicle_count: 1, available_spaces: 1 },
   ];
 
-  it('filters by quick filter', () => {
-    expect(filterStationsByQuickFilter(stations, 'all')).toHaveLength(3);
-    expect(filterStationsByQuickFilter(stations, 'available').map((s) => s.id)).toEqual([1, 3]);
-    expect(filterStationsByQuickFilter(stations, 'return').map((s) => s.id)).toEqual([2, 3]);
+  it('filters by the boolean availability predicates', () => {
+    expect(stations.filter(stationFilterPredicate({})).map((s) => s.id)).toEqual([1, 2, 3]);
+    expect(stations.filter(stationFilterPredicate({ hasAvailableVehicles: true })).map((s) => s.id)).toEqual([1, 3]);
+    expect(stations.filter(stationFilterPredicate({ hasReturnSpace: true })).map((s) => s.id)).toEqual([2, 3]);
   });
 
   it('sorts nearest first, no-coordinate stations last, without mutating input', () => {
@@ -172,61 +171,42 @@ describe('station filter model', () => {
     { id: 4, available_vehicle_count: 0, available_spaces: 0, latitude: '21.01', longitude: '105.82' },
   ];
 
-  it('normalizes canonical, snake_case, and quick vocabularies to one shape', () => {
+  it('normalizes the boolean model, ignoring unknown keys', () => {
     const none = { hasAvailableVehicles: false, hasReturnSpace: false, sortNearest: false };
     expect(normalizeStationFilter()).toEqual(none);
     expect(normalizeStationFilter(null)).toEqual(none);
     expect(normalizeStationFilter({})).toEqual(none);
-    expect(normalizeStationFilter({ quick: 'all' })).toEqual(none);
-    expect(normalizeStationFilter({ quick: 'bogus' })).toEqual(none);
-    expect(normalizeStationFilter({ quick: 'available', sortNearest: true }))
-      .toEqual({ hasAvailableVehicles: true, hasReturnSpace: false, sortNearest: true });
-    expect(normalizeStationFilter({ quick: 'return' }))
-      .toEqual({ hasAvailableVehicles: false, hasReturnSpace: true, sortNearest: false });
-    expect(normalizeStationFilter({ has_available_vehicles: true, has_return_space: true }))
-      .toEqual({ hasAvailableVehicles: true, hasReturnSpace: true, sortNearest: false });
+    // Legacy vocabularies are gone: only the canonical booleans count.
+    expect(normalizeStationFilter({ quick: 'available', has_available_vehicles: true })).toEqual(none);
     expect(normalizeStationFilter({ hasAvailableVehicles: true }))
       .toEqual({ hasAvailableVehicles: true, hasReturnSpace: false, sortNearest: false });
+    expect(normalizeStationFilter({ hasReturnSpace: true, sortNearest: true }))
+      .toEqual({ hasAvailableVehicles: false, hasReturnSpace: true, sortNearest: true });
   });
 
-  it('explicit booleans win over quick when both are present', () => {
-    expect(normalizeStationFilter({ quick: 'return', hasAvailableVehicles: true, hasReturnSpace: false }))
-      .toEqual({ hasAvailableVehicles: true, hasReturnSpace: false, sortNearest: false });
-  });
-
-  it('quick adapters round-trip, with both-booleans unrepresentable as quick', () => {
-    expect(stationFilterForQuick('available')).toEqual({ hasAvailableVehicles: true, hasReturnSpace: false, sortNearest: false });
-    expect(stationFilterForQuick('return', { sortNearest: true })).toEqual({ hasAvailableVehicles: false, hasReturnSpace: true, sortNearest: true });
-    expect(quickForStationFilter({ quick: 'available' })).toBe('available');
-    expect(quickForStationFilter({ hasReturnSpace: true })).toBe('return');
-    expect(quickForStationFilter({})).toBe('all');
-    expect(quickForStationFilter({ hasAvailableVehicles: true, hasReturnSpace: true })).toBeNull();
-  });
-
-  it('maps quick modes and boolean pairs to server query params', () => {
-    expect(stationFilterToQueryParams({ quick: 'available' })).toEqual({ has_available_vehicles: true, has_return_space: undefined });
-    expect(stationFilterToQueryParams({ quick: 'return' })).toEqual({ has_available_vehicles: undefined, has_return_space: true });
+  it('maps boolean pairs to server query params', () => {
+    expect(stationFilterToQueryParams({ hasAvailableVehicles: true }))
+      .toEqual({ has_available_vehicles: true, has_return_space: undefined });
+    expect(stationFilterToQueryParams({ hasReturnSpace: true }))
+      .toEqual({ has_available_vehicles: undefined, has_return_space: true });
     expect(stationFilterToQueryParams({ hasAvailableVehicles: true, hasReturnSpace: true }))
       .toEqual({ has_available_vehicles: true, has_return_space: true });
-    expect(stationFilterToQueryParams({ quick: 'all' })).toEqual({ has_available_vehicles: undefined, has_return_space: undefined });
+    expect(stationFilterToQueryParams({})).toEqual({ has_available_vehicles: undefined, has_return_space: undefined });
   });
 
-  it('predicate matches the legacy quick filter and ANDs combined booleans', () => {
+  it('predicate ANDs combined booleans', () => {
     const ids = (list) => list.map((s) => s.id);
-    for (const quick of ['all', 'available', 'return', 'bogus']) {
-      expect(ids(stations.filter(stationFilterPredicate({ quick }))))
-        .toEqual(ids(filterStationsByQuickFilter(stations, quick)));
-    }
     expect(ids(stations.filter(stationFilterPredicate({ hasAvailableVehicles: true, hasReturnSpace: true })))).toEqual([3]);
-    expect(ids(stations.filter(stationFilterPredicate({ has_available_vehicles: true })))).toEqual([1, 3]);
+    expect(ids(stations.filter(stationFilterPredicate({ hasAvailableVehicles: true })))).toEqual([1, 3]);
+    expect(ids(stations.filter(stationFilterPredicate({ hasReturnSpace: true })))).toEqual([2, 3]);
   });
 
   it('applyStationFilter passthroughs nearest-sort only with sortNearest and a reference', () => {
     const ids = (list) => list.map((s) => s.id);
     // No reference: original order, even when sortNearest is on.
-    expect(ids(applyStationFilter(stations, { quick: 'available', sortNearest: true }, null))).toEqual([1, 3]);
+    expect(ids(applyStationFilter(stations, { hasAvailableVehicles: true, sortNearest: true }, null))).toEqual([1, 3]);
     // sortNearest off: filtered order preserved.
-    expect(ids(applyStationFilter(stations, { quick: 'available' }, [21.03, 105.85]))).toEqual([1, 3]);
+    expect(ids(applyStationFilter(stations, { hasAvailableVehicles: true }, [21.03, 105.85]))).toEqual([1, 3]);
     // sortNearest on with reference: nearest first, no-coordinate station (3) last.
     expect(ids(applyStationFilter(stations, { sortNearest: true }, [21.03, 105.85]))).toEqual([2, 4, 1, 3]);
   });
@@ -235,7 +215,7 @@ describe('station filter model', () => {
 describe('fetch intents', () => {
   it('fetchStationPage sends filters with pageSize 20 by default and returns the envelope', async () => {
     handler = () => ({ status: 200, body: { data: [{ id: '1' }], meta: { total: 45, page: 1, page_size: 20 } } });
-    const page = await fetchStationPage({ q: 'hoan kiem', hasAvailableVehicles: true, hasReturnSpace: true });
+    const page = await fetchStationPage({ q: 'hoan kiem', filter: { hasAvailableVehicles: true, hasReturnSpace: true } });
     expect(page.data).toEqual([{ id: '1' }]);
     expect(page.meta).toMatchObject({ total: 45, page: 1, pageSize: 20, totalPages: 3 });
     const url = calls.at(-1).url;
@@ -254,9 +234,9 @@ describe('fetch intents', () => {
     expect(url).not.toContain('has_return_space');
   });
 
-  it('fetchStationPage accepts a filter-model object (quick vocabulary)', async () => {
+  it('fetchStationPage accepts a filter-model object', async () => {
     handler = () => ({ status: 200, body: { data: [], meta: { total: 0, page: 1, page_size: 20 } } });
-    await fetchStationPage({ filter: { quick: 'available', sortNearest: true } });
+    await fetchStationPage({ filter: { hasAvailableVehicles: true, sortNearest: true } });
     const url = calls.at(-1).url;
     expect(url).toContain('has_available_vehicles=true');
     expect(url).not.toContain('has_return_space');
@@ -514,27 +494,5 @@ describe('fetch intents', () => {
     const requests = calls.slice(before);
     expect(requests.filter((c) => c.url.includes('/stations?'))).toHaveLength(1);
     expect(requests.filter((c) => /\/stations\/[^/?]+/.test(c.url))).toHaveLength(0);
-  });
-});
-
-describe('priceRangeForVehicles', () => {
-  it('ranges first-30 prices over AVAILABLE vehicles only', () => {
-    expect(priceRangeForVehicles([
-      { status: 'AVAILABLE', first_30_minutes_price: '30000.00' },
-      { status: 'AVAILABLE', first_30_minutes_price: '20000.00' },
-      { status: 'IN_USE', first_30_minutes_price: '10000.00' },
-    ])).toEqual({ min: 20000, max: 30000 });
-  });
-
-  it('falls back to all vehicles when none are available', () => {
-    expect(priceRangeForVehicles([
-      { status: 'IN_USE', first_30_minutes_price: '15000.00' },
-    ])).toEqual({ min: 15000, max: 15000 });
-  });
-
-  it('returns null when no usable price exists', () => {
-    expect(priceRangeForVehicles([])).toBeNull();
-    expect(priceRangeForVehicles(null)).toBeNull();
-    expect(priceRangeForVehicles([{ status: 'AVAILABLE', first_30_minutes_price: 'x' }])).toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import { useAsync } from '../../lib/useAsync.js';
 import {
   fetchAllStations,
   fetchAllVehicles,
+  fetchVehiclesForStation,
   resolveStationNames,
   vehicleNameMap,
 } from './stationCatalog.js';
@@ -27,14 +28,29 @@ export function useVehicleNameMap() {
   );
 }
 
-export function useResolvedStationNames(ids) {
+// Vehicles of one selected station (the fetch→select grammar every map /
+// drawer surface shared verbatim): disabled until a station is picked.
+export function useVehiclesForStation(stationId, { enabled = true } = {}) {
+  return useAsync(
+    ({ signal }) => fetchVehiclesForStation(stationId, { signal }),
+    [stationId],
+    { enabled: enabled && Boolean(stationId) },
+  );
+}
+
+export function useResolvedStationNames(ids, known) {
   const wanted = [...new Set(
     (ids ?? []).filter((id) => id !== null && id !== undefined && id !== '').map(String),
   )];
   const key = wanted.join(',');
+  // Known stations participate in the key by content, so a sweep landing
+  // mid-resolution re-runs against what the caller now already knows.
+  const knownKey = Array.isArray(known)
+    ? known.map((station) => `${station?.id ?? ''}:${station?.name ?? ''}`).join(',')
+    : '';
   return useAsync(
-    ({ signal }) => resolveStationNames(wanted, { signal }),
-    [key],
+    ({ signal }) => resolveStationNames(wanted, { signal, known }),
+    [key, knownKey],
     { enabled: wanted.length > 0 },
   );
 }

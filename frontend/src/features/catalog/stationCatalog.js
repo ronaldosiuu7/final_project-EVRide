@@ -1,4 +1,5 @@
 import { api } from '../../lib/api.js';
+import { abortError, throwIfAborted } from '../../lib/fetchHelpers.js';
 import { haversine, toLatLng } from '../map/mapUtils.js';
 
 // Canonical text normalization for catalog matching: strips Vietnamese
@@ -86,42 +87,18 @@ export function directionsUrlForStation(station) {
   return `https://www.google.com/maps/dir/?api=1&destination=${coords.join(',')}`;
 }
 
-// One station filter model. Canonical shape:
-// { hasAvailableVehicles, hasReturnSpace, sortNearest } (booleans).
-// Semantics kept explicit: the landing toggles are two independent booleans
-// and can combine (server ANDs them); the map 'quick' enum is single-select
-// ('all' | 'available' | 'return'), so quick-derived filters set at most one
-// boolean. normalizeStationFilter accepts either vocabulary (canonical,
-// snake_case legacy, or quick enum); explicit boolean keys win over quick.
+// One station filter model — booleans only:
+// { hasAvailableVehicles, hasReturnSpace, sortNearest }. The two booleans
+// are independent and combine (server ANDs them); surfaces with
+// single-select UI (map quick chips) translate their chip to this shape
+// at their own edge. Unknown keys are ignored.
 export function normalizeStationFilter(filter) {
   const input = filter && typeof filter === 'object' ? filter : {};
-  const hasVehiclesKey = 'hasAvailableVehicles' in input || 'has_available_vehicles' in input;
-  const hasReturnKey = 'hasReturnSpace' in input || 'has_return_space' in input;
-  let hasAvailableVehicles = false;
-  let hasReturnSpace = false;
-  if (hasVehiclesKey || hasReturnKey) {
-    hasAvailableVehicles = Boolean(input.hasAvailableVehicles ?? input.has_available_vehicles);
-    hasReturnSpace = Boolean(input.hasReturnSpace ?? input.has_return_space);
-  } else if (input.quick === 'available') {
-    hasAvailableVehicles = true;
-  } else if (input.quick === 'return') {
-    hasReturnSpace = true;
-  }
-  return { hasAvailableVehicles, hasReturnSpace, sortNearest: Boolean(input.sortNearest) };
-}
-
-export function stationFilterForQuick(quick, { sortNearest = false } = {}) {
-  return normalizeStationFilter({ quick, sortNearest });
-}
-
-// Inverse of stationFilterForQuick. Both booleans true has no quick value
-// (single-select map chips cannot represent it) and returns null.
-export function quickForStationFilter(filter) {
-  const { hasAvailableVehicles, hasReturnSpace } = normalizeStationFilter(filter);
-  if (hasAvailableVehicles && hasReturnSpace) return null;
-  if (hasAvailableVehicles) return 'available';
-  if (hasReturnSpace) return 'return';
-  return 'all';
+  return {
+    hasAvailableVehicles: Boolean(input.hasAvailableVehicles),
+    hasReturnSpace: Boolean(input.hasReturnSpace),
+    sortNearest: Boolean(input.sortNearest),
+  };
 }
 
 export function stationFilterToQueryParams(filter) {
@@ -141,13 +118,10 @@ export function stationFilterPredicate(filter) {
 }
 
 // Searchable, paged station list. Defaults own the landing-preview shape
-// (20 per page); callers with another intent pass pageSize explicitly.
-// Availability intent arrives either as the legacy boolean pair or as a
-// `filter` in any vocabulary normalizeStationFilter accepts (filter wins).
+// (20 per page); callers with another intent pass pageSize explicitly and
+// availability intent as the boolean `filter` model.
 export async function fetchStationPage({
   q = '',
-  hasAvailableVehicles = false,
-  hasReturnSpace = false,
   filter,
   page = 1,
   pageSize = 20,
@@ -155,7 +129,7 @@ export async function fetchStationPage({
 } = {}) {
   const result = await api.listStations({
     q: q || undefined,
-    ...stationFilterToQueryParams(filter ?? { hasAvailableVehicles, hasReturnSpace }),
+    ...stationFilterToQueryParams(filter),
     page,
     pageSize,
     signal,
@@ -177,17 +151,6 @@ export async function fetchStationPage({
 
 const FETCH_ALL_PAGE_SIZE = 100;
 
-function abortError(signal) {
-  if (signal?.reason) return signal.reason;
-  const error = new Error('The operation was aborted');
-  error.name = 'AbortError';
-  return error;
-}
-
-function throwIfAborted(signal) {
-  if (signal?.aborted) throw abortError(signal);
-}
-
 // Paging policy owned here: sweep pages of FETCH_ALL_PAGE_SIZE until the
 // envelope says complete. Backend list meta is { page, page_size, total }
 // (make_list_response) — there is no total_pages field — so completion is
@@ -195,22 +158,42 @@ function throwIfAborted(signal) {
 // without meta): a short page (< page_size items) ends the sweep.
 // An empty page also breaks the loop so an inconsistent total cannot spin.
 async function fetchAllPages(listPage, { signal } = {}) {
-  const all = [];
-  for (let page = 1; ; page += 1) {
-    throwIfAborted(signal);
-    const result = await listPage({ page, pageSize: FETCH_ALL_PAGE_SIZE, signal });
-    throwIfAborted(signal);
-    const items = Array.isArray(result.data) ? result.data : [];
-    all.push(...items);
-    const meta = result.meta || {};
-    const hasTotal = meta.total !== undefined && meta.total !== null && Number.isFinite(Number(meta.total));
-    if (hasTotal) {
-      if (all.length >= Number(meta.total) || items.length === 0) break;
-    } else if (items.length < (Number(meta.page_size ?? meta.pageSize) || FETCH_ALL_PAGE_SIZE)) {
-      break;
+  throwIfAborted(signal);
+  const first = await listPage({ page: 1, pageSize: FETCH_ALL_PAGE_SIZE, signal });
+  throwIfAborted(signal);
+  const firstItems = Array.isArray(first.data) ? first.data : [];
+  if (firstItems.length === 0) return [];
+  const meta = first.meta || {};
+  const hasTotal = meta.total !== undefined && meta.total !== null && Number.isFinite(Number(meta.total));
+  if (!hasTotal) {
+    // No total to fan out against: a short page ends the sweep, sequentially.
+    const all = [...firstItems];
+    const pageSize = Number(meta.page_size ?? meta.pageSize) || FETCH_ALL_PAGE_SIZE;
+    if (firstItems.length < pageSize) return all;
+    for (let page = 2; ; page += 1) {
+      throwIfAborted(signal);
+      const result = await listPage({ page, pageSize: FETCH_ALL_PAGE_SIZE, signal });
+      throwIfAborted(signal);
+      const items = Array.isArray(result.data) ? result.data : [];
+      all.push(...items);
+      if (items.length < pageSize) break;
     }
+    return all;
   }
-  return all;
+  // Page 1's meta.total makes pages 2..N fully independent: fan them out in
+  // parallel (Promise.all preserves page order regardless of settle order).
+  const total = Number(meta.total);
+  const totalPages = Math.max(1, Math.ceil(total / FETCH_ALL_PAGE_SIZE));
+  if (totalPages === 1) return firstItems;
+  const rest = await Promise.all(
+    Array.from({ length: totalPages - 1 }, (_, index) => {
+      const page = index + 2;
+      return listPage({ page, pageSize: FETCH_ALL_PAGE_SIZE, signal })
+        .then((result) => (Array.isArray(result.data) ? result.data : []));
+    }),
+  );
+  throwIfAborted(signal);
+  return [firstItems, ...rest].flat();
 }
 
 // In-flight dedupe for full sweeps: concurrent identical fetchAll calls
@@ -336,22 +319,34 @@ export async function fetchAllVehicles({ signal } = {}) {
 // run only for ids the sweep did not cover (or all ids if the sweep fails).
 // Call-scoped only, no module cache: a cached name would go stale on rename
 // with no invalidation hook in this module.
-export async function resolveStationNames(ids, { signal } = {}) {
+// `known` (optional): stations the caller already swept, as a station
+// array or a name map. When given, the full sweep is skipped entirely and
+// only ids the caller does not already know resolve via per-id GETs —
+// callers that already hold the catalog never pay a second sweep.
+export async function resolveStationNames(ids, { signal, known } = {}) {
   const wanted = [...new Set((ids ?? []).filter((id) => id !== null && id !== undefined && id !== '').map(String))];
   if (!wanted.length) return {};
   throwIfAborted(signal);
   const names = {};
   let missing = wanted;
-  try {
-    const byId = stationNameMap(await fetchAllStations({ signal }));
-    throwIfAborted(signal);
+  if (known != null) {
+    const byId = Array.isArray(known) ? stationNameMap(known) : known;
     for (const id of wanted) {
       if (byId[id]) names[id] = byId[id];
     }
     missing = wanted.filter((id) => !names[id]);
-  } catch (error) {
-    if (signal?.aborted || error?.name === 'AbortError') throw error;
-    missing = wanted;
+  } else {
+    try {
+      const byId = stationNameMap(await fetchAllStations({ signal }));
+      throwIfAborted(signal);
+      for (const id of wanted) {
+        if (byId[id]) names[id] = byId[id];
+      }
+      missing = wanted.filter((id) => !names[id]);
+    } catch (error) {
+      if (signal?.aborted || error?.name === 'AbortError') throw error;
+      missing = wanted;
+    }
   }
   if (!missing.length) return names;
   throwIfAborted(signal);
@@ -371,16 +366,19 @@ export async function resolveStationNames(ids, { signal } = {}) {
   return names;
 }
 
+// String-compared station lookup shared by every selected-station surface
+// (ids arrive mixed string/number across URL, props and catalog payloads).
+export function findStationById(stations, id) {
+  if (id === null || id === undefined || id === '') return null;
+  return (stations ?? []).find((station) => String(station?.id) === String(id)) || null;
+}
+
 export function stationNameMap(stations) {
   return Object.fromEntries((stations ?? []).map((station) => [String(station.id), station.name]));
 }
 
 export function vehicleNameMap(vehicles) {
   return Object.fromEntries((vehicles ?? []).map((vehicle) => [String(vehicle.id), vehicle.name]));
-}
-
-export function filterStationsByQuickFilter(stations, quick) {
-  return (stations ?? []).filter(stationFilterPredicate({ quick }));
 }
 
 export function sortStationsByDistance(stations, reference) {
@@ -410,16 +408,4 @@ export function searchStationsByText(stations, query) {
   return (stations ?? []).filter((station) => (
     normalizeText(`${station.name || ''} ${station.address || ''}`).includes(term)
   ));
-}
-
-// Price range of the first-30-minutes block across AVAILABLE vehicles
-// (falling back to all vehicles when none are available), or null when no
-// usable price exists. Powers the landing hero price hint.
-export function priceRangeForVehicles(vehicles) {
-  const list = vehicles ?? [];
-  const available = list.filter((vehicle) => vehicle.status === 'AVAILABLE');
-  const pool = available.length ? available : list;
-  const prices = pool.map((vehicle) => Number(vehicle.first_30_minutes_price)).filter((n) => Number.isFinite(n) && n > 0);
-  if (!prices.length) return null;
-  return { min: Math.min(...prices), max: Math.max(...prices) };
 }
