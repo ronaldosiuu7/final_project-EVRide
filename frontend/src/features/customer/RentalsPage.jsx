@@ -13,7 +13,9 @@ import { requiredBalanceForVehicle } from '../catalog/vehiclePricing.js';
 import { formatDistance, haversine, toLatLng, trailDistanceMeters } from '../map/mapUtils.js';
 import { Photo } from '../../lib/primitives.jsx';
 import { HoldCountdown, InvoiceSummary, StatusBadge } from './shared.jsx';
-import { RETURN_CHECKLIST_STEPS, buildQuoteBreakdown, estimateFareVnd, estimateRangeKm, formatElapsedClock, isIncidentRentalStatus, labelForRentalStatus, messageForRentalError, selectActiveRental, stepIndexForStatus, useHoldCountdown } from './rentalLifecycle.js';
+import { buildQuoteBreakdown, estimateFareVnd } from '../../lib/billing.js';
+import { labelForRentalStatus } from '../../lib/statusVocabulary.js';
+import { RETURN_CHECKLIST_STEPS, estimateRangeKm, formatElapsedClock, isIncidentRentalStatus, messageForRentalError, selectActiveRental, stepIndexForStatus, useHoldCountdown } from './rentalLifecycle.js';
 
 function ReturnFlow({ rental, onQuote, initialStationId = null }) {
   const [selected, setSelected] = useState(null);

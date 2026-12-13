@@ -8,7 +8,8 @@ import { Icon } from '../../lib/icons.jsx';
 import { directionsUrlForStation, fetchAllVehicles, fetchStationById, resolveStationNames, vehicleNameMap } from '../catalog/stationCatalog.js';
 import { ErrorState } from '../../lib/primitives.jsx';
 import { HoldCountdown, KpiRow, StatusBadge } from './shared.jsx';
-import { estimateFareVnd, formatElapsedPillClock, isActiveRentalStatus, isIncidentRentalStatus, selectActiveRental } from './rentalLifecycle.js';
+import { estimateFareVnd } from '../../lib/billing.js';
+import { formatElapsedPillClock, isActiveRentalStatus, isIncidentRentalStatus, selectActiveRental } from './rentalLifecycle.js';
 
 function promoDiscount(promo) {
   if (!promo) return '';

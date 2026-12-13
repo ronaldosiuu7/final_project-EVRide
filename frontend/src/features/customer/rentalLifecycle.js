@@ -1,28 +1,14 @@
 import { useCallback, useRef, useSyncExternalStore } from 'react';
 
-// Billing derivations (quote breakdown, live fare estimate) live in billing.js;
-// re-exported here so existing imports from this module keep working.
-export { buildQuoteBreakdown, estimateFareVnd } from './billing.js';
-
-// Rental lifecycle derivations: step/active selection and hold countdown
-// (billing derivations re-exported above; status label/tone lives in
-// statusVocabulary.js, re-exported below). Fetching stays with callers
-// (useAsync + lib/api.js); this module only derives.
+// Rental lifecycle derivations: step/active selection and hold countdown.
+// Fetching stays with callers (useAsync + lib/api.js); this module only
+// derives. Billing derivations live in lib/billing.js; status label/tone
+// lives in lib/statusVocabulary.js — import those directly.
 
 // Statuses that block creating a new rental (see docs/api-contract.md § unique active rental).
 export const ACTIVE_RENTAL_STATUSES = ['RESERVED', 'IN_RENT', 'RETURN_PENDING', 'STOLEN', 'INCIDENT_PENDING'];
 
 export const INCIDENT_RENTAL_STATUSES = ['STOLEN', 'INCIDENT_PENDING'];
-
-// Canonical rental status wording now lives in statusVocabulary.js (the
-// one vocabulary module); re-exported here so Overview/Rentals/Layout/
-// History importers keep working unchanged.
-export {
-  RENTAL_STATUS_LABELS,
-  RENTAL_STATUS_TONE,
-  labelForRentalStatus,
-  toneForRentalStatus,
-} from './statusVocabulary.js';
 
 export function isActiveRentalStatus(status) {
   return ACTIVE_RENTAL_STATUSES.includes(status);

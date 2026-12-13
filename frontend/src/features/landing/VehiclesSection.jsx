@@ -1,7 +1,8 @@
 import React from 'react';
 import { formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
-import { labelForVehicleStatus, photoForVehicle, VEHICLE_FALLBACK_PHOTO } from '../catalog/stationCatalog.js';
+import { photoForVehicle, VEHICLE_FALLBACK_PHOTO } from '../catalog/stationCatalog.js';
+import { labelForVehicleStatus } from '../../lib/statusVocabulary.js';
 import { BatteryMeter, EmptyState, ErrorState, isLowBattery, Photo, Skeleton, ToneBadge } from '../../lib/primitives.jsx';
 import { SectionHeading } from './ui.jsx';
 import { useVehicleGate } from '../../lib/vehicleGate.js';

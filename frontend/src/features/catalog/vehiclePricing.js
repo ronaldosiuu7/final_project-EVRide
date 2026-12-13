@@ -1,10 +1,10 @@
 // Thin vehicle-shape adapters over the billing derivations in
-// customer/billing.js (the single fare formula):
+// lib/billing.js (the single fare formula):
 // - fare = first_30_minutes_price + minutes beyond 30 x extra_minute_price
 // - required wallet balance to reserve = deposit_amount + first_30_minutes_price
 // Real settlement is always quoted by the server at return time; these
 // helpers only power display estimates and the pre-reserve balance hint.
-import { deriveFareEstimate, deriveRequiredBalance } from '../customer/billing.js';
+import { deriveFareEstimate, deriveRequiredBalance } from '../../lib/billing.js';
 
 // Sample fare estimate for a whole number of minutes. Missing prices
 // count as 0 so display panels degrade to dashes/zero instead of NaN.

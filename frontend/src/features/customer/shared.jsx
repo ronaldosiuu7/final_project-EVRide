@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { cardPointerFx } from '../../lib/pointerFx.js';
 import { useHoldCountdown } from './rentalLifecycle.js';
-import { resolveStatus } from './statusVocabulary.js';
+import { resolveStatus } from '../../lib/statusVocabulary.js';
 
 // Badge seam: label+tone come from statusVocabulary per domain
 // ('rental' | 'walletTransaction' | 'ticket' | 'document' | 'vehicle').

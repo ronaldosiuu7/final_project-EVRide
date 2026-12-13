@@ -12,8 +12,8 @@ import { fetchAllStations, fetchAllVehicles, stationNameMap, vehicleNameMap } fr
 import { haversine, toLatLng } from '../map/mapUtils.js';
 import { HISTORY_RENTALS_PAGE_SIZE, InvoiceSummary, KpiRow, StatusBadge } from './shared.jsx';
 import { ListShell } from './listShell.jsx';
-import { buildInvoiceBreakdown } from './billing.js';
-import { labelForRentalStatus } from './statusVocabulary.js';
+import { buildInvoiceBreakdown } from '../../lib/billing.js';
+import { labelForRentalStatus } from '../../lib/statusVocabulary.js';
 
 const STATUS_TABS = [
   { value: '', label: 'Tất cả' },

@@ -5,10 +5,6 @@ import {
   ACTIVE_RENTAL_STATUSES,
   HOLD_URGENT_THRESHOLD_MS,
   INCIDENT_RENTAL_STATUSES,
-  RENTAL_STATUS_LABELS,
-  RENTAL_STATUS_TONE,
-  buildQuoteBreakdown,
-  estimateFareVnd,
   estimateRangeKm,
   formatElapsedClock,
   formatElapsedPillClock,
@@ -16,14 +12,19 @@ import {
   holdRemainingMs,
   isActiveRentalStatus,
   isIncidentRentalStatus,
-  labelForRentalStatus,
   messageForRentalError,
   RENTAL_CONFLICT_MESSAGES,
   selectActiveRental,
   stepIndexForStatus,
-  toneForRentalStatus,
   useHoldCountdown,
 } from './rentalLifecycle.js';
+import { buildQuoteBreakdown, estimateFareVnd } from '../../lib/billing.js';
+import {
+  RENTAL_STATUS_LABELS,
+  RENTAL_STATUS_TONE,
+  labelForRentalStatus,
+  toneForRentalStatus,
+} from '../../lib/statusVocabulary.js';
 
 // Backend rental vocabulary (backend/app/models.py RentalStatus).
 const BACKEND_STATUSES = [

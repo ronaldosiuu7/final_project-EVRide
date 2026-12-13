@@ -5,7 +5,8 @@ import { invalidateDocuments, invalidateRentals, invalidateWallet, useDocuments,
 import { formatMoney } from '../../lib/format.js';
 import { Overlay } from '../../lib/overlay.jsx';
 import { Icon } from '../../lib/icons.jsx';
-import { labelForRentalStatus, selectActiveRental } from './rentalLifecycle.js';
+import { labelForRentalStatus } from '../../lib/statusVocabulary.js';
+import { selectActiveRental } from './rentalLifecycle.js';
 import { ThemeToggle } from '../../lib/theme.jsx';
 import { Skeleton } from '../../lib/primitives.jsx';
 import { HoldCountdown } from './shared.jsx';

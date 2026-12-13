@@ -1,9 +1,7 @@
 // Canonical status vocabulary: one home for the label + tone of every
-// badge-rendered status in the customer portal. Pages must not redefine
-// per-page status maps; they import a helper (or StatusBadge in shared.jsx,
-// which delegates to resolveStatus here). Derived *_LABELS / *_TONE maps are
-// exported only so pre-existing importers (rentalLifecycle, stationCatalog)
-// keep working unchanged via re-export.
+// badge-rendered status. Pages must not redefine per-page status maps;
+// they import a helper (or StatusBadge in shared.jsx, which delegates to
+// resolveStatus here).
 //
 // Domains and statuses below are characterisation-pinned: every entry was
 // verified against the backend CHECK constraints (backend/app/models.py)

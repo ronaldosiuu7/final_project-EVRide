@@ -8,7 +8,7 @@ import { Overlay } from '../../lib/overlay.jsx';
 import { EmptyState, ErrorState, FaqSourcePanel, faqSourceIdFromUrl } from '../../lib/primitives.jsx';
 import { StatusBadge, SUPPORT_TICKETS_PAGE_SIZE } from './shared.jsx';
 import { ListShell } from './listShell.jsx';
-import { labelForTicketStatus } from './statusVocabulary.js';
+import { labelForTicketStatus } from '../../lib/statusVocabulary.js';
 import { uploadImage, validateImage } from './upload.js';
 
 // Exact FAQ questions from GET /api/v1/faq so the backend matcher returns a cited answer.

@@ -7,7 +7,7 @@ import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
 import { uploadImage, validateImage } from './upload.js';
 import { StatusBadge } from './shared.jsx';
-import { DOCUMENT_TYPES, labelForDocumentType } from './statusVocabulary.js';
+import { DOCUMENT_TYPES, labelForDocumentType } from '../../lib/statusVocabulary.js';
 
 export function uploadStageProgress(stage) {
   const text = stage || '';

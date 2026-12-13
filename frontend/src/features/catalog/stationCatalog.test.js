@@ -9,7 +9,6 @@ import {
   fetchStationPage,
   fetchVehiclesForStation,
   filterStationsByQuickFilter,
-  labelForVehicleStatus,
   normalizeStationFilter,
   normalizeText,
   photoForStation,
@@ -24,8 +23,8 @@ import {
   stationFilterToQueryParams,
   stationNameMap,
   vehicleNameMap,
-  VEHICLE_STATUS_LABELS,
 } from './stationCatalog.js';
+import { labelForVehicleStatus, VEHICLE_STATUS_LABELS } from '../../lib/statusVocabulary.js';
 
 // In-memory transport adapter: stands in for the HTTP adapter at the seam.
 const calls = [];

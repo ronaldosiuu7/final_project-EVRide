@@ -13,13 +13,6 @@ export function normalizeText(value) {
     .trim();
 }
 
-// Vehicle status labels now live in the canonical status vocabulary;
-// re-exported here so landing/admin/map importers keep working unchanged.
-export {
-  VEHICLE_STATUS_LABELS,
-  labelForVehicleStatus,
-} from '../customer/statusVocabulary.js';
-
 const STATION_PHOTOS = [
   '/images/stations/station-1.jpg',
   '/images/stations/station-2.jpg',

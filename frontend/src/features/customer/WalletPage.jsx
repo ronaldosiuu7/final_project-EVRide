@@ -9,7 +9,7 @@ import { Overlay } from '../../lib/overlay.jsx';
 import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
 import { KpiRow, StatusBadge, WALLET_TRANSACTIONS_PAGE_SIZE } from './shared.jsx';
 import { ListShell } from './listShell.jsx';
-import { isCreditWalletTransactionType, labelForWalletTransactionStatus, labelForWalletTransactionType } from './statusVocabulary.js';
+import { isCreditWalletTransactionType, labelForWalletTransactionStatus, labelForWalletTransactionType } from '../../lib/statusVocabulary.js';
 
 const QUICK_AMOUNTS = [50000, 100000, 200000, 500000];
 

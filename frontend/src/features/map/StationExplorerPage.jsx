@@ -5,9 +5,9 @@ import {
   directionsUrlForStation,
   fetchAllStations,
   fetchVehiclesForStation,
-  labelForVehicleStatus,
   normalizeStationFilter,
 } from '../catalog/stationCatalog.js';
+import { labelForVehicleStatus } from '../../lib/statusVocabulary.js';
 import { formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { isLowBattery } from '../../lib/primitives.jsx';
