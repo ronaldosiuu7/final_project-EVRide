@@ -3,6 +3,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import '../../styles/map.css';
 import { pinCount, pinTone, toLatLng } from './mapUtils.js';
+import { MOUNT_SETTLE_MS, VIEWMODE_SETTLE_MS, scheduleFramedSettledInvalidate, scheduleSettledInvalidate } from './remeasure.js';
 import { useTheme } from '../../lib/theme.jsx';
 
 const DEFAULT_CENTER = [21.0285, 105.8542];
@@ -62,11 +63,10 @@ export default function StationMap({
 
     const observer = new ResizeObserver(() => map.invalidateSize());
     observer.observe(containerRef.current);
-    // The route-stage fade finishes around 280-340ms; re-measure once it settles.
-    const settle = setTimeout(() => map.invalidateSize(), 340);
+    const cancelSettle = scheduleSettledInvalidate(map, MOUNT_SETTLE_MS);
 
     return () => {
-      clearTimeout(settle);
+      cancelSettle();
       observer.disconnect();
       map.remove();
       tileLayerRef.current = null;
@@ -134,12 +134,7 @@ export default function StationMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !viewMode) return undefined;
-    let timer = 0;
-    const frame = requestAnimationFrame(() => {
-      map.invalidateSize();
-      timer = setTimeout(() => map.invalidateSize(), 320);
-    });
-    return () => { cancelAnimationFrame(frame); if (timer) clearTimeout(timer); };
+    return scheduleFramedSettledInvalidate(map, VIEWMODE_SETTLE_MS);
   }, [viewMode]);
 
   useEffect(() => {
