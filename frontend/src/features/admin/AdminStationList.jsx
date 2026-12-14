@@ -1,7 +1,6 @@
 import React from 'react';
-import { useAsync } from '../../lib/useAsync.js';
 import { AsyncSection, formatStationOperatingHours, ToneBadge } from '../../lib/primitives.jsx';
-import { adminData } from './adminData.js';
+import { useAllStations } from '../catalog/useCatalog.js';
 
 const STATION_STATUS = {
   ACTIVE: { label: 'Đang hoạt động', tone: 'success' },
@@ -9,7 +8,7 @@ const STATION_STATUS = {
 };
 
 const AdminStationList = () => {
-  const stationsState = useAsync(({ signal }) => adminData.listStations({ signal }), []);
+  const stationsState = useAllStations();
 
   return (
     <div>

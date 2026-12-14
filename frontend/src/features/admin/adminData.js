@@ -1,5 +1,4 @@
 import { api } from '../../lib/api.js';
-import { fetchAllStations, fetchAllVehicles } from '../catalog/stationCatalog.js';
 
 // Admin data seam over the REAL catalog + staff endpoints (the former
 // mock adapter + fixture are deleted: a guarded route must never present
@@ -24,8 +23,6 @@ export function deriveAdminOverview(stations, vehicles) {
 }
 
 export const adminData = {
-  listStations: ({ signal } = {}) => fetchAllStations({ signal }),
-  listVehicles: ({ signal } = {}) => fetchAllVehicles({ signal }),
   revenue: async ({ signal } = {}) => {
     const { data } = await api.analyticsRevenue({ signal });
     return data?.total_revenue ?? null;

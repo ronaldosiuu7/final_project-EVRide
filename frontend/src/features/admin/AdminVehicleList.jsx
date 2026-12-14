@@ -1,14 +1,13 @@
 import React from 'react';
 import { formatMoney } from '../../lib/format.js';
-import { useAsync } from '../../lib/useAsync.js';
 import { AsyncSection, ToneBadge } from '../../lib/primitives.jsx';
 import { stationNameMap } from '../catalog/stationCatalog.js';
+import { useAllStations, useAllVehicles } from '../catalog/useCatalog.js';
 import { resolveStatus } from '../../lib/statusVocabulary.js';
-import { adminData } from './adminData.js';
 
 const AdminVehicleList = () => {
-  const vehiclesState = useAsync(({ signal }) => adminData.listVehicles({ signal }), []);
-  const stationsState = useAsync(({ signal }) => adminData.listStations({ signal }), []);
+  const vehiclesState = useAllVehicles();
+  const stationsState = useAllStations();
   const stations = stationsState.data ?? [];
   const stationNames = stationNameMap(stations);
 

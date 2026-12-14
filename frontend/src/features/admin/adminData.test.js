@@ -1,10 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../catalog/stationCatalog.js', () => ({
-  fetchAllStations: vi.fn(),
-  fetchAllVehicles: vi.fn(),
-}));
-
 vi.mock('../../lib/api.js', () => ({
   api: {
     analyticsRevenue: vi.fn(),
@@ -13,7 +8,6 @@ vi.mock('../../lib/api.js', () => ({
 }));
 
 import { adminData, deriveAdminOverview } from './adminData.js';
-import { fetchAllStations, fetchAllVehicles } from '../catalog/stationCatalog.js';
 import { api } from '../../lib/api.js';
 
 describe('deriveAdminOverview', () => {
@@ -41,16 +35,6 @@ describe('deriveAdminOverview', () => {
 describe('adminData (real adapters)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-  });
-
-  it('lists stations/vehicles through the catalog sweeps with the caller signal', async () => {
-    const signal = new AbortController().signal;
-    fetchAllStations.mockResolvedValue([{ id: 1 }]);
-    fetchAllVehicles.mockResolvedValue([{ id: 9 }]);
-    await expect(adminData.listStations({ signal })).resolves.toEqual([{ id: 1 }]);
-    await expect(adminData.listVehicles({ signal })).resolves.toEqual([{ id: 9 }]);
-    expect(fetchAllStations).toHaveBeenCalledWith({ signal });
-    expect(fetchAllVehicles).toHaveBeenCalledWith({ signal });
   });
 
   it('unwraps total_revenue from the analytics envelope', async () => {

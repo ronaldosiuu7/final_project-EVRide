@@ -33,6 +33,24 @@ export function useModKeyFocus(ref) {
   }, [ref]);
 }
 
+// Live reduced-motion state: an OS toggle mid-session applies at once
+// (a mount-time snapshot would ignore it until remount).
+export function usePrefersReducedMotion() {
+  const [reducedMotion, setReducedMotion] = useState(
+    () => typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (event) => setReducedMotion(event.matches);
+    query.addEventListener?.('change', onChange);
+    return () => query.removeEventListener?.('change', onChange);
+  }, []);
+  return reducedMotion;
+}
+
 const SCRAMBLE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
 // Text-scramble effect (Motion Primitives defaults: 40ms/step, 20 frames):

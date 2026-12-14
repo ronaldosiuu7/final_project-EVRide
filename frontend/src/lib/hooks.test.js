@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
-import { useModKeyFocus } from './hooks.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useModKeyFocus, usePrefersReducedMotion } from './hooks.js';
 
 function setupTarget() {
   const target = { getClientRects: () => [{}], focus: vi.fn(), select: vi.fn() };
@@ -55,6 +55,43 @@ describe('useModKeyFocus', () => {
     const { target, press, unmount } = setupTarget();
     press({ key: 'K', ctrlKey: true, shiftKey: true });
     expect(target.focus).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+});
+
+describe('usePrefersReducedMotion', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function mockReducedMotionQuery(initial) {
+    const listeners = new Set();
+    const query = {
+      matches: initial,
+      media: '(prefers-reduced-motion: reduce)',
+      addEventListener: vi.fn((name, cb) => listeners.add(cb)),
+      removeEventListener: vi.fn((name, cb) => listeners.delete(cb)),
+    };
+    vi.stubGlobal('matchMedia', vi.fn(() => query));
+    return {
+      emit(matches) {
+        query.matches = matches;
+        listeners.forEach((cb) => cb({ matches }));
+      },
+    };
+  }
+
+  it('reflects the initial OS setting and updates live on change', () => {
+    const { emit } = mockReducedMotionQuery(true);
+    const { result, unmount } = renderHook(() => usePrefersReducedMotion());
+    expect(result.current).toBe(true);
+    act(() => emit(false));
+    expect(result.current).toBe(false);
+    unmount();
+  });
+
+  it('defaults to false when matchMedia is unavailable', () => {
+    vi.stubGlobal('matchMedia', undefined);
+    const { result, unmount } = renderHook(() => usePrefersReducedMotion());
+    expect(result.current).toBe(false);
     unmount();
   });
 });

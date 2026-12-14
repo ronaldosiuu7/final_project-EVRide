@@ -25,7 +25,8 @@ let restoreTransport;
 beforeAll(async () => {
   restoreTransport = setTransportForTests(async (url, init) => {
     calls.push({ url, init });
-    return json(...Object.values(handler(url, init)));
+    const out = handler(url, init);
+    return out instanceof Response ? out : json(...Object.values(out));
   });
   handler = (url) => {
     if (url.includes('/auth/login')) {
@@ -69,6 +70,27 @@ describe('useAllStations / useAllVehicles', () => {
     await waitFor(() => expect(hook.result.current.loading).toBe(false));
     expect(hook.result.current.data).toEqual([{ id: 's1', name: 'One' }, { id: 's2', name: 'Two' }]);
     expect(hook.result.current.error).toBeNull();
+  });
+
+  it('passes the useAsync signal to the transport and aborts it on unmount', async () => {
+    // Hook-level {signal} lock (wave2-T5-review §2-3): hang the response body
+    // so the loader stays in flight, then unmount and observe the abort.
+    handler = () => new Response(new ReadableStream({ pull() {} }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+    const before = calls.length;
+    const hook = mount(() => useAllStations());
+    await waitFor(() => expect(calls.length).toBeGreaterThan(before));
+
+    const signal = calls[before].init?.signal;
+    expect(signal).toBeTruthy();
+    expect(signal.aborted).toBe(false);
+
+    hook.unmount();
+    expect(signal.aborted).toBe(true);
+    expect(hook.result.current.loading).toBe(true);
+    expect(hook.result.current.data).toBeNull();
   });
 
   it('does not fetch when disabled', () => {

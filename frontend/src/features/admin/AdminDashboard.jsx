@@ -5,6 +5,7 @@ import { useAsync } from '../../lib/useAsync.js';
 import { ToneBadge } from '../../lib/primitives.jsx';
 import { labelForVehicleStatus, resolveStatus } from '../../lib/statusVocabulary.js';
 import { adminData, deriveAdminOverview } from './adminData.js';
+import { useAllStations, useAllVehicles } from '../catalog/useCatalog.js';
 
 // Per-section async state: one failing source shows its own error + retry
 // in its section instead of blanking the whole dashboard (the former
@@ -30,8 +31,8 @@ function SectionState({ query, label, children }) {
 }
 
 const AdminDashboard = () => {
-  const stationsState = useAsync(({ signal }) => adminData.listStations({ signal }), []);
-  const vehiclesState = useAsync(({ signal }) => adminData.listVehicles({ signal }), []);
+  const stationsState = useAllStations();
+  const vehiclesState = useAllVehicles();
   const revenueState = useAsync(({ signal }) => adminData.revenue({ signal }), []);
   const ticketsState = useAsync(({ signal }) => adminData.recentTickets({ signal }), []);
 
