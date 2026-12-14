@@ -62,7 +62,7 @@
 .ev-search-group strong { font-size: .875rem; }
 .ev-search-group small { color: var(--muted); font-size: .75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ev-search-empty { padding: 12px; color: var(--muted); font-size: .875rem; }
-.ev-search-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ev-search-chips, .customer-app .station-map-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .ev-search-chips button {
   display: inline-flex; align-items: center; gap: 6px;
   min-height: 44px; padding: 7px 11px; border: 1px solid var(--line-btn);

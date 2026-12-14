@@ -9,7 +9,7 @@ import { Overlay } from '../../lib/overlay.jsx';
 import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
 import { KpiRow, ModalHead, PageHead, StatusBadge, WALLET_TRANSACTIONS_PAGE_SIZE, paginationFor } from './shared.jsx';
 import { ListShell } from './listShell.jsx';
-import { isCreditWalletTransactionType, labelForWalletTransactionStatus, labelForWalletTransactionType } from '../../lib/statusVocabulary.js';
+import { isCreditWalletTransactionType, labelForWalletTransactionType, resolveStatus } from '../../lib/statusVocabulary.js';
 import { promoDiscountLabel } from '../../lib/billing.js';
 
 const QUICK_AMOUNTS = [50000, 100000, 200000, 500000];
@@ -76,7 +76,7 @@ export default function WalletPage() {
     return tx.filter((item) => [
       String(item.id ?? ''),
       labelForWalletTransactionType(item.type) || '',
-      labelForWalletTransactionStatus(item.status) || '',
+      resolveStatus('walletTransaction', item.status).label || '',
       formatMoney(item.amount),
     ].join(' ').toLowerCase().includes(needle));
   }, [tx, search]);

@@ -1,9 +1,11 @@
 import { useMemo } from 'react';
 import { useAsync } from '../../lib/useAsync.js';
+import { api } from '../../lib/api.js';
 import { stableStringify } from '../../lib/fetchHelpers.js';
 import {
   fetchAllStations,
   fetchAllVehicles,
+  fetchStationById,
   fetchStationPage,
   fetchVehiclesForStation,
   resolveStationNames,
@@ -34,6 +36,25 @@ export function useStationPage({ q = '', filter, page = 1, pageSize = 20, enable
     ({ signal }) => fetchStationPage({ q, filter, page, pageSize, signal }),
     [q, filterKey, page, pageSize],
     { enabled },
+  );
+}
+
+// Single-station / single-vehicle detail reads (origin station, trip vehicle
+// telemetry): plain useAsync passthroughs keyed by the stringified id, no
+// cache at this layer — freshness stays with stationCatalog / the caller.
+export function useStationById(id, { enabled = true } = {}) {
+  return useAsync(
+    ({ signal }) => fetchStationById(id, { signal }),
+    [String(id)],
+    { enabled: enabled && id != null && id !== '' },
+  );
+}
+
+export function useVehicleDetail(id, { enabled = true } = {}) {
+  return useAsync(
+    ({ signal }) => api.vehicle(id, { signal }),
+    [String(id)],
+    { enabled: enabled && id != null && id !== '' },
   );
 }
 

@@ -3,12 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   DOCUMENT_TYPES,
   isCreditWalletTransactionType,
-  labelForDocumentStatus,
   labelForDocumentType,
-  labelForRentalStatus,
-  labelForTicketStatus,
   labelForVehicleStatus,
-  labelForWalletTransactionStatus,
   labelForWalletTransactionType,
   resolveStatus,
 } from './statusVocabulary.js';
@@ -16,7 +12,7 @@ import {
 // Characterisation tables: exact strings/tones previously hard-coded on
 // WalletPage, SupportPage, ProfilePage, HistoryPage and the catalog.
 // If a row here changes, a visible string changed. Assertions go through
-// the public helpers only (labelFor* / resolveStatus) — the raw tables
+// the public helpers only (resolveStatus / remaining labelFor*) — the raw tables
 // and their projections are module internals, not contract.
 const RENTAL_TABLE = [
   ['RESERVED', 'Đang giữ xe', 'warning'],
@@ -70,14 +66,12 @@ const VEHICLE_TABLE = [
 
 describe('rental vocabulary', () => {
   it.each(RENTAL_TABLE)('%s -> %s / %s', (status, label, tone) => {
-    expect(labelForRentalStatus(status)).toBe(label);
     expect(resolveStatus('rental', status)).toEqual({ label, tone });
   });
 });
 
 describe('wallet transaction vocabulary', () => {
   it.each(WALLET_STATUS_TABLE)('status %s -> %s / %s', (status, label, tone) => {
-    expect(labelForWalletTransactionStatus(status)).toBe(label);
     expect(resolveStatus('walletTransaction', status)).toEqual({ label, tone });
   });
 
@@ -94,14 +88,12 @@ describe('wallet transaction vocabulary', () => {
 
 describe('ticket vocabulary', () => {
   it.each(TICKET_TABLE)('%s -> %s / %s', (status, label, tone) => {
-    expect(labelForTicketStatus(status)).toBe(label);
     expect(resolveStatus('ticket', status)).toEqual({ label, tone });
   });
 });
 
 describe('document vocabulary', () => {
   it.each(DOCUMENT_STATUS_TABLE)('%s -> %s / %s', (status, label, tone) => {
-    expect(labelForDocumentStatus(status)).toBe(label);
     expect(resolveStatus('document', status)).toEqual({ label, tone });
   });
 
@@ -123,15 +115,9 @@ describe('vehicle vocabulary', () => {
 });
 
 describe('unknown-status fallbacks (the old per-page inline fallbacks)', () => {
-  const helpers = [
-    ['rental', labelForRentalStatus],
-    ['walletTransaction', labelForWalletTransactionStatus],
-    ['ticket', labelForTicketStatus],
-    ['document', labelForDocumentStatus],
-  ];
+  const domains = ['rental', 'walletTransaction', 'ticket', 'document'];
 
-  it.each(helpers)('%s: raw label, neutral tone', (domain, labelFor) => {
-    expect(labelFor('SOME_FUTURE_STATUS')).toBe('SOME_FUTURE_STATUS');
+  it.each(domains)('%s: raw label, neutral tone', (domain) => {
     expect(resolveStatus(domain, 'SOME_FUTURE_STATUS')).toEqual({ label: 'SOME_FUTURE_STATUS', tone: 'neutral' });
   });
 

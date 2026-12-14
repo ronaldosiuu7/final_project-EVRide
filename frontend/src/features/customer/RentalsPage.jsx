@@ -1,19 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api.js';
-import { useAsync } from '../../lib/useAsync.js';
 import { useSubmit } from '../../lib/useSubmit.js';
 import { invalidateForEvent, useDocuments, useInvoice, useRentals, useWallet } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import StationMap from '../map/StationMap.jsx';
-import { directionsUrlForStation, fetchStationById, fetchVehiclesForStation, photoForVehicle, sortStationsByDistance } from '../catalog/stationCatalog.js';
-import { useAllStations, useStationPage } from '../catalog/useCatalog.js';
+import { directionsUrlForStation, photoForVehicle, sortStationsByDistance } from '../catalog/stationCatalog.js';
+import { useAllStations, useStationById, useStationPage, useVehicleDetail, useVehiclesForStation } from '../catalog/useCatalog.js';
 import { formatDistance, haversine, toLatLng } from '../map/mapUtils.js';
 import { BatteryMeter, Photo } from '../../lib/primitives.jsx';
 import { ConfirmShell, HoldCountdown, InvoiceSummary, PageHead, StatusBadge } from './shared.jsx';
 import { buildQuoteBreakdown, deriveRequiredBalance, estimateFareVnd } from '../../lib/billing.js';
-import { labelForRentalStatus } from '../../lib/statusVocabulary.js';
+import { resolveStatus } from '../../lib/statusVocabulary.js';
 import { RETURN_CHECKLIST_STEPS, estimateRangeKm, formatElapsedClock, messageForRentalError, phaseForStatus, selectActiveRental, stepIndexForStatus, useLiveRideClock } from './rentalLifecycle.js';
 import { useLiveTelemetry } from './useLiveTelemetry.js';
 import { AsyncView } from './listShell.jsx';
@@ -59,11 +58,7 @@ export default function RentalsPage() {
     return () => clearInterval(timer);
   }, [rentalsQuery.reload]);
 
-  const originQuery = useAsync(
-    ({ signal }) => fetchStationById(rental?.pickup_station_id, { signal }),
-    [rental?.pickup_station_id],
-    { enabled: Boolean(rental?.pickup_station_id) },
-  );
+  const originQuery = useStationById(rental?.pickup_station_id);
   const origin = originQuery.loading ? null : originQuery.data ?? null;
   const directionsUrl = directionsUrlForStation(origin);
 
@@ -71,11 +66,7 @@ export default function RentalsPage() {
 
   // Vehicle detail (battery/model) and GPS trail are best-effort telemetry:
   // the rental contract itself carries neither, so failures render as "—".
-  const vehicleDetailQuery = useAsync(
-    ({ signal }) => api.vehicle(rental.vehicle_id, { signal }),
-    [rental?.vehicle_id],
-    { enabled: Boolean(rental?.vehicle_id) },
-  );
+  const vehicleDetailQuery = useVehicleDetail(rental?.vehicle_id);
   const vehicleDetail = vehicleDetailQuery.data ?? null;
 
   // GPS latest+trail polling lives in useLiveTelemetry (15s tick while
@@ -98,11 +89,7 @@ export default function RentalsPage() {
   }, [returnStationsQuery.data, currentPosition]);
 
   // Preselection is best-effort: a failed load just leaves the pickers manual.
-  const vehicleQuery = useAsync(
-    ({ signal }) => api.vehicle(vehicleId, { signal }),
-    [vehicleId, !rental],
-    { enabled: !rental && Boolean(vehicleId) },
-  );
+  const vehicleQuery = useVehicleDetail(vehicleId, { enabled: !rental });
   useEffect(() => {
     const data = vehicleQuery.data;
     if (data?.current_station_id) setStationId(String(data.current_station_id));
@@ -117,11 +104,7 @@ export default function RentalsPage() {
   const documentsQuery = useDocuments({ enabled: !rental });
   const walletBalance = walletQuery.data?.balance ?? null;
 
-  const stationVehiclesQuery = useAsync(
-    ({ signal }) => fetchVehiclesForStation(stationId, { signal }),
-    [stationId, !rental],
-    { enabled: !rental && Boolean(stationId) },
-  );
+  const stationVehiclesQuery = useVehiclesForStation(stationId, { enabled: !rental });
   const vehicles = stationVehiclesQuery.loading ? [] : stationVehiclesQuery.data ?? [];
 
   const targetVehicle = vehicleId || selectedVehicleId;
@@ -505,7 +488,7 @@ export default function RentalsPage() {
       {status === 'COMPLETED' && <InvoiceView rental={rental} />}
       {(status === 'CANCELLED' || status === 'EXPIRED') && (
         <section className="rent-card">
-          <h2>{labelForRentalStatus(status)}</h2>
+          <h2>{resolveStatus('rental', status).label}</h2>
           <p className="rent-muted">Chuyến này đã kết thúc. Chọn xe khác để tiếp tục.</p>
           <Link className="rent-primary" to="/app/map">Chọn xe trên bản đồ</Link>
         </section>

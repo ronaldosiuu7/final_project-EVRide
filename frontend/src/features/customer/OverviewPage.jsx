@@ -5,10 +5,10 @@ import { useAsync } from '../../lib/useAsync.js';
 import { invalidateDocuments, invalidateRentals, invalidateWallet, useDocuments, useRentals, useWallet } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
-import { directionsUrlForStation, fetchStationById } from '../catalog/stationCatalog.js';
-import { useResolvedStationNames, useVehicleNameMap } from '../catalog/useCatalog.js';
+import { directionsUrlForStation } from '../catalog/stationCatalog.js';
+import { useResolvedStationNames, useStationById, useVehicleDetail, useVehicleNameMap } from '../catalog/useCatalog.js';
 import { BatteryMeter, ErrorState } from '../../lib/primitives.jsx';
-import { HoldCountdown, KpiRow, PageHead, StatusBadge, kycStage } from './shared.jsx';
+import { HoldCountdown, KpiRow, PageHead, StatusBadge, clampedBatteryPercent, kycStage, vehicleLabel } from './shared.jsx';
 import { estimateFareVnd, promoDiscountLabel } from '../../lib/billing.js';
 import { formatElapsedPillClock, isActiveRentalStatus, isIncidentRentalStatus, phaseForStatus, selectActiveRental, useLiveRideClock } from './rentalLifecycle.js';
 
@@ -46,11 +46,7 @@ export function CustomerOverview() {
   const activeRental = selectActiveRental(rentals);
   const activeIncident = isIncidentRentalStatus(activeRental?.status);
 
-  const originQuery = useAsync(
-    ({ signal }) => fetchStationById(activeRental.pickup_station_id, { signal }),
-    [activeRental?.id, activeRental?.pickup_station_id],
-    { enabled: Boolean(activeRental?.pickup_station_id) },
-  );
+  const originQuery = useStationById(activeRental?.pickup_station_id);
   const origin = originQuery.loading ? null : originQuery.data ?? null;
 
   const recentTrips = rentals.filter((item) => !isActiveRentalStatus(item.status)).slice(0, 3);
@@ -75,15 +71,8 @@ export function CustomerOverview() {
   ) : null;
   // Battery comes from the single-vehicle detail read (the canonical
   // RentalsPage pattern) — never a fleet sweep for one vehicle's meter.
-  const vehicleDetailQuery = useAsync(
-    ({ signal }) => api.vehicle(activeRental.vehicle_id, { signal }),
-    [activeRental?.vehicle_id],
-    { enabled: Boolean(activeRental?.vehicle_id) },
-  );
-  const batteryRaw = vehicleDetailQuery.data?.battery_percent;
-  const batteryPercent = batteryRaw != null && Number.isFinite(Number(batteryRaw))
-    ? Math.min(100, Math.max(0, Math.round(Number(batteryRaw))))
-    : null;
+  const vehicleDetailQuery = useVehicleDetail(activeRental?.vehicle_id);
+  const batteryPercent = clampedBatteryPercent(vehicleDetailQuery.data?.battery_percent);
   const { verified, pending: pendingKyc } = kycStage(documents);
   const directionsUrl = directionsUrlForStation(origin);
   const totalTrips = meta?.total != null ? Number(meta.total) : null;
@@ -268,7 +257,7 @@ export function CustomerOverview() {
                     <li key={item.id}>
                       <Link className="dash-recent-row" to={`/app/history?rentalId=${encodeURIComponent(String(item.id))}`}>
                         <span className="dash-recent-main">
-                          <strong>{item.vehicle_name || vehicleNames[String(item.vehicle_id)] || item.vehicle_id}</strong>
+                          <strong>{vehicleLabel(item, vehicleNames)}</strong>
                           <small>{recentStationNames[String(item.pickup_station_id)] || formatDateTime(item.created_at)}</small>
                         </span>
                         <StatusBadge status={item.status} />

@@ -9,16 +9,16 @@ import { Overlay } from '../../lib/overlay.jsx';
 import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
 import { stationNameMap } from '../catalog/stationCatalog.js';
 import { useAllStations, useVehicleNameMap } from '../catalog/useCatalog.js';
-import { HISTORY_RENTALS_PAGE_SIZE, BreakdownList, InvoiceSummary, KpiRow, ModalHead, PageHead, StatusBadge, paginationFor } from './shared.jsx';
+import { HISTORY_RENTALS_PAGE_SIZE, BreakdownList, InvoiceSummary, KpiRow, ModalHead, PageHead, StatusBadge, paginationFor, stationLabel, vehicleLabel } from './shared.jsx';
 import { buildMonthOptions, csvCell, currentMonthValue, formatDuration, formatKm, isInMonth, monthRange, tripDistanceKm } from './historyLib.js';
 import { ListShell } from './listShell.jsx';
 import { buildInvoiceBreakdown } from '../../lib/billing.js';
-import { labelForRentalStatus } from '../../lib/statusVocabulary.js';
+import { resolveStatus } from '../../lib/statusVocabulary.js';
 
 const STATUS_TABS = [
   { value: '', label: 'Tất cả' },
-  { value: 'COMPLETED', label: labelForRentalStatus('COMPLETED') },
-  { value: 'CANCELLED', label: labelForRentalStatus('CANCELLED') },
+  { value: 'COMPLETED', label: resolveStatus('rental', 'COMPLETED').label },
+  { value: 'CANCELLED', label: resolveStatus('rental', 'CANCELLED').label },
 ];
 
 function ReviewBlock({ rentalId }) {
@@ -113,10 +113,10 @@ function RentalDetail({ rentalId, onClose, stationNames = {}, vehicleNames = {} 
           <>
             <p><StatusBadge status={rental.status} /></p>
             <dl>
-              <div><dt>Xe</dt><dd>{rental.vehicle_name || vehicleNames[String(rental.vehicle_id)] || rental.vehicle_id}</dd></div>
-              <div><dt>Trạm nhận</dt><dd>{stationNames[String(rental.pickup_station_id)] || `#${rental.pickup_station_id}`}</dd></div>
+              <div><dt>Xe</dt><dd>{vehicleLabel(rental, vehicleNames)}</dd></div>
+              <div><dt>Trạm nhận</dt><dd>{stationLabel(rental.pickup_station_id, stationNames)}</dd></div>
               {rental.actual_return_station_id && (
-                <div><dt>Trạm trả</dt><dd>{stationNames[String(rental.actual_return_station_id)] || `#${rental.actual_return_station_id}`}</dd></div>
+                <div><dt>Trạm trả</dt><dd>{stationLabel(rental.actual_return_station_id, stationNames)}</dd></div>
               )}
               <div><dt>Bắt đầu</dt><dd>{formatDateTime(rental.actual_start_time)}</dd></div>
               <div><dt>Kết thúc</dt><dd>{formatDateTime(rental.actual_end_time)}</dd></div>
@@ -144,7 +144,6 @@ function InvoiceDialog({ rentalId, onClose, stationNames = {}, stationsById = {}
   const error = rentalQuery.error;
   const breakdown = buildInvoiceBreakdown(rental);
   const distanceKm = tripDistanceKm(rental, stationsById);
-  const stationLabel = (id) => (id ? stationNames[String(id)] || `#${id}` : '—');
   const duration = formatDuration(rental?.elapsed_seconds);
 
   return (
@@ -163,8 +162,8 @@ function InvoiceDialog({ rentalId, onClose, stationNames = {}, stationsById = {}
         {rental && (
           <>
             <dl className="hist-invoice-summary">
-              <div><dt>Xe</dt><dd>{rental.vehicle_name || vehicleNames[String(rental.vehicle_id)] || rental.vehicle_id}</dd></div>
-              <div><dt>Hành trình</dt><dd>{stationLabel(rental.pickup_station_id)} → {stationLabel(rental.actual_return_station_id)}</dd></div>
+              <div><dt>Xe</dt><dd>{vehicleLabel(rental, vehicleNames)}</dd></div>
+              <div><dt>Hành trình</dt><dd>{stationLabel(rental.pickup_station_id, stationNames)} → {stationLabel(rental.actual_return_station_id, stationNames)}</dd></div>
               <div><dt>Thời gian thuê</dt><dd>{formatDateTime(rental.actual_start_time)} — {formatDateTime(rental.actual_end_time)}{duration ? ` (${duration})` : ''}</dd></div>
               <div><dt>Quãng đường ước tính</dt><dd>{formatKm(distanceKm)}</dd></div>
             </dl>
@@ -255,25 +254,16 @@ export default function HistoryPage() {
   const canExportComplete = exportQuery.data != null
     && Number(exportQuery.meta?.total ?? allTrips.length) <= allTrips.length;
 
-  const stationLabel = useCallback(
-    (id) => (id ? stationNames[String(id)] || `#${id}` : '—'),
-    [stationNames],
-  );
-  const vehicleLabel = useCallback(
-    (item) => item.vehicle_name || vehicleNames[String(item.vehicle_id)] || item.vehicle_id,
-    [vehicleNames],
-  );
-
   const matchesSearch = useCallback((item, needle) => {
     if (!needle) return true;
     return [
       String(item.id ?? ''),
-      vehicleLabel(item),
-      stationLabel(item.pickup_station_id),
-      stationLabel(item.actual_return_station_id),
-      labelForRentalStatus(item.status),
+      vehicleLabel(item, vehicleNames),
+      stationLabel(item.pickup_station_id, stationNames),
+      stationLabel(item.actual_return_station_id, stationNames),
+      resolveStatus('rental', item.status).label,
     ].join(' ').toLowerCase().includes(needle);
-  }, [stationLabel, vehicleLabel]);
+  }, [stationNames, vehicleNames]);
 
   // Search runs over the loaded page, same as the Wallet history table.
   const needle = search.trim().toLowerCase();
@@ -305,13 +295,13 @@ export default function HistoryPage() {
         .map(csvCell).join(','),
       ...rows.map((item) => [
         item.id,
-        vehicleLabel(item),
-        stationLabel(item.pickup_station_id),
-        stationLabel(item.actual_return_station_id),
+        vehicleLabel(item, vehicleNames),
+        stationLabel(item.pickup_station_id, stationNames),
+        stationLabel(item.actual_return_station_id, stationNames),
         formatDateTime(item.actual_start_time || item.created_at),
         tripDistanceKm(item, stationsById)?.toFixed(1).replace('.', ',') ?? '',
         item.total_price ?? '',
-        labelForRentalStatus(item.status),
+        resolveStatus('rental', item.status).label,
       ].map(csvCell).join(',')),
     ];
     const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
@@ -472,8 +462,8 @@ export default function HistoryPage() {
                         </td>
                         <td>
                           <span className="wal-tx-content hist-route">
-                            <strong>{stationLabel(item.pickup_station_id)}{item.actual_return_station_id ? ` → ${stationLabel(item.actual_return_station_id)}` : ''}</strong>
-                            <small>{vehicleLabel(item)}</small>
+                            <strong>{stationLabel(item.pickup_station_id, stationNames)}{item.actual_return_station_id ? ` → ${stationLabel(item.actual_return_station_id, stationNames)}` : ''}</strong>
+                            <small>{vehicleLabel(item, vehicleNames)}</small>
                           </span>
                         </td>
                         <td>

@@ -29,6 +29,23 @@ export function kycStage(documents) {
   return { state: verified ? 'verified' : pending ? 'pending' : 'none', verified, pending };
 }
 
+// Display-name fallbacks shared by the history/overview surfaces: snapshot
+// name first, then the catalog name map, then the raw id (station form keeps
+// the `#id` / dash conventions those pages already rendered).
+export function vehicleLabel(item, vehicleNames) {
+  return item?.vehicle_name || vehicleNames?.[String(item?.vehicle_id)] || item?.vehicle_id;
+}
+
+export function stationLabel(id, stationNames) {
+  return id ? stationNames?.[String(id)] || `#${id}` : '—';
+}
+
+export function clampedBatteryPercent(value) {
+  if (value == null) return null;
+  const pct = Number(value);
+  return Number.isFinite(pct) ? Math.min(100, Math.max(0, Math.round(pct))) : null;
+}
+
 // Per-list page sizes (all 10 today, kept per list so one list can change
 // without touching the others). Each page must use its constant for BOTH the
 // page_size query and its totalPages computation — never a second literal.

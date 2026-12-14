@@ -13,7 +13,7 @@
 .wal-pagination button:disabled { opacity: .5; }
 
 /* ── Wallet redesign: KPI row, top-up/benefits columns, history table ── */
-.customer-app .wal-page { display: grid; gap: 20px; align-content: start; }
+.customer-app .wal-page, .customer-app .hist-page { display: grid; gap: 20px; align-content: start; }
 .customer-app .wal-error-card { padding: 12px 20px; }
 .customer-app .wal-columns { display: grid; grid-template-columns: 1.6fr 1fr; gap: 20px; align-items: stretch; }
 .customer-app .wal-columns .wal-card { align-content: start; }
@@ -43,7 +43,7 @@
   display: grid; place-items: center; flex: 0 0 auto; width: 40px; height: 40px;
   border-radius: 12px; background: var(--primary-soft); color: var(--primary);
 }
-.customer-app .wal-pay-main { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.customer-app .wal-pay-main, .overlay .wal-voucher-item .wal-pay-main { display: grid; flex: 1; min-width: 0; gap: 2px; }
 .customer-app .wal-pay-main strong { font-size: .875rem; overflow-wrap: anywhere; }
 .customer-app .wal-pay-main small { color: var(--muted); font-size: .75rem; }
 .customer-app .wal-voucher-link {
@@ -51,8 +51,8 @@
   border: 0; background: transparent; color: var(--primary); font-weight: 700; font-size: .875rem; cursor: pointer;
 }
 .customer-app .wal-voucher-link:active { transform: scale(.98); }
-.customer-app .wal-history-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-.customer-app .wal-history-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.customer-app .wal-history-head, .customer-app .hist-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.customer-app .wal-history-controls, .customer-app .hist-toolbar-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .customer-app .wal-search {
   min-height: 44px; width: 220px; padding: 7px 12px;
   border: 1px solid var(--line-input); border-radius: 999px;
@@ -92,10 +92,9 @@
 }
 
 /* Wallet dialogs ride the shared Overlay portal (tokens come from .overlay). */
-.overlay .wal-modal { padding: 24px; display: grid; gap: 16px; }
+.overlay .wal-modal, .overlay .hist-invoice { padding: 24px; display: grid; gap: 16px; }
 .overlay .wal-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .overlay .wal-modal-head h2 { margin: 0; }
-.overlay .wal-modal-sub { margin-top: 6px; color: var(--muted); font-size: .875rem; }
 .overlay .wal-modal-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
 .overlay .wal-voucher-list { display: grid; gap: 10px; }
 .overlay .wal-voucher-item {
@@ -103,7 +102,6 @@
   padding: 14px; border-radius: 14px;
   background: var(--surface-2); border: 1px solid var(--line-soft);
 }
-.overlay .wal-voucher-item .wal-pay-main { display: grid; flex: 1; min-width: 0; gap: 2px; }
 .overlay .wal-voucher-item .wal-pay-main strong { font-size: .875rem; overflow-wrap: anywhere; }
 .overlay .wal-voucher-item .wal-pay-main small { color: var(--muted); font-size: .75rem; }
 
@@ -112,7 +110,7 @@
 }
 @media (max-width: 760px) {
   .customer-app .wal-search { min-height: 44px; width: 100%; flex: 1 1 100%; }
-  .customer-app .wal-history-controls { flex: 1 1 100%; }
+  .customer-app .wal-history-controls, .customer-app .hist-toolbar-controls { flex: 1 1 100%; }
   .customer-app .wal-segmented.is-filter { flex: 1 1 100%; }
 }
 .hist-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px; border: 1px solid var(--line-soft); border-radius: 14px; background: var(--surface); text-align: left; cursor: pointer; }
@@ -120,11 +118,7 @@
 .hist-item-main { display: grid; gap: 3px; }
 .hist-item-main strong { font-size: .9375rem; }
 .hist-item-main small { color: var(--muted); font-size: .75rem; }
-.hist-detail { display: grid; gap: 12px; padding: 24px; }
-.hist-detail dl { display: grid; gap: 8px; margin: 0; }
-.hist-detail dl div { display: flex; justify-content: space-between; gap: 12px; font-size: .875rem; }
 .hist-detail dt { color: var(--muted); }
-.hist-detail dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .hist-stars { display: flex; gap: 6px; }
 .hist-stars button { min-width: 48px; min-height: 48px; border: 1px solid var(--line-btn); border-radius: 10px; background: var(--surface); font-size: 1.25rem; cursor: pointer; }
 .hist-stars button.is-active { background: var(--primary-soft); border-color: var(--primary); }
@@ -134,18 +128,13 @@
 .hist-review textarea { min-height: 90px; padding: 10px 12px; border: 1px solid var(--line-input); border-radius: 10px; font: inherit; resize: vertical; }
 
 /* ── History redesign: KPI row, frame toolbar, trips table, invoice dialog ── */
-.customer-app .hist-page { display: grid; gap: 20px; align-content: start; }
 .customer-app .hist-frame h2 { margin-bottom: 0; }
-.customer-app .hist-toolbar {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
-}
 .customer-app .hist-toolbar .wal-segmented.is-filter button { min-height: 44px; }
 .customer-app .hist-seg-count {
   padding: 1px 7px; border-radius: 999px; background: var(--surface-3);
   color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums;
 }
 .customer-app .hist-toolbar .wal-segmented button.is-active .hist-seg-count { color: var(--primary); }
-.customer-app .hist-toolbar-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .customer-app .hist-month-select {
   min-height: 44px; padding: 8px 12px;
   border: 1px solid var(--line-input); border-radius: 999px;
@@ -172,15 +161,11 @@
 .customer-app .hist-frame .state-block { padding: 32px 24px; }
 @media (max-width: 760px) {
   .customer-app .hist-frame { padding: 16px; }
-  .customer-app .hist-toolbar-controls { flex: 1 1 100%; }
   .customer-app .hist-month-select { flex: 1 1 auto; }
   .customer-app .hist-search { flex: 1 1 100%; width: 100%; }
 }
 /* Invoice dialog rides the shared Overlay portal (tokens come from .overlay). */
-.overlay .hist-invoice { padding: 24px; display: grid; gap: 16px; }
 .overlay .hist-invoice h2 { margin: 0; }
-.overlay .hist-invoice-summary,
-.overlay .hist-invoice-lines { display: grid; gap: 8px; margin: 0; }
 .overlay .hist-invoice-summary div,
 .overlay .hist-invoice-lines div {
   display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; font-size: .875rem;

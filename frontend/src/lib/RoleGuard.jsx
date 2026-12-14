@@ -13,11 +13,11 @@ import '../styles/status.css';
  * opens the auth modal with loginMessage/loginSuccess, then goes home;
  * 'home' only navigates home.
  */
-function SessionSkeleton() {
+export function SessionSkeleton({ label = 'Đang khôi phục phiên của bạn…' }) {
   return (
     <div className="route-loading" role="status" aria-live="polite">
       <span className="route-spinner"><Icon name="refresh" size={24} /></span>
-      <p>Đang khôi phục phiên của bạn…</p>
+      <p>{label}</p>
     </div>
   );
 }

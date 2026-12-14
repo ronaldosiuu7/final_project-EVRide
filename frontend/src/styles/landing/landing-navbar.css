@@ -100,16 +100,13 @@
   font-size: .75rem; font-weight: 600; line-height: 1.3;
   box-shadow: var(--shadow-2);
 }
-.landing .site-header.is-past-hero .nav-search {
+.landing .site-header.is-past-hero .nav-search, .landing .mobile-drawer.is-past-hero .nav-search {
   background: rgba(13, 53, 36, .07); border-color: rgba(13, 53, 36, .16); color: var(--primary-soft-ink);
 }
 .landing .site-header.is-past-hero .nav-search-input::placeholder { color: #5C7A85; }
 .landing .mobile-drawer .nav-search { width: 100%; height: 52px; margin-bottom: 10px; flex: 0 0 auto; }
 .landing .mobile-drawer .nav-search.has-hint { margin-bottom: 44px; }
 .landing .mobile-drawer .nav-search-submit { width: 44px; height: 44px; }
-.landing .mobile-drawer.is-past-hero .nav-search {
-  background: rgba(13, 53, 36, .07); border-color: rgba(13, 53, 36, .16); color: var(--primary-soft-ink);
-}
 .landing .mobile-drawer.is-past-hero .nav-search-input::placeholder { color: #5C7A85; }
 .landing .site-header .nav-actions .btn { border-radius: 999px; }
 /* Only auth action on the bar: outlined "Đăng nhập" pill (solidroad-style). */
@@ -132,7 +129,6 @@
 .landing .nav-user:hover { background: rgba(255, 255, 255, .26); }
 .landing .site-header.is-past-hero .nav-user { background: var(--primary-soft); color: var(--primary-soft-ink); border-color: transparent; }
 .landing .site-header.is-past-hero .nav-user:hover { background: #E3F3D3; }
-.landing .nav-user span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .landing .nav-toggle {
   display: none; min-width: 44px; min-height: 44px;
   background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .3); color: #FFFFFF;

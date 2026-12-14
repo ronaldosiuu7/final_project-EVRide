@@ -5,7 +5,7 @@
 // account change / sign-out / superseded refresh, so a previous account's
 // keys can never be replayed by the next account in this tab.
 
-import { newIdempotencyKey } from './id.js';
+import { newRandomId } from './id.js';
 import { stableStringify } from './fetchHelpers.js';
 import { onSessionReset } from './session.js';
 import { request } from './transport.js';
@@ -43,7 +43,7 @@ function keyForIntent(scope, payload) {
   const fingerprint = stableStringify(payload ?? {});
   const existing = intentGet(scope);
   if (existing?.key && existing.fingerprint === fingerprint) return existing.key;
-  const key = newIdempotencyKey();
+  const key = newRandomId('idem');
   intentSet(scope, { key, fingerprint });
   return key;
 }

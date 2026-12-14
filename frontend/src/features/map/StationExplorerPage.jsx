@@ -2,10 +2,10 @@ import React, { useMemo, useState } from 'react';
 import {
   applyStationFilter,
   directionsUrlForStation,
-  findStationById,
   normalizeStationFilter,
 } from '../catalog/stationCatalog.js';
 import { useAllStations, useVehiclesForStation } from '../catalog/useCatalog.js';
+import { useStationSelection } from '../catalog/useStationSelection.js';
 import { VehicleRow } from '../catalog/VehicleRow.jsx';
 import { StationDetailHeader, StationFacts } from '../catalog/StationDetail.jsx';
 import { Icon } from '../../lib/icons.jsx';
@@ -16,9 +16,11 @@ import { formatDistance, haversine, toLatLng } from './mapUtils.js';
 
 export default function StationExplorerPage() {
   const [filters, setFilters] = useState(() => normalizeStationFilter());
-  const [selectedId, setSelectedId] = useState(null);
   const stationsQuery = useAllStations();
   const stations = stationsQuery.data ?? [];
+  const {
+    selectedId, setSelectedId, focusPosition, setFocusPosition, selectedStation, selectStation,
+  } = useStationSelection(stations);
   const loading = stationsQuery.loading;
   const error = stationsQuery.error;
   const vehiclesQuery = useVehiclesForStation(selectedId);
@@ -26,7 +28,6 @@ export default function StationExplorerPage() {
   const vehiclesLoading = vehiclesQuery.loading;
   const [userPosition, setUserPosition] = useState(null);
   const [destination, setDestination] = useState(null);
-  const [focusPosition, setFocusPosition] = useState(null);
   const [mobileView, setMobileView] = useState('map');
   const chooseVehicle = useVehicleGate();
 
@@ -37,15 +38,8 @@ export default function StationExplorerPage() {
     [stations, filters, reference],
   );
 
-  const selectedStation = findStationById(stations, selectedId);
   const directionsUrl = directionsUrlForStation(selectedStation);
   const selectedDistance = selectedStation && reference ? haversine(reference, toLatLng(selectedStation)) : null;
-
-  const selectStation = (station) => {
-    setSelectedId(station.id);
-    const latlng = toLatLng(station);
-    if (latlng) setFocusPosition(latlng);
-  };
 
   const choosePlace = (place) => {
     setDestination([place.lat, place.lng]);

@@ -22,10 +22,7 @@ import {
   useLiveRideClock,
 } from './rentalLifecycle.js';
 import { buildQuoteBreakdown, estimateFareVnd } from '../../lib/billing.js';
-import {
-  labelForRentalStatus,
-  resolveStatus,
-} from '../../lib/statusVocabulary.js';
+import { resolveStatus } from '../../lib/statusVocabulary.js';
 
 // Backend rental vocabulary (backend/app/models.py RentalStatus).
 const BACKEND_STATUSES = [
@@ -39,17 +36,14 @@ describe('rental status vocabulary', () => {
       const { label, tone } = resolveStatus('rental', status);
       expect(label).toBeTruthy();
       expect(tone).toBeTruthy();
-      expect(labelForRentalStatus(status)).toBe(label);
     }
   });
 
   it('uses the single canonical RETURN_PENDING wording', () => {
     expect(resolveStatus('rental', 'RETURN_PENDING').label).toBe('Chờ nhân viên tiếp nhận');
-    expect(labelForRentalStatus('RETURN_PENDING')).toBe('Chờ nhân viên tiếp nhận');
   });
 
   it('falls back to the raw status for unknown labels and neutral for tones', () => {
-    expect(labelForRentalStatus('WHATEVER')).toBe('WHATEVER');
     expect(resolveStatus('rental', 'WHATEVER')).toEqual({ label: 'WHATEVER', tone: 'neutral' });
     expect(resolveStatus('rental', 'STOLEN').tone).toBe('danger');
   });

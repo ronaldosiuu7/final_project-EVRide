@@ -5,7 +5,7 @@ import { useFocusFirstError, useSubmit } from '../../lib/useSubmit.js';
 import { useDocuments } from '../../lib/customerResources.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { Icon } from '../../lib/icons.jsx';
-import { kycStage } from './shared.jsx';
+import { PageHead, kycStage } from './shared.jsx';
 import DocumentsTab from './DocumentsTab.jsx';
 import PasswordTab from './PasswordTab.jsx';
 
@@ -60,10 +60,7 @@ export default function ProfilePage() {
 
   return (
     <div className="customer-page">
-      <header className="customer-page-head">
-        <h1>Hồ sơ & giấy tờ</h1>
-        <p>Quản lý thông tin cá nhân, giấy tờ xác minh và mật khẩu đăng nhập</p>
-      </header>
+      <PageHead bare title="Hồ sơ & giấy tờ" sub="Quản lý thông tin cá nhân, giấy tờ xác minh và mật khẩu đăng nhập" />
 
       <ol className="kyc-steps" aria-label="Tiến trình xác minh giấy tờ">
         {kycSteps.map((label, index) => (

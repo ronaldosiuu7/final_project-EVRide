@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { api } from '../../lib/api.js';
-import { installTransport, jsonResponse, makeGrant, makeUser } from '../../lib/test-utils.js';
-import { AuthProvider, useAuth } from '../../lib/auth.jsx';
+import { installTransport, jsonResponse, makeGrant, makeUser, renderWithAuth } from '../../lib/test-utils.js';
+import { useAuth } from '../../lib/auth.jsx';
 import DocumentsTab from './DocumentsTab.jsx';
 
 // K9/K10/K11 locks (survey-T5 Nhom 2/3/6): identity change mid-upload
@@ -83,7 +82,7 @@ function Probe() {
   return <span data-testid="notice">{notice?.text ?? ''}</span>;
 }
 function renderTab() {
-  return render(<MemoryRouter><AuthProvider><Probe /><DocumentsTab /></AuthProvider></MemoryRouter>);
+  return renderWithAuth(<><Probe /><DocumentsTab /></>);
 }
 function pickFile(container, selector, name) {
   fireEvent.change(container.querySelector(selector), { target: { files: [new File(['x'], name, { type: 'image/png' })] } });

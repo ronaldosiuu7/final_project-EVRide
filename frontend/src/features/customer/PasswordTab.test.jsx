@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { useLocation } from 'react-router-dom';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api } from '../../lib/api.js';
-import { installTransport, jsonResponse, makeGrant, makeUser } from '../../lib/test-utils.js';
-import { AuthProvider, useAuth } from '../../lib/auth.jsx';
+import { installTransport, jsonResponse, makeGrant, makeUser, renderWithAuth } from '../../lib/test-utils.js';
+import { useAuth } from '../../lib/auth.jsx';
 import PasswordTab from './PasswordTab.jsx';
 
 // K8b/K9 locks (survey-T5 Nhom 2/6): account change mid-change-password
@@ -58,10 +58,7 @@ function Probe() {
   </div>);
 }
 function renderTab() {
-  return render(
-    <MemoryRouter initialEntries={['/app/profile']}>
-      <AuthProvider><Probe /><PasswordTab /></AuthProvider>
-    </MemoryRouter>);
+  return renderWithAuth(<><Probe /><PasswordTab /></>, { route: '/app/profile' });
 }
 function fill(container, current, next, confirm) {
   fireEvent.change(container.querySelector('#current-password'), { target: { value: current } });

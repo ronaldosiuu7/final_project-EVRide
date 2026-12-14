@@ -8,13 +8,13 @@ import { useVehicleGate } from '../catalog/vehicleGate.js';
 import {
   applyStationFilter,
   directionsUrlForStation,
-  findStationById,
   normalizeText,
   photoForVehicle,
   searchStationsByText,
   sortStationsByDistance,
 } from '../catalog/stationCatalog.js';
 import { useAllStations, useAllVehicles, useVehiclesForStation } from '../catalog/useCatalog.js';
+import { useStationSelection } from '../catalog/useStationSelection.js';
 import { deriveRequiredBalance } from '../../lib/billing.js';
 import { BatteryMeter } from '../../lib/primitives.jsx';
 import { getPositionOnce } from '../../lib/geolocation.js';
@@ -49,10 +49,8 @@ function walkingMinutes(meters) {
 export default function StationMapPage() {
   const [query, setQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState('all');
-  const [selectedId, setSelectedId] = useState(null);
   const [selectedVehicleId, setSelectedVehicleId] = useState(null);
   const [userPosition, setUserPosition] = useState(null);
-  const [focusPosition, setFocusPosition] = useState(null);
   const [locating, setLocating] = useState(false);
   const [geoError, setGeoError] = useState('');
   const [alert, setAlert] = useState(null);
@@ -67,6 +65,9 @@ export default function StationMapPage() {
 
   const stationsQuery = useAllStations();
   const stations = stationsQuery.data ?? [];
+  const {
+    selectedId, setSelectedId, focusPosition, setFocusPosition, selectedStation, selectStation,
+  } = useStationSelection(stations, { onSelect: () => setSelectedVehicleId(null) });
 
   // Fleet-wide sweep powers only the "Pin > 80%" station filter.
   const allVehiclesQuery = useAllVehicles();
@@ -110,7 +111,6 @@ export default function StationMapPage() {
     return list;
   }, [stations, query, activeFilter, userPosition, highBatteryStationIds, allVehiclesQuery.data]);
 
-  const selectedStation = findStationById(stations, selectedId);
   const availableVehicles = vehicles.filter((vehicle) => vehicle.status === 'AVAILABLE');
   const selectableVehicles = availableVehicles.length ? availableVehicles : vehicles;
   const selectedVehicle = selectableVehicles.find((v) => String(v.id) === String(selectedVehicleId))
@@ -131,13 +131,6 @@ export default function StationMapPage() {
     setSelectedVehicleId(selectableVehicles[0]?.id ?? null);
     // selectableVehicles is derived from the query result for this station.
   }, [selectedId, vehiclesQuery.data]);
-
-  const selectStation = (station) => {
-    setSelectedId(station.id);
-    setSelectedVehicleId(null);
-    const latlng = toLatLng(station);
-    if (latlng) setFocusPosition(latlng);
-  };
 
   const locateUser = async () => {
     setLocating(true);

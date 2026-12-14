@@ -2,7 +2,11 @@
 // Recorder-only: HTTP handlers stay in each test file; this module records
 // calls and normalizes handler output, nothing more.
 // Production code must never import this file.
+import { createElement } from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { render } from '@testing-library/react';
 import { setTransportForTests } from './api.js';
+import { AuthProvider } from './auth.jsx';
 
 export function jsonResponse(status, body) {
   return new Response(JSON.stringify(body), {
@@ -37,6 +41,14 @@ export function createDeferred() {
 export function resetWebStorage() {
   localStorage.clear();
   sessionStorage.clear();
+}
+
+// renderWithAuth: MemoryRouter > AuthProvider > ui, nothing else
+// (no Routes, no bundled probe, no implicit assertions).
+export function renderWithAuth(ui, { route = '/' } = {}) {
+  return render(
+    createElement(MemoryRouter, { initialEntries: [route] }, createElement(AuthProvider, null, ui)),
+  );
 }
 
 // Fixture factories: build plain data only. Handlers wrap it into responses;

@@ -11,7 +11,7 @@ import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
 import { FaqSourcePanel, faqSourceIdFromUrl } from '../../lib/faqSource.jsx';
 import { ModalHead, PageHead, StatusBadge, SUPPORT_TICKETS_PAGE_SIZE, paginationFor } from './shared.jsx';
 import { ListShell } from './listShell.jsx';
-import { labelForTicketStatus } from '../../lib/statusVocabulary.js';
+import { resolveStatus } from '../../lib/statusVocabulary.js';
 import { uploadImage, validateImage } from './upload.js';
 
 // Exact FAQ questions from GET /api/v1/faq so the backend matcher returns a cited answer.
@@ -135,7 +135,7 @@ function TicketDetail({ ticketId, onClose }) {
         {error && <ErrorState error={error} />}
         {ticket && (
           <>
-            <p><strong>{labelForTicketStatus(ticket.status)}</strong> · {formatDateTime(ticket.created_at)}</p>
+            <p><strong>{resolveStatus('ticket', ticket.status).label}</strong> · {formatDateTime(ticket.created_at)}</p>
             <p>{ticket.description}</p>
             {ticket.resolution_note && <div className="support-resolution"><strong>Phản hồi:</strong><p>{ticket.resolution_note}</p></div>}
             <div className="support-sources">

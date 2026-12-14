@@ -18,7 +18,7 @@ import { invalidateDocuments, invalidateRentals, invalidateWallet, useDocuments,
 import { formatMoney } from '../../lib/format.js';
 import { Overlay } from '../../lib/overlay.jsx';
 import { Icon } from '../../lib/icons.jsx';
-import { labelForRentalStatus } from '../../lib/statusVocabulary.js';
+import { resolveStatus } from '../../lib/statusVocabulary.js';
 import { selectActiveRental } from './rentalLifecycle.js';
 import { ThemeToggle } from '../../lib/theme.jsx';
 import { HoldCountdown, kycStage } from './shared.jsx';
@@ -70,7 +70,7 @@ function NavLinks({ mobile = false, onNavigate, activeRental }) {
       <Icon name={item.icon} size={18} />
       <span className="customer-nav-label">{item.label}</span>
       {item.to === '/app/rentals' && activeRental && (
-        <span className="customer-nav-dot" role="img" aria-label={`Đang có chuyến: ${labelForRentalStatus(activeRental.status)}`} />
+        <span className="customer-nav-dot" role="img" aria-label={`Đang có chuyến: ${resolveStatus('rental', activeRental.status).label}`} />
       )}
     </NavLink>
   );
@@ -154,7 +154,7 @@ export default function CustomerLayout() {
             {activeRental && (
               <Link className="customer-active-chip" to="/app/rentals">
                 <span className="customer-active-dot" aria-hidden="true" />
-                {labelForRentalStatus(activeRental.status)}
+                {resolveStatus('rental', activeRental.status).label}
                 <HoldCountdown
                   variant="chip"
                   expiresAt={activeRental.status === 'RESERVED' ? activeRental.expires_at : null}

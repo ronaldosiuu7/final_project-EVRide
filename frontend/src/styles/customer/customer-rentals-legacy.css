@@ -7,7 +7,6 @@
 .rent-card h2, .rent-return h3, .rent-invoice h3, .rent-quote h3 { font-size: 1.125rem; font-weight: 800; }
 .rent-muted { color: var(--muted); font-size: .875rem; }
 /* .rent-alert base + is-success come from primitives.css; flex layout is the surface delta. */
-.rent-alert { display: flex; flex-wrap: wrap; gap: 8px; }
 .rent-alert a { font-weight: 700; color: inherit; }
 .rent-primary, .rent-secondary, .rent-direction {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -29,18 +28,18 @@
 .rent-hold-timer { display: grid; gap: 4px; padding: 18px; border-radius: 14px; background: var(--primary-soft); }
 .rent-hold-timer span { font-size: .8125rem; color: var(--muted); }
 .rent-hold-timer strong { font-family: var(--font-display); font-size: 2rem; font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
-.rent-return, .rent-invoice, .rent-quote { padding: 20px; border: 1px solid var(--line-soft); border-radius: 20px; background: var(--surface); display: grid; gap: 12px; }
+.rent-return, .rent-invoice, .rent-quote, .support-chat { padding: 20px; border: 1px solid var(--line-soft); border-radius: 20px; background: var(--surface); display: grid; gap: 12px; }
 .rent-return-list { display: grid; gap: 8px; max-height: 240px; overflow-y: auto; }
 .rent-return-list button { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 10px 12px; border: 1px solid var(--line-btn); border-radius: 10px; background: var(--surface); cursor: pointer; }
 .rent-return-list button.is-active { border-color: var(--primary); background: var(--primary-soft); }
 .rent-return-list small { color: var(--muted); font-size: .75rem; }
 .rent-slots { color: var(--primary); font-weight: 700; font-size: .75rem; white-space: nowrap; }
-.rent-quote dl { display: grid; gap: 8px; margin: 0; }
-.rent-quote dl div { display: flex; justify-content: space-between; gap: 12px; font-size: .875rem; }
+.rent-quote dl, .overlay .rent-return-summary, .hist-detail dl, .overlay .hist-invoice-summary, .overlay .hist-invoice-lines { display: grid; gap: 8px; margin: 0; }
+.rent-quote dl div, .overlay .rent-return-summary div, .hist-detail dl div { display: flex; justify-content: space-between; gap: 12px; font-size: .875rem; }
 .rent-quote dt { color: var(--muted); }
-.rent-quote dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rent-quote dd, .hist-detail dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .rent-quote .rent-total { padding-top: 10px; border-top: 1px solid var(--line); font-size: 1rem; }
-.rent-confirm { padding: 24px; display: grid; gap: 12px; }
+.rent-confirm, .support-source, .support-detail, .hist-detail { padding: 24px; display: grid; gap: 12px; }
 .rent-confirm h2 { font-size: 1.125rem; font-weight: 800; }
 
 

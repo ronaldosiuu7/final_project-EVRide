@@ -82,8 +82,6 @@
 .customer-app .rent-empty { border: 1px dashed var(--line); }
 .overlay .rent-return-dialog { padding: 24px; display: grid; gap: 14px; }
 .overlay .rent-return-dialog h2 { font-size: 1.125rem; font-weight: 800; }
-.overlay .rent-return-summary { display: grid; gap: 8px; margin: 0; }
-.overlay .rent-return-summary div { display: flex; justify-content: space-between; gap: 12px; font-size: .875rem; }
 .overlay .rent-return-summary dt { color: var(--muted); }
 .overlay .rent-return-summary dd { margin: 0; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
 .overlay .rent-return-stations { display: grid; gap: 8px; }

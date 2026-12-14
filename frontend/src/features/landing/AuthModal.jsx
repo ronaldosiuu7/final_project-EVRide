@@ -103,27 +103,21 @@ export default function AuthModal() {
   useEffect(() => {
     if (!modal.open) {
       clearTimers();
-      setPhase('idle');
       setValues({ name: '', email: '', password: '' });
-      authForm.setFieldErrors({});
       setBanner(null);
-      setShowPassword(false);
       pendingBannerRef.current = null;
       pendingFocusRef.current = null;
+    } else {
+      setBanner(pendingBannerRef.current);
+      if (pendingBannerRef.current) {
+        pendingBannerRef.current = null;
+        setValues((current) => ({ ...current, password: '' }));
+        pendingFocusRef.current = 'password';
+      }
     }
-  }, [modal.open]);
-
-  useEffect(() => {
-    if (!modal.open) return;
     setPhase('idle');
     authForm.setFieldErrors({});
-    setBanner(pendingBannerRef.current);
     setShowPassword(false);
-    if (pendingBannerRef.current) {
-      pendingBannerRef.current = null;
-      setValues((current) => ({ ...current, password: '' }));
-      pendingFocusRef.current = 'password';
-    }
   }, [mode, modal.open]);
 
   useEffect(() => {
