@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, captureIdentity, getSnapshot, isSameIdentity, setTransportForTests } from './api.js';
+import { api, captureIdentity, getSnapshot, isSameIdentity } from './api.js';
 import { request } from './transport.js';
+import { installTransport, makeGrant, makeUser, resetWebStorage } from './test-utils.js';
 
 // Wave 0.5 locks for transport/session invariants (G4/G5). Session sync,
 // refresh-lock and syncUser-discard behavior is already locked in
@@ -10,15 +11,12 @@ import { request } from './transport.js';
 // scope (CSRF/Bearer/X-Session-ID/credentials), fatal-session clearing,
 // prototype-pollution stripping and numeric-id coercion.
 
-const USER1 = { id: '1', role: 'CUSTOMER', email: 'a@b.c' };
-const calls = [];
+const USER1 = makeUser({ id: '1', email: 'a@b.c' });
+let calls = [];
 let restoreTransport;
 let scenario = {};
 
-function json(status, body) {
-  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-}
-function grant(token) { return { access_token: token, session_id: 's1', user: USER1 }; }
+function grant(token) { return makeGrant(USER1, { accessToken: token, sessionId: 's1' }); }
 function err(status, code, message) { return { status, body: { error: { code, message } } }; }
 
 const POLLUTED_BODY = '{"data":{"id":7,"truck_id":42,"__proto__":{"polluted":"yes"},"constructor":{"prototype":{"polluted":"yes"}},"prototype":{"polluted":"yes"},'
@@ -97,14 +95,11 @@ function idemKeys() {
 
 beforeEach(async () => {
   scenario = {};
-  localStorage.clear();
-  sessionStorage.clear();
+  resetWebStorage();
   calls.length = 0;
-  restoreTransport = setTransportForTests(async (url, init) => {
-    calls.push({ url, init });
-    const out = route(url, init);
-    return out instanceof Response ? out : json(out.status, out.body);
-  });
+  const transport = installTransport(route);
+  restoreTransport = transport.restore;
+  calls = transport.calls;
   await api.login({ email: 'a@b.c', password: 'secret-long' });
   calls.length = 0;
 });

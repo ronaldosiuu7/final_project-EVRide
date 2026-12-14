@@ -2,18 +2,12 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { api, setTransportForTests } from './api.js';
+import { api } from './api.js';
+import { installTransport, jsonResponse, makeUser } from './test-utils.js';
 import { AuthProvider } from './auth.jsx';
 import StatusPage from './StatusPage.jsx';
 
-function json(status, body) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
-}
-
-const USER = { id: '1', name: 'An', email: 'a@b.c', role: 'CUSTOMER' };
+const USER = makeUser({ id: '1', name: 'An', email: 'a@b.c', role: 'CUSTOMER' });
 
 // Props below mirror the App.jsx /403 and * routes verbatim.
 const FORBIDDEN = {
@@ -32,13 +26,13 @@ let restoreTransport;
 
 beforeAll(() => {
   localStorage.clear();
-  restoreTransport = setTransportForTests(async (url) => {
+  restoreTransport = installTransport(async (url) => {
     if (url.includes('/auth/login') || url.includes('/auth/refresh')) {
-      return json(200, { data: { access_token: 'tok', session_id: 's1', user: USER } });
+      return jsonResponse(200, { data: { access_token: 'tok', session_id: 's1', user: USER } });
     }
-    if (url.includes('/users/me')) return json(200, { data: USER });
-    return json(200, { data: null });
-  });
+    if (url.includes('/users/me')) return jsonResponse(200, { data: USER });
+    return jsonResponse(200, { data: null });
+  }).restore;
 });
 
 afterAll(() => restoreTransport());

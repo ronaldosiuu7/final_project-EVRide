@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { setTransportForTests } from './api.js';
+import { installTransport } from './test-utils.js';
 import {
   BatteryMeter,
   EmptyState,
@@ -150,16 +150,11 @@ describe('FaqSourcePanel', () => {
   let handler = () => ({ status: 200, body: { data: 'Nội dung nguồn', meta: {} } });
   let restoreTransport;
 
-  const json = (status, body) => new Response(JSON.stringify(body), {
-    status, headers: { 'content-type': 'application/json' },
-  });
-
   beforeAll(() => {
-    restoreTransport = setTransportForTests(async (url) => {
+    restoreTransport = installTransport((url, init) => {
       calls.push(url);
-      const { status, body } = handler(url);
-      return json(status, body);
-    });
+      return handler(url, init);
+    }).restore;
   });
 
   afterAll(() => restoreTransport());

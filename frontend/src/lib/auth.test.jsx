@@ -1,17 +1,10 @@
 // @vitest-environment jsdom
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { setTransportForTests } from './api.js';
+import { installTransport, jsonResponse, makeUser } from './test-utils.js';
 import { AuthProvider, isCustomer, isStaffOrManager, useAuth } from './auth.jsx';
 
-function json(status, body) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
-}
-
-const USER = { id: '1', name: 'An', email: 'a@b.c', role: 'CUSTOMER' };
+const USER = makeUser({ id: '1', name: 'An', email: 'a@b.c', role: 'CUSTOMER' });
 
 describe('role predicates', () => {
   it('isCustomer accepts only CUSTOMER users', () => {
@@ -41,15 +34,15 @@ describe('AuthProvider + useAuth', () => {
 
   beforeAll(() => {
     localStorage.clear();
-    restoreTransport = setTransportForTests(async (url) => {
+    restoreTransport = installTransport(async (url) => {
       if (url.includes('/auth/login')) {
-        return json(200, { data: { access_token: 'tok', session_id: 's1', user: USER } });
+        return jsonResponse(200, { data: { access_token: 'tok', session_id: 's1', user: USER } });
       }
       if (url.includes('/users/me')) {
-        return json(200, { data: USER });
+        return jsonResponse(200, { data: USER });
       }
-      return json(200, { data: null });
-    });
+      return jsonResponse(200, { data: null });
+    }).restore;
     hook = renderHook(() => useAuth(), { wrapper: AuthProvider });
   });
 

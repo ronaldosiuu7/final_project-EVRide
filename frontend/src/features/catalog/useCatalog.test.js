@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { renderHook, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { api, setTransportForTests } from '../../lib/api.js';
+import { api } from '../../lib/api.js';
+import { installTransport } from '../../lib/test-utils.js';
 import {
   useAllStations,
   useAllVehicles,
@@ -10,24 +11,15 @@ import {
 } from './useCatalog.js';
 
 // In-memory transport adapter, same seam as stationCatalog.test.js.
-const calls = [];
+let calls = [];
 let handler = () => ({ status: 200, body: { data: null } });
-
-function json(status, body) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
-}
 
 let restoreTransport;
 
 beforeAll(async () => {
-  restoreTransport = setTransportForTests(async (url, init) => {
-    calls.push({ url, init });
-    const out = handler(url, init);
-    return out instanceof Response ? out : json(...Object.values(out));
-  });
+  const transport = installTransport((url, init) => handler(url, init));
+  restoreTransport = transport.restore;
+  calls = transport.calls;
   handler = (url) => {
     if (url.includes('/auth/login')) {
       return { status: 200, body: { data: { access_token: 'tok', session_id: 's1', user: { id: '1', role: 'CUSTOMER' } } } };

@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { api, setTransportForTests } from '../../lib/api.js';
+import { api } from '../../lib/api.js';
+import { installTransport, jsonResponse, makeGrant, makeUser } from '../../lib/test-utils.js';
 import { AuthProvider, useAuth } from '../../lib/auth.jsx';
 import DocumentsTab from './DocumentsTab.jsx';
 
@@ -11,15 +12,14 @@ import DocumentsTab from './DocumentsTab.jsx';
 // are revoked on close/unmount; ids come only from /files/(\d+)/download.
 
 const DOC = { id: 'd1', document_type: 'CCCD', document_number_masked: '***7890', verified_status: 'PENDING' };
-const calls = [];
+let calls = [];
 const stats = { sensitive: 0, download: 0, upload: 0, create: 0 };
 let gateFront = null;
 let gateBack = null;
 let sensitiveFrontUrl = 'https://files.example/files/123/download';
-let currentUser = { id: '1', role: 'CUSTOMER' };
+let currentUser = makeUser({ id: '1' });
 
-const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-const grantFor = (user) => json(200, { data: { access_token: `tok-${user.id}`, session_id: `s-${user.id}`, user } });
+const grantFor = (user) => jsonResponse(200, { data: makeGrant(user) });
 function blobResponse() {
   const headers = { 'content-type': 'image/png', 'content-disposition': 'attachment; filename="scan.png"' };
   return new Response(new Blob(['png-bytes'], { type: 'image/png' }), { status: 200, headers });
@@ -35,22 +35,22 @@ function defaultHandler(url, init) {
   if (url.includes('/user-documents/') && url.includes('/sensitive')) {
     stats.sensitive += 1;
     const data = { front_download_url: sensitiveFrontUrl, back_download_url: 'https://files.example/files/456/download' };
-    return json(200, { data });
+    return jsonResponse(200, { data });
   }
   if (url.includes('/files/upload')) {
     stats.upload += 1;
     const name = init?.body?.get?.('file')?.name || '';
     if (gateFront && name.startsWith('front')) return gateFront;
     if (gateBack && name.startsWith('back')) return gateBack;
-    return json(200, { data: { file_id: name.includes('back') ? 'f-back' : 'f-front' } });
+    return jsonResponse(200, { data: { file_id: name.includes('back') ? 'f-back' : 'f-front' } });
   }
   if (url.includes('/download')) { stats.download += 1; return blobResponse(); }
   if (url.includes('/users/me/documents')) {
-    if ((init?.method || 'GET') === 'POST') { stats.create += 1; return json(200, { data: { id: 'doc-new' } }); }
-    return json(200, { data: [DOC], meta: { total: 1, page: 1, page_size: 100 } });
+    if ((init?.method || 'GET') === 'POST') { stats.create += 1; return jsonResponse(200, { data: { id: 'doc-new' } }); }
+    return jsonResponse(200, { data: [DOC], meta: { total: 1, page: 1, page_size: 100 } });
   }
-  if (url.includes('/users/me')) return json(200, { data: currentUser });
-  return json(200, { data: null });
+  if (url.includes('/users/me')) return jsonResponse(200, { data: currentUser });
+  return jsonResponse(200, { data: null });
 }
 
 let restoreTransport;
@@ -59,7 +59,9 @@ beforeAll(async () => {
   localStorage.clear();
   URL.createObjectURL = vi.fn(() => `blob:mock-${(blobSeq += 1)}`);
   URL.revokeObjectURL = vi.fn(() => {});
-  restoreTransport = setTransportForTests(async (url, init) => { calls.push({ url, init }); return defaultHandler(url, init); });
+  const transport = installTransport(defaultHandler);
+  restoreTransport = transport.restore;
+  calls = transport.calls;
   await api.login({ email: 'a@b.c', password: 'secret' });
   calls.length = 0;
 });
@@ -117,7 +119,7 @@ describe('DocumentsTab identity + sensitive preview (K9/K10/K11)', () => {
   it('stops the upload chain and never creates a document when identity changes after the front upload', async () => {
     const { container } = await renderWithList();
     let resolveFront;
-    gateFront = new Promise((resolve) => { resolveFront = () => resolve(json(200, { data: { file_id: 'f-front' } })); });
+    gateFront = new Promise((resolve) => { resolveFront = () => resolve(jsonResponse(200, { data: { file_id: 'f-front' } })); });
     fireEvent.change(container.querySelector('#doc-number'), { target: { value: '001234567890' } });
     pickFile(container, '#doc-front', 'front.png');
     pickFile(container, '#doc-back', 'back.png');
@@ -136,7 +138,7 @@ describe('DocumentsTab identity + sensitive preview (K9/K10/K11)', () => {
   it('never creates a document when identity changes after the back upload (second checkpoint)', async () => {
     const { container } = await renderWithList();
     let resolveBack;
-    gateBack = new Promise((resolve) => { resolveBack = () => resolve(json(200, { data: { file_id: 'f-back' } })); });
+    gateBack = new Promise((resolve) => { resolveBack = () => resolve(jsonResponse(200, { data: { file_id: 'f-back' } })); });
     fireEvent.change(container.querySelector('#doc-number'), { target: { value: '001234567890' } });
     pickFile(container, '#doc-front', 'front.png');
     pickFile(container, '#doc-back', 'back.png');

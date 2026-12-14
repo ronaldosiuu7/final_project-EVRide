@@ -2,24 +2,18 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { api, setTransportForTests } from './api.js';
+import { api } from './api.js';
+import { installTransport, jsonResponse, makeGrant, makeUser } from './test-utils.js';
 import { AuthProvider, isCustomer, isStaffOrManager, useAuth } from './auth.jsx';
 import RoleGuard from './RoleGuard.jsx';
 
-function json(status, body) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
-}
-
 function grant(user) {
-  return { access_token: 'tok', session_id: 's1', user };
+  return makeGrant(user, { accessToken: 'tok', sessionId: 's1' });
 }
 
 function userForEmail(email) {
   const role = email.startsWith('staff') ? 'STAFF' : email.startsWith('manager') ? 'MANAGER' : 'CUSTOMER';
-  return { id: '1', name: 'An', email, role };
+  return makeUser({ id: '1', name: 'An', email, role });
 }
 
 // Props below mirror the App.jsx call sites verbatim.
@@ -75,24 +69,24 @@ let restoreTransport;
 
 beforeAll(() => {
   localStorage.clear();
-  restoreTransport = setTransportForTests(async (url, init) => {
+  restoreTransport = installTransport(async (url, init) => {
     if (url.includes('/auth/login')) {
       currentUser = userForEmail(JSON.parse(init.body).email);
-      return json(200, { data: grant(currentUser) });
+      return jsonResponse(200, { data: grant(currentUser) });
     }
     if (url.includes('/auth/refresh')) {
       if (refreshGate) return refreshGate;
       return currentUser
-        ? json(200, { data: grant(currentUser) })
-        : json(401, { error: { code: 'SESSION_REVOKED', message: 'expired' } });
+        ? jsonResponse(200, { data: grant(currentUser) })
+        : jsonResponse(401, { error: { code: 'SESSION_REVOKED', message: 'expired' } });
     }
     if (url.includes('/users/me')) {
       return currentUser
-        ? json(200, { data: currentUser })
-        : json(401, { error: { code: 'SESSION_REVOKED', message: 'expired' } });
+        ? jsonResponse(200, { data: currentUser })
+        : jsonResponse(401, { error: { code: 'SESSION_REVOKED', message: 'expired' } });
     }
-    return json(200, { data: null });
-  });
+    return jsonResponse(200, { data: null });
+  }).restore;
 });
 
 afterAll(() => restoreTransport());
@@ -184,7 +178,7 @@ describe('RoleGuard', () => {
     expect(screen.getByText('Đang khôi phục phiên của bạn…')).not.toBeNull();
     expect(screen.queryByText('secret-children')).toBeNull();
 
-    await act(async () => { resolveRefresh(json(200, { data: grant(currentUser) })); });
+    await act(async () => { resolveRefresh(jsonResponse(200, { data: grant(currentUser) })); });
 
     expect(await screen.findByText('secret-children')).not.toBeNull();
   });

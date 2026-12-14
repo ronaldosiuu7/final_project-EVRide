@@ -2,19 +2,19 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { api, setTransportForTests } from '../../lib/api.js';
+import { api } from '../../lib/api.js';
+import { installTransport, jsonResponse, makeGrant, makeUser } from '../../lib/test-utils.js';
 import { AuthProvider, useAuth } from '../../lib/auth.jsx';
 import PasswordTab from './PasswordTab.jsx';
 
 // K8b/K9 locks (survey-T5 Nhom 2/6): account change mid-change-password
 // must not sign out, navigate, or open auth as the new session.
 
-const calls = [];
+let calls = [];
 let gate = null; // pending change-password promise when set
-let currentUser = { id: '1', role: 'CUSTOMER' };
+let currentUser = makeUser({ id: '1' });
 
-const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-const grantFor = (user) => json(200, { data: { access_token: `tok-${user.id}`, session_id: `s-${user.id}`, user } });
+const grantFor = (user) => jsonResponse(200, { data: makeGrant(user) });
 function defaultHandler(url, init) {
   if (url.includes('/auth/login')) {
     let email = '';
@@ -23,15 +23,17 @@ function defaultHandler(url, init) {
     return grantFor(currentUser);
   }
   if (url.includes('/auth/refresh')) return grantFor(currentUser);
-  if (url.includes('/users/me/change-password')) return gate || json(200, { data: {} });
-  if (url.includes('/users/me')) return json(200, { data: currentUser });
-  return json(200, { data: null });
+  if (url.includes('/users/me/change-password')) return gate || jsonResponse(200, { data: {} });
+  if (url.includes('/users/me')) return jsonResponse(200, { data: currentUser });
+  return jsonResponse(200, { data: null });
 }
 
 let restoreTransport;
 beforeAll(async () => {
   localStorage.clear();
-  restoreTransport = setTransportForTests(async (url, init) => { calls.push({ url, init }); return defaultHandler(url, init); });
+  const transport = installTransport(defaultHandler);
+  restoreTransport = transport.restore;
+  calls = transport.calls;
   await api.login({ email: 'a@b.c', password: 'secret' });
   calls.length = 0;
 });
@@ -102,7 +104,7 @@ describe('PasswordTab (K8b/K9)', () => {
   it('does not sign out, navigate or open auth when identity changes mid-change-password', async () => {
     await loginAs('a@b.c');
     let resolveGate;
-    gate = new Promise((resolve) => { resolveGate = () => resolve(json(200, { data: {} })); });
+    gate = new Promise((resolve) => { resolveGate = () => resolve(jsonResponse(200, { data: {} })); });
     const { container } = renderTab();
     fill(container, 'old-password', 'new-password-123', 'new-password-123');
     fireEvent.submit(container.querySelector('form'));

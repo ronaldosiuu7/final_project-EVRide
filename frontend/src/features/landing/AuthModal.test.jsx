@@ -2,7 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, setTransportForTests } from '../../lib/api.js';
+import { api } from '../../lib/api.js';
+import { installTransport, jsonResponse, makeUser } from '../../lib/test-utils.js';
 import { AuthProvider, useAuth } from '../../lib/auth.jsx';
 import NoticeToast from '../../lib/NoticeToast.jsx';
 import AuthModal from './AuthModal.jsx';
@@ -12,14 +13,7 @@ import AuthModal from './AuthModal.jsx';
 // closed with a notice; password inputs carry the right autoComplete tokens
 // and registration rejects passwords shorter than 12 chars before any API call.
 
-function json(status, body) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
-}
-
-const USER = { id: '1', name: 'An', email: 'an@evride.example.com', role: 'CUSTOMER' };
+const USER = makeUser({ id: '1', name: 'An', email: 'an@evride.example.com', role: 'CUSTOMER' });
 const LOGIN_SUCCESS_NOTICE = 'Đã đăng nhập. Chọn trạm rồi bấm Giữ xe này để đặt xe.';
 
 let currentUser = null;
@@ -62,27 +56,27 @@ let restoreTransport;
 
 beforeAll(() => {
   localStorage.clear();
-  restoreTransport = setTransportForTests(async (url, init) => {
+  restoreTransport = installTransport(async (url, init) => {
     if (url.includes('/auth/register')) {
       registerCalls += 1;
-      return json(200, { data: { id: USER.id, email: USER.email } });
+      return jsonResponse(200, { data: { id: USER.id, email: USER.email } });
     }
     if (url.includes('/auth/login')) {
       currentUser = USER;
-      return json(200, { data: { access_token: 'tok-1', session_id: 's-1', user: USER } });
+      return jsonResponse(200, { data: { access_token: 'tok-1', session_id: 's-1', user: USER } });
     }
     if (url.includes('/auth/refresh')) {
       return currentUser
-        ? json(200, { data: { access_token: 'tok-1', session_id: 's-1', user: USER } })
-        : json(401, { error: { code: 'SESSION_REVOKED', message: 'expired' } });
+        ? jsonResponse(200, { data: { access_token: 'tok-1', session_id: 's-1', user: USER } })
+        : jsonResponse(401, { error: { code: 'SESSION_REVOKED', message: 'expired' } });
     }
     if (url.includes('/users/me')) {
       return currentUser
-        ? json(200, { data: currentUser })
-        : json(401, { error: { code: 'SESSION_REVOKED', message: 'expired' } });
+        ? jsonResponse(200, { data: currentUser })
+        : jsonResponse(401, { error: { code: 'SESSION_REVOKED', message: 'expired' } });
     }
-    return json(200, { data: null });
-  });
+    return jsonResponse(200, { data: null });
+  }).restore;
 });
 
 afterAll(() => restoreTransport());
