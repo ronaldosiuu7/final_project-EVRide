@@ -5,7 +5,9 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.core.validation import MAX_BIGINT
 
 
 class DocumentOut(BaseModel):
@@ -45,10 +47,12 @@ class DocumentOut(BaseModel):
 
 
 class CreateDocumentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     document_type: Literal["CCCD", "PASSPORT", "DRIVER_LICENSE"]
     document_number: str
-    front_file_id: int
-    back_file_id: int
+    front_file_id: int = Field(gt=0, le=MAX_BIGINT)
+    back_file_id: int = Field(gt=0, le=MAX_BIGINT)
     birth_date: date | None = None
     expires_on: date | None = None
 
@@ -62,6 +66,8 @@ class CreateDocumentRequest(BaseModel):
 
 
 class VerifyDocumentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     verified_status: Literal["VERIFIED", "REJECTED"]
     verified_birth_date: date | None = None
     expires_on: date | None = None

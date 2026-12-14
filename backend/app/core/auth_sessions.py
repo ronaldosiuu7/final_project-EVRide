@@ -229,6 +229,8 @@ def change_session_password(uid, sid, current_password, new_password):
         require_live(user, current, now())
         if not password_matches(current_password, user.password):
             raise problem(401, "INVALID_CREDENTIALS", "Mật khẩu hiện tại không đúng.")
+        if new_password == current_password or password_matches(new_password, user.password):
+            raise problem(422, "VALIDATION_ERROR", "Mật khẩu mới phải khác mật khẩu hiện tại.")
         user.password = hash_password(new_password)
         at = now()
         for session in sessions:
