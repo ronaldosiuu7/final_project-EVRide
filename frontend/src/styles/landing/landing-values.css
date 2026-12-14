@@ -6,7 +6,6 @@
   background: var(--surface); box-shadow: var(--shadow-1);
   font-size: .8125rem; font-weight: 700; color: var(--primary);
 }
-.landing .values-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
 .landing .value-card {
   padding: 28px; background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--radius-lg); box-shadow: var(--shadow-1);

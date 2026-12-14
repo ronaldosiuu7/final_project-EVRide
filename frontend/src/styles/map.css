@@ -40,8 +40,6 @@
   border: 1px solid var(--line-input); border-radius: 12px; background: var(--surface);
 }
 .ev-search-input .icon { color: var(--muted); flex: 0 0 auto; }
-.ev-search-input input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: .9375rem; }
-.ev-search-input:focus-within { border-color: var(--primary-mid); box-shadow: 0 0 0 3px var(--focus-ring); }
 .ev-search-input button { min-width: 44px; min-height: 44px; border: 0; background: transparent; cursor: pointer; color: var(--muted); }
 .ev-search-dropdown {
   animation: ev-drop 180ms var(--ease-out) both; transform-origin: top center;
@@ -112,7 +110,6 @@
 }
 .ev-vehicle-list { display: grid; gap: 8px; }
 .ev-vehicle { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px; border-radius: 10px; background: var(--surface); }
-.ev-vehicle-info { display: grid; gap: 2px; min-width: 0; }
 .ev-vehicle-info strong { font-size: .8125rem; }
 .ev-vehicle-info span { font-size: .6875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ev-vehicle button { min-height: 44px; padding: 7px 11px; border: 0; border-radius: 9px; background: var(--primary); color: var(--on-primary); font-size: .75rem; font-weight: 700; cursor: pointer; }

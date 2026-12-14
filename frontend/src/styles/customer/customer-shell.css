@@ -182,17 +182,6 @@
 }
 .customer-card h2 { font-size: 1.125rem; font-weight: 800; }
 .customer-card p { color: var(--muted); font-size: .9375rem; }
-.customer-secondary-link {
-  display: inline-flex; align-items: center; gap: 8px;
-  min-height: 44px; padding: 10px 16px; border-radius: 12px;
-  text-decoration: none; font-weight: 700; font-size: .875rem;
-  transition: transform 160ms var(--ease-out), background-color 180ms ease;
-}
-.customer-secondary-link { background: var(--surface-2); color: var(--ink); border: 1px solid var(--line-btn); }
-@media (hover: hover) and (pointer: fine) {
-  .customer-secondary-link:hover { transform: translateY(-2px); }
-}
-.customer-secondary-link:active { transform: scale(.98); }
 /* Session restore loading moved to status.css (.route-loading). */
 .customer-skel-nav { display: grid; gap: 4px; }
 .customer-skel-bar { display: block; height: 44px; border-radius: 12px; background: rgba(255, 255, 255, .07); }

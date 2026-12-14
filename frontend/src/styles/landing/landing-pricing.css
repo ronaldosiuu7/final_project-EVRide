@@ -1,5 +1,4 @@
 /* ---------- Pricing ---------- */
-.price-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
 .price-card { padding: 30px; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--line-soft); box-shadow: var(--shadow-1); }
 .price-card.is-featured { background: var(--primary); border-color: var(--primary); color: #fff; }
 .price-card.is-featured h3, .price-card.is-featured .price-value { color: #fff; }

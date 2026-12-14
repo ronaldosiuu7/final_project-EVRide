@@ -33,7 +33,6 @@
 .rent-return-list { display: grid; gap: 8px; max-height: 240px; overflow-y: auto; }
 .rent-return-list button { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 10px 12px; border: 1px solid var(--line-btn); border-radius: 10px; background: var(--surface); cursor: pointer; }
 .rent-return-list button.is-active { border-color: var(--primary); background: var(--primary-soft); }
-.rent-return-list span:first-child { display: grid; gap: 2px; min-width: 0; }
 .rent-return-list small { color: var(--muted); font-size: .75rem; }
 .rent-slots { color: var(--primary); font-weight: 700; font-size: .75rem; white-space: nowrap; }
 .rent-quote dl { display: grid; gap: 8px; margin: 0; }

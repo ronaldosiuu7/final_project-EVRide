@@ -59,7 +59,6 @@
   background: var(--surface); color: var(--ink); font: inherit; font-size: .875rem;
   transition: border-color 180ms ease, box-shadow 180ms ease;
 }
-.customer-app .wal-search:focus { border-color: var(--primary-mid); box-shadow: 0 0 0 3px var(--focus-ring); outline: none; }
 .customer-app .wal-table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--line-soft); border-radius: 14px; }
 .customer-app .wal-table { width: 100%; min-width: 620px; border-collapse: collapse; font-size: .875rem; }
 .customer-app .wal-table th {
@@ -153,7 +152,6 @@
   background: var(--surface); color: var(--ink); font: inherit; font-size: .875rem; font-weight: 600;
   cursor: pointer;
 }
-.customer-app .hist-month-select:focus { border-color: var(--primary-mid); box-shadow: 0 0 0 3px var(--focus-ring); outline: none; }
 .customer-app .hist-search { min-height: 44px; }
 .customer-app .hist-table { min-width: 760px; }
 .customer-app .hist-trip-id {
