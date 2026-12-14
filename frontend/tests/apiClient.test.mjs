@@ -145,7 +145,7 @@ test('apiRequest and fileBridge support text/plain, binary Blob, and multipart F
       );
     }
     if (target.includes('/files/9007199254740999/download')) {
-      return new Response(new Uint8Array([137, 80, 78, 71]), {
+      return new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), {
         status: 200,
         headers: {
           'content-type': 'image/png',
@@ -170,9 +170,13 @@ test('apiRequest and fileBridge support text/plain, binary Blob, and multipart F
     assert.equal(typeof faqTextRes.data, 'string');
     assert.match(faqTextRes.data, /30 phút/);
 
-    const fakeFile = new File([new Uint8Array([1, 2, 3, 4])], 'cccd_front.webp', {
-      type: 'image/webp',
-    });
+    const fakeFile = new File(
+      [new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x04, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50])],
+      'cccd_front.webp',
+      {
+        type: 'image/webp',
+      }
+    );
     const uploaded = await uploadEvidenceFile(fakeFile);
     assert.equal(uploaded.file_id, '9007199254740999');
     assert.ok(uploadedBody instanceof FormData);
@@ -182,7 +186,7 @@ test('apiRequest and fileBridge support text/plain, binary Blob, and multipart F
     const downloaded = await downloadPrivateFileBlob('/api/v1/files/9007199254740999/download');
     assert.equal(downloaded.contentType, 'image/png');
     assert.equal(downloaded.filename, 'cccd_front.png');
-    assert.equal(downloaded.blob.size, 4);
+    assert.equal(downloaded.blob.size, 8);
     URL.revokeObjectURL(downloaded.objectUrl);
 
     await assert.rejects(

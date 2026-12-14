@@ -20,6 +20,7 @@ import {
 } from '../../services/rentalsApi';
 import { buildIdMap, getStationDisplayName, getUserDisplay } from '../../utils/entityDisplay';
 import { formatDateTimeVN, formatDurationSeconds, formatVnd } from '../../utils/format';
+import { isPositiveIdString } from '../../utils/validation';
 import IncidentIntakeModal from '../incidents/IncidentIntakeModal';
 import TicketCreateModal from '../tickets/TicketCreateModal';
 import RentalGpsPanel from './RentalGpsPanel';
@@ -32,7 +33,12 @@ export default function RentalDetailPage() {
   const [ticketModalOpen, setTicketModalOpen] = useState(false);
   const [incidentModalOpen, setIncidentModalOpen] = useState(false);
 
-  const rentalQuery = useApiQuery(({ signal }) => getRental(rentalId, { signal }), [rentalId]);
+  const validRentalId = isPositiveIdString(rentalId);
+  const rentalQuery = useApiQuery(
+    ({ signal }) => getRental(rentalId, { signal }),
+    [rentalId],
+    { enabled: validRentalId }
+  );
   const rental = rentalQuery.data;
   const canHaveInvoice = Boolean(
     rental && ['COMPLETED', 'STOLEN', 'INCIDENT_PENDING', 'CLOSED_INCIDENT'].includes(rental.status)
@@ -41,35 +47,48 @@ export default function RentalDetailPage() {
 
   const stationsQuery = useApiQuery(
     ({ signal }) => listAdminStations({ page: 1, page_size: 100 }, { signal }),
-    []
+    [],
+    { enabled: validRentalId }
   );
   const customerQuery = useApiQuery(
     ({ signal }) => getUser(rental.customer_id, { signal }),
     [rental?.customer_id],
-    { enabled: Boolean(rental?.customer_id) }
+    { enabled: Boolean(validRentalId && rental?.customer_id) }
   );
-  const employeesQuery = useApiQuery(({ signal }) => listActiveEmployees({ signal }), []);
+  const employeesQuery = useApiQuery(
+    ({ signal }) => listActiveEmployees({ signal }),
+    [],
+    { enabled: validRentalId }
+  );
   const handoversQuery = useApiQuery(
     ({ signal }) => listRentalHandovers(rentalId, { page: 1, page_size: 20 }, { signal }),
     [rentalId],
-    { enabled: Boolean(rentalId && activeTab === 'handovers') }
+    { enabled: Boolean(validRentalId && activeTab === 'handovers') }
   );
   const txQuery = useApiQuery(
     ({ signal }) => listRentalTransactions(rentalId, { page: 1, page_size: 50 }, { signal }),
     [rentalId],
-    { enabled: Boolean(rentalId && activeTab === 'handovers') }
+    { enabled: Boolean(validRentalId && activeTab === 'handovers') }
   );
   const invoiceQuery = useApiQuery(
     ({ signal }) => getRentalInvoice(rentalId, { signal }),
     [rentalId],
-    { enabled: Boolean(rentalId && activeTab === 'handovers' && canHaveInvoice) }
+    { enabled: Boolean(validRentalId && activeTab === 'handovers' && canHaveInvoice) }
   );
   const reviewQuery = useApiQuery(
     ({ signal }) => getRentalReview(rentalId, { signal }),
     [rentalId],
-    { enabled: Boolean(rentalId && activeTab === 'review' && canHaveReview) }
+    { enabled: Boolean(validRentalId && activeTab === 'review' && canHaveReview) }
   );
 
+  if (!validRentalId) {
+    return (
+      <div className="stack-md">
+        <Link to="/admin/rentals">← Quay lại danh sách chuyến thuê</Link>
+        <ErrorState error={{ code: 'INVALID_REQUEST', message: 'Mã chuyến thuê không hợp lệ.' }} />
+      </div>
+    );
+  }
   if (rentalQuery.loading) return <LoadingState />;
   if (rentalQuery.error) return <ErrorState error={rentalQuery.error} onRetry={rentalQuery.reload} />;
 

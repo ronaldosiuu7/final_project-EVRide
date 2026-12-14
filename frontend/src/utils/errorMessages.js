@@ -268,6 +268,9 @@ export function getApiErrorMessage(error) {
   if (error.name === 'AbortError' || error.code === 'REQUEST_ABORTED') {
     return ERROR_MESSAGES_BY_CODE.REQUEST_ABORTED;
   }
+  if (error.code === 'REQUEST_TIMEOUT') {
+    return ERROR_MESSAGES_BY_CODE.REQUEST_TIMEOUT;
+  }
 
   const code = error.code;
   const status = Number(error.status) || 0;

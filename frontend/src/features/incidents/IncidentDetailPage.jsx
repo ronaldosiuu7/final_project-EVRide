@@ -29,6 +29,7 @@ import {
   getUserDisplay,
 } from '../../utils/entityDisplay';
 import { formatDateTimeVN, formatDurationSeconds, formatVnd } from '../../utils/format';
+import { isPositiveIdString } from '../../utils/validation';
 import MaintenanceCreateModal from '../maintenance/MaintenanceCreateModal';
 import {
   ArrivalModal,
@@ -56,7 +57,12 @@ export default function IncidentDetailPage() {
     setReleasedAtOverride(null);
   }, [incidentId]);
 
-  const incidentQuery = useApiQuery(({ signal }) => getIncident(incidentId, { signal }), [incidentId]);
+  const validIncidentId = isPositiveIdString(incidentId);
+  const incidentQuery = useApiQuery(
+    ({ signal }) => getIncident(incidentId, { signal }),
+    [incidentId],
+    { enabled: validIncidentId }
+  );
   const incident = incidentQuery.data;
 
   const rentalId = incident?.rental_id;
@@ -67,32 +73,38 @@ export default function IncidentDetailPage() {
   const rentalQuery = useApiQuery(
     ({ signal }) => getRental(rentalId, { signal }),
     [rentalId],
-    { enabled: Boolean(rentalId) }
+    { enabled: Boolean(validIncidentId && rentalId) }
   );
   const customerId = rentalQuery.data?.customer_id;
   const customerQuery = useApiQuery(
     ({ signal }) => getUser(customerId, { signal }),
     [customerId],
-    { enabled: Boolean(customerId) }
+    { enabled: Boolean(validIncidentId && customerId) }
   );
-  const employeesQuery = useApiQuery(({ signal }) => listActiveEmployees({ signal }), []);
+  const employeesQuery = useApiQuery(
+    ({ signal }) => listActiveEmployees({ signal }),
+    [],
+    { enabled: validIncidentId }
+  );
   const ticketsQuery = useApiQuery(
     ({ signal }) => listTickets({ rental_id: rentalId, page: 1, page_size: 100 }, { signal }),
     [rentalId],
-    { enabled: Boolean(rentalId) }
+    { enabled: Boolean(validIncidentId && rentalId) }
   );
   const maintQuery = useApiQuery(
     ({ signal }) => listMaintenanceOrders({ incident_id: incidentId, page: 1, page_size: 50 }, { signal }),
     [incidentId],
-    { enabled: Boolean(incidentId) }
+    { enabled: Boolean(validIncidentId) }
   );
   const stationsQuery = useApiQuery(
     ({ signal }) => listAdminStations({ page: 1, page_size: 100 }, { signal }),
-    []
+    [],
+    { enabled: validIncidentId }
   );
   const eventsQuery = useApiQuery(
     ({ signal }) => listIncidentEvents(incidentId, { page: eventsPage, page_size: 20 }, { signal }),
-    [incidentId, eventsPage]
+    [incidentId, eventsPage],
+    { enabled: validIncidentId }
   );
 
   // Chỉ tải thêm tối đa 100 sự kiện để tra dấu vết giải phóng xe khi xe đã về trạm và trang sự kiện hiện tại chưa có đủ toàn bộ lịch sử.
@@ -100,7 +112,8 @@ export default function IncidentDetailPage() {
     (e) => e.action === 'RENTAL_INCIDENT_VEHICLE_RELEASED'
   );
   const needExtendedReleaseLookup = Boolean(
-    incident?.arrived_station_at &&
+    validIncidentId &&
+      incident?.arrived_station_at &&
       !releasedAtOverride &&
       !hasReleaseInCurrentPage &&
       (eventsPage > 1 || (eventsQuery.meta?.total ?? 0) > 20)
@@ -114,14 +127,22 @@ export default function IncidentDetailPage() {
   const rentPreviewQuery = useApiQuery(
     ({ signal }) => getIncidentRentPreview(incidentId, { signal }),
     [incidentId],
-    { enabled: Boolean(isConfirmedOrClosed) }
+    { enabled: Boolean(validIncidentId && isConfirmedOrClosed) }
   );
   const financeQuery = useApiQuery(
     ({ signal }) => getIncidentFinanceSummary(incidentId, { signal }),
     [incidentId],
-    { enabled: Boolean(isConfirmedOrClosed) }
+    { enabled: Boolean(validIncidentId && isConfirmedOrClosed) }
   );
 
+  if (!validIncidentId) {
+    return (
+      <div className="stack-md">
+        <Link to="/admin/incidents">← Quay lại danh sách hồ sơ sự cố</Link>
+        <ErrorState error={{ code: 'INVALID_REQUEST', message: 'Mã hồ sơ sự cố không hợp lệ.' }} />
+      </div>
+    );
+  }
   if (incidentQuery.loading) return <LoadingState />;
   if (incidentQuery.error) return <ErrorState error={incidentQuery.error} onRetry={incidentQuery.reload} />;
   if (!incident) return null;
