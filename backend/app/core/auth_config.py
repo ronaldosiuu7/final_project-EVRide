@@ -45,3 +45,46 @@ if APP_ENV == "production" and not COOKIE_SECURE:
     raise RuntimeError("Production bắt buộc cookie Secure")
 COOKIE_PATH = "/api/v1/auth"
 COOKIE_SAMESITE = "lax"
+
+
+def parse_allowed_hosts(
+    raw_hosts: str | None,
+    *,
+    app_env: str = APP_ENV,
+    origins: tuple[str, ...] = ORIGINS,
+) -> tuple[str, ...]:
+    """Chuẩn hóa danh sách Host được phép cho TrustedHostMiddleware."""
+    configured = [h.strip() for h in (raw_hosts or "").split(",") if h.strip()]
+    if configured:
+        validated: list[str] = []
+        for host in configured:
+            if any(ch in host for ch in ("/", "?", "#", "@", " ", "\t", "\r", "\n")):
+                raise RuntimeError("ALLOWED_HOSTS chứa giá trị không hợp lệ")
+            if app_env == "production" and host == "*":
+                raise RuntimeError("Production không được dùng wildcard '*' cho ALLOWED_HOSTS")
+            if host not in validated:
+                validated.append(host)
+        return tuple(validated)
+
+    if app_env == "production":
+        raise RuntimeError("Production bắt buộc cấu hình ALLOWED_HOSTS")
+
+    defaults: list[str] = ["localhost", "127.0.0.1", "[::1]", "testserver"]
+    for origin in origins:
+        hostname = urlsplit(origin).hostname
+        if not hostname:
+            continue
+        if hostname not in defaults:
+            defaults.append(hostname)
+        if app_env == "test" and "." in hostname and not hostname.startswith("api."):
+            api_host = f"api.{hostname}"
+            if api_host not in defaults:
+                defaults.append(api_host)
+    return tuple(defaults)
+
+
+ALLOWED_HOSTS = parse_allowed_hosts(
+    os.getenv("ALLOWED_HOSTS"),
+    app_env=APP_ENV,
+    origins=ORIGINS,
+)

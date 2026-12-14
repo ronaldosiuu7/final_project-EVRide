@@ -128,21 +128,19 @@ CREATE DATABASE evride OWNER evride_app;
 
 **1. Tạo `backend/Dockerfile` và `backend/.dockerignore` (mẫu đóng gói production; chưa có sẵn trong repo):**
 
-> **Lưu ý nguồn FAQ runtime:** `backend/app/services/faq.py` đọc trực tiếp `docs/v1-decisions.md`, `docs/api-contract.md` và `README.md` từ thư mục gốc dự án (`/srv/evride/`). Vì vậy build context phải đặt ở thư mục gốc repo (`./source`) và copy kèm `docs/` và `README.md` vào image để `/api/v1/faq` không trả `503 DEPENDENCY_UNAVAILABLE`.
+> **Lưu ý bảo mật nguồn FAQ:** `backend/app/services/faq.py` phục vụ nội dung từ `PUBLIC_POLICY_SOURCES` được định nghĩa sẵn trong mã nguồn backend và **không** đọc file đĩa từ `docs/` hay `README.md` ở runtime, nên không cần (và không nên) đóng gói tài liệu kỹ thuật nội bộ vào Docker image production.
 
 `backend/Dockerfile`:
 ```dockerfile
 FROM python:3.12-slim
 WORKDIR /srv/evride/backend
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-COPY backend/requirements.txt ./
+COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 RUN useradd --uid 10001 --create-home evride
-COPY backend/app ./app
-COPY backend/alembic.ini ./
-COPY backend/database/migrations ./database/migrations
-COPY docs /srv/evride/docs
-COPY README.md /srv/evride/README.md
+COPY app ./app
+COPY alembic.ini ./
+COPY database/migrations ./database/migrations
 RUN mkdir -p uploads && chown -R evride:evride /srv/evride
 USER evride
 EXPOSE 8000
@@ -184,8 +182,7 @@ DB_PASSWORD=<mật_khẩu_evride_app>
 services:
   api:
     build:
-      context: ./source
-      dockerfile: backend/Dockerfile
+      context: ./source/backend
     restart: unless-stopped
     env_file: ./backend.env
     ports:

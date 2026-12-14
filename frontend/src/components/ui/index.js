@@ -13,3 +13,4 @@ export { ToastProvider, useToast } from './ToastProvider';
 export { default as Tabs } from './Tabs';
 export { default as PrivateImage } from './PrivateImage';
 export { default as ImageUploadField } from './ImageUploadField';
+export { default as ErrorBoundary } from './ErrorBoundary';

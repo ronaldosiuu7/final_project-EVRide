@@ -21,12 +21,15 @@ export default function AdminPriceList() {
   const [createOpen, setCreateOpen] = useState(false);
 
   const { data, meta, loading, error, reload } = useApiQuery(
-    () =>
-      listPrices({
-        vehicle_id: isPositiveIdString(appliedVehicleId) ? appliedVehicleId : undefined,
-        page,
-        page_size: pageSize,
-      }),
+    ({ signal }) =>
+      listPrices(
+        {
+          vehicle_id: isPositiveIdString(appliedVehicleId) ? appliedVehicleId : undefined,
+          page,
+          page_size: pageSize,
+        },
+        { signal }
+      ),
     [appliedVehicleId, page, pageSize]
   );
 

@@ -28,6 +28,39 @@ npm.cmd run dev
 
 Mở **http://localhost:5173/** cho khách hàng; **http://localhost:5173/admin** cho vận hành (tài khoản demo vận hành trên backend: `staff@example.com` / `manager@example.com`).
 
+### 3.1. Header bảo mật HTTP khi triển khai bản tĩnh trên Nginx
+
+- Trong phát triển/xem thử cục bộ (`vite` / `vite preview`), `vite.config.js` đã tự động gửi HTTP response header `X-Content-Type-Options: nosniff` và `Referrer-Policy: strict-origin-when-cross-origin` (giữ lại origin `Referer` hợp lệ cho máy chủ tile OpenStreetMap nhưng ẩn toàn bộ đường dẫn và query).
+- Trình duyệt **không** áp dụng `X-Content-Type-Options` nếu chỉ đặt trong thẻ `<meta http-equiv>`. Khi phục vụ bản build `dist/` bằng Nginx trên máy chủ triển khai (VM1), cần khai báo HTTP header ở **cả block `server` (cho tài nguyên tĩnh JS/CSS/ảnh) và bên trong `location = /index.html`** (vì trong Nginx, `add_header` ở `location` con sẽ ghi đè `add_header` của block cha):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name thuexedien.me;
+    # ... cấu hình chứng chỉ TLS ...
+
+    root /usr/share/nginx/html;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    location = /index.html {
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    }
+}
+```
+
+Kiểm tra nhanh trên môi trường triển khai (cả trang HTML lẫn gói JS tĩnh phải có `x-content-type-options: nosniff`):
+```bash
+curl -sI https://thuexedien.me/ | grep -iE "x-content-type-options|referrer-policy|cache-control"
+curl -sI https://thuexedien.me/assets/<ten-chunk>.js | grep -iE "x-content-type-options|referrer-policy"
+```
+
 ---
 
 ## 4. Ma trận đường dẫn & phân quyền khu vực vận hành (#16)
@@ -36,7 +69,7 @@ Hệ thống chỉ dùng 3 vai trò theo API: `CUSTOMER`, `STAFF`, `MANAGER` (kh
 
 | Đường dẫn | Màn hình | Quyền tối thiểu | Trạng thái API |
 |---|---|---|---|
-| `/admin` | Tổng quan vận hành | `STAFF`, `MANAGER` | API thật (`/analytics/financial-summary`, `/admin/stations`, `/vehicles`, `/support-tickets`, `/rental-check-ins`) |
+| `/admin` | Tổng quan vận hành | `STAFF`, `MANAGER` | API thật (`/analytics/financial-summary`, `/admin/stations`, `/vehicles`, `/support-tickets`, `/rental-check-ins`, `/wallet-topup-requests`) |
 | `/admin/reports` | Báo cáo doanh thu & tổng hợp tài chính | `STAFF`, `MANAGER` | API thật (`/analytics/revenue`, `/analytics/financial-summary`, `/analytics/revenue-details`) |
 | `/admin/reports/operations` | Phân tích mở rộng (Tổng quan, Q3 Heatmap, Q8 Chờ, Q5 Top tuyến, Q6 Khách lâu không đi) | `STAFF`, `MANAGER` | Interface + Fixture chuẩn contract (Backend chưa triển khai) |
 | `/admin/vehicles` | Danh sách, tìm/lọc, tạo/sửa xe máy điện, cập nhật pin, điều chuyển, đổi trạng thái | `STAFF`, `MANAGER` *(tạo/sửa/mở lại từ MAINTENANCE chỉ `MANAGER`)* | API thật (`/vehicles/*`) |
@@ -52,7 +85,8 @@ Hệ thống chỉ dùng 3 vai trò theo API: `CUSTOMER`, `STAFF`, `MANAGER` (kh
 | `/admin/incidents` | Danh sách & tiếp nhận nghi mất/sự cố | `STAFF`, `MANAGER` | API thật (`/rental-incidents`, `/rentals/{id}/incident/intake`) |
 | `/admin/incidents/:incidentId` | Chi tiết sự cố: bằng chứng, xác minh, thu hồi, về trạm, bảo trì, giải phóng xe, quyết toán thuê, bồi thường ngoài hệ thống, hoàn cọc, đóng hồ sơ, audit log | `STAFF`, `MANAGER` *(verify, release-vehicle, settle-rent, compensation, refund, close chỉ `MANAGER`)* | API thật (`/rental-incidents/{id}/*`) |
 | `/admin/users` | Danh sách tài khoản, tạo `STAFF`/`MANAGER`, cập nhật/khóa tài khoản | `STAFF`, `MANAGER` *(tạo/sửa chỉ `MANAGER`)* | API thật (`/users/*`) |
-| `/admin/users/:userId` | Chi tiết tài khoản & quản lý trạng thái ví khách hàng | `STAFF`, `MANAGER` *(xem & đổi trạng thái ví chỉ `MANAGER`)* | API thật (`/users/{id}`, `/users/{id}/wallet`, `/wallets/{id}/status`) |
+| `/admin/users/:userId` | Chi tiết tài khoản, quản lý trạng thái ví & lịch sử bút toán ví khách hàng | `STAFF`, `MANAGER` *(xem ví, lịch sử bút toán & đổi trạng thái ví chỉ `MANAGER`)* | API thật (`/users/{id}`, `/users/{id}/wallet`, `/users/{id}/wallet/transactions`, `/wallets/{id}/status`) |
+| `/admin/topups` | Duyệt / từ chối yêu cầu nạp tiền ví mô phỏng của khách hàng | `STAFF`, `MANAGER` | API thật (`/wallet-topup-requests`, `/wallet-topup-requests/{id}`, `/approve`, `/reject`) |
 | `/admin/documents` | Tra cứu dữ liệu nhạy cảm theo ID giấy tờ & duyệt/từ chối eKYC | `STAFF`, `MANAGER` | API thật (`/user-documents/{id}/sensitive`, `/verification`) |
 | `/admin/promotions` | Tạo mã khuyến mãi & bật/tắt `ACTIVE ↔ DISABLED` | **`MANAGER` only** | API thật (`/promotions/*`) |
 
@@ -89,9 +123,8 @@ Nền tảng xác thực Rolling Session, API client và upload/download của #
 ## 6. Danh sách API Backend còn thiếu / ngoài phạm vi V1
 
 1. **Danh sách giấy tờ chờ duyệt (`GET /user-documents`)** và **Thu hồi giấy tờ đã duyệt (`POST /user-documents/{id}/revoke`)**: chưa triển khai ở backend — màn hình `/admin/documents` đang tra cứu trực tiếp theo `document_id` và ghi rõ giới hạn này.
-2. **Lịch sử ví khách hàng cho vận hành (`GET /users/{user_id}/wallet/transactions`)**: backend mới có `/wallets/me/transactions` cho khách — màn hình chi tiết người dùng liên kết sang giao dịch theo từng chuyến thuê của khách.
-3. **5 API báo cáo mở rộng** (`/analytics/overview`, `/analytics/peak-hours`, `/analytics/top-routes`, `/analytics/idle-time`, `/analytics/inactive-customers`): backend chưa triển khai (mới có 3 API doanh thu/tài chính); frontend đã chuẩn bị đầy đủ giao diện, bộ lọc, service interface và fixture chuẩn contract tại `/admin/reports/operations`.
-4. **Object storage presigned URL** (`/files/upload-intents`, `/files/{id}/complete`) và đính kèm ảnh qua API cho owner ngoài ticket/eKYC: chưa triển khai ở backend V1; hệ thống dùng `POST /files/upload` và `GET /files/{id}/download` cục bộ.
+2. **5 API báo cáo mở rộng** (`/analytics/overview`, `/analytics/peak-hours`, `/analytics/top-routes`, `/analytics/idle-time`, `/analytics/inactive-customers`): backend chưa triển khai (mới có 3 API doanh thu/tài chính); màn hình `/admin/reports/operations` thông báo trung thực trạng thái chưa kết nối dữ liệu trực tiếp và giữ nguyên service interface + fixture chuẩn contract cho unit test.
+3. **Object storage presigned URL** (`/files/upload-intents`, `/files/{id}/complete`) và đính kèm ảnh qua API cho owner ngoài ticket/eKYC: chưa triển khai ở backend V1; hệ thống dùng `POST /files/upload` và `GET /files/{id}/download` cục bộ.
 
 ---
 
@@ -113,7 +146,9 @@ Nền tảng xác thực Rolling Session, API client và upload/download của #
    - Ticket: chuyển trạng thái tuần tự, upload và tải lại ảnh bằng chứng (`PrivateImage`).
    - Bảo trì: tạo phiếu mở chặn thuê xe; hoàn tất phiếu không tự đặt xe `AVAILABLE`.
    - Sự cố: thử `FALSE_ALARM`, `LOSS_THEFT`, `ABANDONMENT`; thử thu hồi + về trạm + bảo trì `COMPLETED` + giải phóng xe khi khách cũ chưa quyết toán; thử quyết toán thuê, hoàn cọc dư, ghi bồi thường ngoài hệ thống (`0.00 + NOT_REQUIRED` và số dương + chứng từ), kiểm tra checklist đủ 3 điều kiện mới cho đóng hồ sơ (`CLOSED_INCIDENT`); thử thu hồi sau `CLOSED_INCIDENT` trên hồ sơ cũ.
-5. **Báo cáo Doanh thu & Tài chính:**
+5. **Duyệt nạp tiền ví & Lịch sử bút toán ví:**
+   - Khách gửi yêu cầu nạp tiền mô phỏng (`PENDING`) → `STAFF`/`MANAGER` mở `/admin/topups`, duyệt (`POST /wallet-topup-requests/{id}/approve` kèm `Idempotency-Key`) hoặc từ chối kèm lý do (`POST /wallet-topup-requests/{id}/reject`) → kiểm tra xử lý trùng `409 INVALID_STATE_TRANSITION` tự tải lại danh sách và `MANAGER` đối chiếu bút toán `TOPUP` tại `/admin/users/:userId`.
+6. **Báo cáo Doanh thu & Tài chính:**
    - Đối chiếu số liệu `GET /analytics/financial-summary`, `GET /analytics/revenue`, `GET /analytics/revenue-details` theo khoảng ngày, kiểm tra lỗi ngày đảo ngược (`INVALID_DATE_RANGE`), xử lý tổng bằng 0 và bảng số liệu đi kèm biểu đồ.
 
 ---
@@ -137,7 +172,35 @@ Nền tảng xác thực Rolling Session, API client và upload/download của #
 
 ---
 
-**EVRide Frontend** — Giao diện quản lý hệ thống cho thuê xe máy điện theo trạm.
+## 9. Landing page khách hàng (Issue #15)
+
+- `/` là landing page công khai, truy cập trực tiếp (không redirect sang `/login`). Các route `/admin/*` giữ nguyên cho Issue #16.
+- Các section: Navbar sticky + auth modal trong trang, Hero + thanh tìm nhanh, trạm xe, dòng xe (auth gate khi bấm `Chọn xe`), 4 bước sử dụng, bảng giá, ưu đãi, FAQ và footer web-only.
+- API public (`/stations`, `/vehicles`, `/faq`) được gọi khi tải trang. `/promotions` chỉ gọi sau khi đã đăng nhập; `/prices`, `/rentals`, `/admin/*`, `/analytics/*`, `/chatbot/messages` không được gọi từ landing page.
+- `Chọn xe` chỉ mở auth modal kèm ngữ cảnh — landing page không gọi `POST /rentals`. Luồng giữ xe/thuê xe nằm ngoài phạm vi landing page.
+- Thiết kế: `design-system/evride/MASTER.md` và `design-system/evride/pages/landing.md` (được sinh bởi `ui-ux-pro-max`; bảng màu/font được điều chỉnh theo brief Eco Teal/Warm Amber).
+
+## 10. Route khách hàng & bản đồ (Issue #15, đủ 6 pha)
+
+| Route | Mô tả |
+|---|---|
+| `/` | Landing page công khai |
+| `/map` | Bản đồ trạm công khai (Leaflet, tìm trạm + địa điểm Nominatim) |
+| `/403`, `*` | Trang từ chối / không tìm thấy |
+| `/app` | Tổng quan khách hàng (thẻ chuyến đang hoạt động) |
+| `/app/map` | Bản đồ trạm trong cổng khách hàng |
+| `/app/rentals` | Giữ xe 30p, theo dõi chuyến, GPS demo, trả xe & hóa đơn |
+| `/app/wallet` | Ví, nạp tiền demo, lịch sử giao dịch |
+| `/app/history` | Lịch sử thuê, hóa đơn, đánh giá (`?rentalId=` mở đúng chuyến) |
+| `/app/profile` | Hồ sơ, giấy tờ KYC, đổi mật khẩu |
+| `/app/support` | Chatbot FAQ, ticket, báo cáo sự cố |
+
+- Bản đồ dùng `leaflet` trực tiếp (`useRef`/`useEffect`), tile OpenStreetMap; tìm địa điểm qua `https://nominatim.openstreetmap.org/search` (debounce 400ms, abort khi đổi từ khóa/rời trang). Lỗi Nominatim được bỏ qua âm thầm, vẫn giữ kết quả trạm cục bộ.
+- `/admin/*` nằm ngoài `AuthProvider`, không gọi `auth/refresh`; CSS map/landing/customer scope trong `.ev-map`, `.landing`, `.customer-app`, `.overlay`, không đưa biến ra `:root`.
+- Biến môi trường: `VITE_API_BASE_URL` (xem `.env.example`). Backend cần `AUTH_ORIGINS` chứa origin FE, `DEMO_PAYMENTS_ENABLED=true` để nạp demo, `DEMO_GPS_ENABLED=true` + `APP_ENV=development|test|demo` để ghi GPS (chỉ STAFF/MANAGER).
+- Quyền nghiệp vụ: CUSTOMER giữ/hủy xe, báo giá, xem hóa đơn, gửi ticket, chat FAQ, đánh giá; pickup/return/GPS write chỉ STAFF/MANAGER theo hợp đồng backend.
+
+**EVRide Frontend** — Giao diện web cho thuê xe máy điện theo trạm.
 
 
 ## Review nhiệm vụ 9 — 25/11/2026

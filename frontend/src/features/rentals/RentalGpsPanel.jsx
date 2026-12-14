@@ -35,9 +35,12 @@ export default function RentalGpsPanel({ rental, pickupStation = null, returnSta
     setRecordedAt(nowLocalInput());
   }, [rental.id]);
 
-  const latestQuery = useApiQuery(() => getLatestRentalGps(rental.id), [rental.id]);
+  const latestQuery = useApiQuery(
+    ({ signal }) => getLatestRentalGps(rental.id, { signal }),
+    [rental.id]
+  );
   const historyQuery = useApiQuery(
-    () => listRentalGpsHistory(rental.id, { page, page_size: 20 }),
+    ({ signal }) => listRentalGpsHistory(rental.id, { page, page_size: 20 }, { signal }),
     [rental.id, page]
   );
 

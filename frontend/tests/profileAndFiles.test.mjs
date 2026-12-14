@@ -83,7 +83,7 @@ test('validateEvidenceFile and uploadEvidenceFile enforce MIME/size rules, omit 
     assert.equal(fetchCalls, 0);
 
     // 2. Valid JPEG upload sends FormData without manual Content-Type and with Bearer header (not in URL)
-    const validFile = new File([new Uint8Array([1, 2, 3, 4])], 'cccd-front.jpg', {
+    const validFile = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], 'cccd-front.jpg', {
       type: 'image/jpeg',
     });
     const uploaded = await uploadEvidenceFile(validFile);

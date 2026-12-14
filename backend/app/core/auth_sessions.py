@@ -250,6 +250,8 @@ def change_session_password(uid, sid, current_password, new_password):
                 )
             raise problem(401, "INVALID_CREDENTIALS", "Mật khẩu hiện tại không đúng.")
         endpoint_rate_limiter.reset("change_password_fail", fail_subject)
+        if new_password == current_password or password_matches(new_password, user.password):
+            raise problem(422, "VALIDATION_ERROR", "Mật khẩu mới phải khác mật khẩu hiện tại.")
         user.password = hash_password(new_password)
         at = now()
         for session in sessions:

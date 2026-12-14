@@ -16,6 +16,12 @@ import { getApiErrorMessage } from '../../utils/errorMessages';
 import { formatDateTimeVN, formatDateVN } from '../../utils/format';
 import { isPositiveIdString } from '../../utils/validation';
 
+function maskDocumentNumber(value) {
+  const raw = String(value || '');
+  if (raw.length <= 4) return '****';
+  return `${'*'.repeat(raw.length - 4)}${raw.slice(-4)}`;
+}
+
 export default function AdminDocumentVerifyPage() {
   const toast = useToast();
 
@@ -23,6 +29,7 @@ export default function AdminDocumentVerifyPage() {
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupError, setLookupError] = useState(null);
   const [sensitiveDoc, setSensitiveDoc] = useState(null);
+  const [showFullDocNumber, setShowFullDocNumber] = useState(false);
   const [verifiedDoc, setVerifiedDoc] = useState(null);
 
   const [decision, setDecision] = useState('VERIFIED');
@@ -34,6 +41,7 @@ export default function AdminDocumentVerifyPage() {
   const lookupSeqRef = useRef(0);
 
   const resetVerifyForm = () => {
+    setShowFullDocNumber(false);
     setDecision('VERIFIED');
     setVerifiedBirthDate('');
     setExpiresOn('');
@@ -139,6 +147,7 @@ export default function AdminDocumentVerifyPage() {
         <TextField
           label="ID giấy tờ cần kiểm tra"
           type="search"
+          autoComplete="off"
           required
           placeholder="Nhập ID giấy tờ (VD: 1, 2...)"
           value={docIdInput}
@@ -163,9 +172,20 @@ export default function AdminDocumentVerifyPage() {
                 <dd>{sensitiveDoc.document_type}</dd>
               </div>
               <div className="detail-item">
-                <dt>Số giấy tờ đầy đủ</dt>
-                <dd>
-                  <strong>{sensitiveDoc.document_number}</strong>
+                <dt>Số giấy tờ (Che mặc định)</dt>
+                <dd className="row-wrap">
+                  <strong>
+                    {showFullDocNumber
+                      ? sensitiveDoc.document_number
+                      : maskDocumentNumber(sensitiveDoc.document_number)}
+                  </strong>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setShowFullDocNumber((prev) => !prev)}
+                  >
+                    {showFullDocNumber ? 'Ẩn số' : 'Hiện số đầy đủ'}
+                  </Button>
                 </dd>
               </div>
             </dl>
@@ -229,6 +249,7 @@ export default function AdminDocumentVerifyPage() {
                     <TextField
                       label="Ngày sinh xác minh trên giấy tờ"
                       type="date"
+                      autoComplete="off"
                       required={sensitiveDoc.document_type === 'CCCD'}
                       value={verifiedBirthDate}
                       hint="Khách phải đủ 16 tuổi tại ngày giữ và ngày nhận xe (CCCD bắt buộc)"
@@ -237,6 +258,7 @@ export default function AdminDocumentVerifyPage() {
                     <TextField
                       label="Ngày hết hạn giấy tờ"
                       type="date"
+                      autoComplete="off"
                       required={sensitiveDoc.document_type === 'CCCD'}
                       value={expiresOn}
                       onChange={(e) => setExpiresOn(e.target.value)}

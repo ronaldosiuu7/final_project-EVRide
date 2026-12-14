@@ -9,6 +9,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.core.validation import MAX_BIGINT
+
 MONEY_PATTERN = re.compile(r"^[0-9]{1,10}(?:\.[0-9]{1,2})?$")
 ID_PATTERN = re.compile(r"^[1-9][0-9]*$")
 
@@ -101,7 +103,7 @@ class StationUpdate(StrictRequest):
 
 
 class VehicleCreate(StrictRequest):
-    current_station_id: int = Field(gt=0)
+    current_station_id: int = Field(gt=0, le=MAX_BIGINT)
     name: str = Field(min_length=1, max_length=100)
     model: str = Field(min_length=1, max_length=100)
     battery_percent: int = Field(ge=0, le=100)
@@ -187,7 +189,7 @@ class VehicleStatusUpdate(StrictRequest):
 
 
 class VehicleMoveRequest(StrictRequest):
-    target_station_id: int = Field(gt=0)
+    target_station_id: int = Field(gt=0, le=MAX_BIGINT)
     note: str | None = Field(default=None, max_length=2000)
 
     @field_validator("target_station_id", mode="before", json_schema_input_type=str)
@@ -205,7 +207,7 @@ class VehicleMoveRequest(StrictRequest):
 
 
 class PriceCreate(StrictRequest):
-    vehicle_id: int = Field(gt=0)
+    vehicle_id: int = Field(gt=0, le=MAX_BIGINT)
     first_30_minutes_price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
     extra_minute_price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
     deposit_amount: Decimal = Field(ge=0, max_digits=12, decimal_places=2)

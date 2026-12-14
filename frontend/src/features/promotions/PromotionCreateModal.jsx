@@ -41,8 +41,8 @@ export default function PromotionCreateModal({ onClose, onSuccess }) {
 
     let maxDiscount = null;
     if (form.discount_type === 'PERCENTAGE' && form.max_discount_amount.trim()) {
-      maxDiscount = normalizeMoneyString(form.max_discount_amount);
-      if (!maxDiscount) errors.max_discount_amount = 'Số tiền giảm tối đa không hợp lệ.';
+      maxDiscount = normalizeMoneyString(form.max_discount_amount, { requirePositive: true });
+      if (!maxDiscount) errors.max_discount_amount = 'Số tiền giảm tối đa phải lớn hơn 0.';
     }
 
     let minRental = null;
