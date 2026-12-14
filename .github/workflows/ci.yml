@@ -1,0 +1,218 @@
+name: CI - Test, Build & Security
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+      - develop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secret-scan:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Gitleaks CLI
+        run: |
+          set -euo pipefail
+          GITLEAKS_VERSION="8.24.2"
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          sudo install -m 0755 /tmp/gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+
+      - name: Scan Git history for leaked secrets
+        run: gitleaks git --redact --verbose .
+
+  backend-test:
+    name: Backend Tests & Migrations
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_test_password
+          POSTGRES_DB: evride_ci_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d evride_ci_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+
+      - name: Install backend dependencies
+        run: python -m pip install --upgrade pip && pip install -r backend/requirements-dev.txt
+
+      - name: Configure ephemeral test environment
+        run: |
+          python - <<'PY' >> "$GITHUB_ENV"
+          import secrets
+          from cryptography.fernet import Fernet
+
+          print("APP_ENV=test")
+          print(f"JWT_SECRET_KEY={secrets.token_urlsafe(48)}")
+          print(f"REFRESH_REPLAY_KEYS={Fernet.generate_key().decode()}")
+          print("AUTH_ORIGINS=https://thuexedien.me")
+          print("AUTH_COOKIE_SECURE=true")
+          print("DB_HOST=127.0.0.1")
+          print("DB_PORT=5432")
+          print("DB_NAME=evride_ci_test")
+          print("DB_USER=postgres")
+          print("DB_PASSWORD=ci_test_password")
+          print("TEST_DATABASE_URL=postgresql+psycopg://postgres:ci_test_password@127.0.0.1:5432/evride_ci_test")
+          PY
+
+      - name: Run pytest suite
+        working-directory: backend
+        run: python -m pytest tests -v
+
+  frontend-test-and-build:
+    name: Frontend Tests & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Run frontend unit tests
+        working-directory: frontend
+        run: npm test
+
+      - name: Build frontend production bundle
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: https://api.thuexedien.me/api/v1
+        run: npm run build
+
+  docker-build-check:
+    name: Docker Build Verification
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build backend Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: false
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build frontend Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          push: false
+          build-args: |
+            VITE_API_BASE_URL=https://api.thuexedien.me/api/v1
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+  dependency-audit:
+    name: Dependency CVE Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Audit Python dependencies (pip-audit)
+        id: pip_audit
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          python -m pip install --upgrade pip pip-audit
+          pip-audit -r backend/requirements.txt | tee /tmp/pip-audit.txt
+
+      - name: Install frontend dependencies for audit
+        working-directory: frontend
+        run: npm ci
+
+      - name: Audit frontend production dependencies (npm audit)
+        id: npm_audit
+        continue-on-error: true
+        working-directory: frontend
+        run: |
+          set -o pipefail
+          npm audit --omit=dev --audit-level=high | tee /tmp/npm-audit.txt
+
+      - name: Publish CVE Audit Report
+        if: always()
+        run: |
+          {
+            echo "## Dependency CVE Audit (Pentest #15 / OWASP A03:2025)"
+            echo ""
+            echo "### Backend (\`pip-audit -r backend/requirements.txt\`)"
+            echo "- Outcome: \`${{ steps.pip_audit.outcome }}\`"
+            echo '```text'
+            cat /tmp/pip-audit.txt 2>/dev/null || echo "No output captured."
+            echo '```'
+            echo ""
+            echo "### Frontend (\`npm audit --omit=dev --audit-level=high\`)"
+            echo "- Outcome: \`${{ steps.npm_audit.outcome }}\`"
+            echo '```text'
+            cat /tmp/npm-audit.txt 2>/dev/null || echo "No output captured."
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "${{ steps.pip_audit.outcome }}" != "success" ]; then
+            echo "::warning::pip-audit found advisories in backend/requirements.txt; review Dependency CVE Audit summary."
+          fi
+          if [ "${{ steps.npm_audit.outcome }}" != "success" ]; then
+            echo "::warning::npm audit found high/critical advisories in frontend/package-lock.json; review Dependency CVE Audit summary."
+          fi
