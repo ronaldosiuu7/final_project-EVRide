@@ -9,7 +9,7 @@ import { Overlay } from '../../lib/overlay.jsx';
 import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
 import { stationNameMap } from '../catalog/stationCatalog.js';
 import { useAllStations, useVehicleNameMap } from '../catalog/useCatalog.js';
-import { HISTORY_RENTALS_PAGE_SIZE, BreakdownList, InvoiceSummary, KpiRow, StatusBadge } from './shared.jsx';
+import { HISTORY_RENTALS_PAGE_SIZE, BreakdownList, InvoiceSummary, KpiRow, ModalHead, PageHead, StatusBadge, paginationFor } from './shared.jsx';
 import { buildMonthOptions, csvCell, currentMonthValue, formatDuration, formatKm, isInMonth, monthRange, tripDistanceKm } from './historyLib.js';
 import { ListShell } from './listShell.jsx';
 import { buildInvoiceBreakdown } from '../../lib/billing.js';
@@ -107,10 +107,7 @@ function RentalDetail({ rentalId, onClose, stationNames = {}, vehicleNames = {} 
   return (
     <Overlay open onClose={onClose} label="Chi tiết chuyến đi">
       <div className="hist-detail">
-        <div className="modal-head">
-          <h2>Chuyến {rentalId}</h2>
-          <button className="btn btn-icon btn-ghost" type="button" onClick={onClose} aria-label="Đóng chi tiết"><Icon name="close" size={20} /></button>
-        </div>
+        <ModalHead title={`Chuyến ${rentalId}`} onClose={onClose} closeLabel="Đóng chi tiết" iconSize={20} />
         {error && <ErrorState error={error} />}
         {rental && (
           <>
@@ -153,15 +150,14 @@ function InvoiceDialog({ rentalId, onClose, stationNames = {}, stationsById = {}
   return (
     <Overlay open onClose={onClose} label="Hóa đơn điện tử" className="hist-invoice-panel">
       <div className="hist-invoice">
-        <div className="modal-head">
-          <div>
-            <h2>Hóa đơn điện tử</h2>
-            <p className="wal-hint">
-              Mã chuyến {rentalId}{invoice ? ` · Mã hóa đơn ${invoice.id}` : ''}
-            </p>
-          </div>
-          <button className="btn btn-icon btn-ghost hist-invoice-close" type="button" onClick={onClose} aria-label="Đóng hóa đơn"><Icon name="close" size={20} /></button>
-        </div>
+        <ModalHead
+          title="Hóa đơn điện tử"
+          sub={<p className="wal-hint">Mã chuyến {rentalId}{invoice ? ` · Mã hóa đơn ${invoice.id}` : ''}</p>}
+          onClose={onClose}
+          closeLabel="Đóng hóa đơn"
+          iconSize={20}
+          closeClassName="btn btn-icon btn-ghost hist-invoice-close"
+        />
         {loading && <div role="status" aria-label="Đang tải hóa đơn"><span className="skeleton-line" /><span className="skeleton-line short" /></div>}
         {error && <ErrorState error={error} onRetry={() => { rentalQuery.reload(); invoiceQuery.reload(); }} />}
         {rental && (
@@ -288,7 +284,6 @@ export default function HistoryPage() {
 
   const close = useCallback(() => setOpenId(null), []);
   const total = Number(meta.total ?? 0);
-  const totalPages = Math.max(1, Math.ceil(total / HISTORY_RENTALS_PAGE_SIZE));
   const hasActiveFilter = Boolean(status || needle || month !== 'all');
 
   const resetFilters = () => {
@@ -332,21 +327,22 @@ export default function HistoryPage() {
 
   return (
     <div className="customer-page wal-grid hist-page ev-stagger">
-      <header className="customer-page-head dash-head">
-        <div>
-          <h1>Lịch sử &amp; hóa đơn</h1>
-          <p>Theo dõi toàn bộ chuyến đi đã thực hiện, chi tiết quãng đường và tải hóa đơn điện tử</p>
-        </div>
-        <button
-          type="button"
-          className="btn btn-outline btn-sm"
-          disabled={!canExportComplete || !allTrips.length}
-          onClick={exportCsv}
-          title={canExportComplete ? undefined : 'Sao kê đầy đủ chỉ khả dụng khi toàn bộ lịch sử nằm trong 100 chuyến gần nhất'}
-        >
-          <Icon name="download" size={16} /> Xuất sao kê (CSV)
-        </button>
-      </header>
+      <PageHead
+        className="customer-page-head dash-head"
+        title="Lịch sử & hóa đơn"
+        sub="Theo dõi toàn bộ chuyến đi đã thực hiện, chi tiết quãng đường và tải hóa đơn điện tử"
+        actions={(
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            disabled={!canExportComplete || !allTrips.length}
+            onClick={exportCsv}
+            title={canExportComplete ? undefined : 'Sao kê đầy đủ chỉ khả dụng khi toàn bộ lịch sử nằm trong 100 chuyến gần nhất'}
+          >
+            <Icon name="download" size={16} /> Xuất sao kê (CSV)
+          </button>
+        )}
+      />
 
       <KpiRow
         ariaLabel="Tổng quan lịch sử chuyến đi"
@@ -440,14 +436,9 @@ export default function HistoryPage() {
           ) : (
             <EmptyState title="Chưa có chuyến nào" text="Các chuyến thuê của bạn sẽ xuất hiện tại đây." />
           )}
-          pagination={total > HISTORY_RENTALS_PAGE_SIZE ? {
-            page,
-            totalPages,
-            total: meta.total,
-            label: 'chuyến',
-            onPrev: () => setPage((n) => n - 1),
-            onNext: () => setPage((n) => n + 1),
-          } : null}
+          pagination={total > HISTORY_RENTALS_PAGE_SIZE
+            ? paginationFor(meta, HISTORY_RENTALS_PAGE_SIZE, page, setPage, 'chuyến')
+            : null}
         >
           <>
             <div className="wal-table-wrap hist-table-wrap">

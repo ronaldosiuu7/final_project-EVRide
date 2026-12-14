@@ -9,7 +9,7 @@ import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
 import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
 import { FaqSourcePanel, faqSourceIdFromUrl } from '../../lib/faqSource.jsx';
-import { StatusBadge, SUPPORT_TICKETS_PAGE_SIZE } from './shared.jsx';
+import { ModalHead, PageHead, StatusBadge, SUPPORT_TICKETS_PAGE_SIZE, paginationFor } from './shared.jsx';
 import { ListShell } from './listShell.jsx';
 import { labelForTicketStatus } from '../../lib/statusVocabulary.js';
 import { uploadImage, validateImage } from './upload.js';
@@ -109,10 +109,7 @@ function ChatTab({ onOpenTickets }) {
           renderContent={({ loading, error, data, enabled }) => (!enabled || loading ? null : (
             <Overlay open onClose={() => setSelectedSource(null)} label={`Nguồn: ${selectedSource.title}`}>
               <div className="support-source">
-                <div className="modal-head">
-                  <h2>{selectedSource.title}</h2>
-                  <button type="button" className="btn btn-icon btn-ghost" onClick={() => setSelectedSource(null)} aria-label="Đóng nguồn"><Icon name="close" size={19} /></button>
-                </div>
+                <ModalHead title={selectedSource.title} onClose={() => setSelectedSource(null)} closeLabel="Đóng nguồn" />
                 <pre>{error ? (error?.message || 'Không tải được nguồn.') : String(data || '')}</pre>
               </div>
             </Overlay>
@@ -134,10 +131,7 @@ function TicketDetail({ ticketId, onClose }) {
   return (
     <Overlay open onClose={onClose} label="Chi tiết ticket">
       <div className="support-detail">
-        <div className="modal-head">
-          <h2>{ticket?.title || `Ticket ${ticketId}`}</h2>
-          <button type="button" className="btn btn-icon btn-ghost" onClick={onClose} aria-label="Đóng ticket"><Icon name="close" size={19} /></button>
-        </div>
+        <ModalHead title={ticket?.title || `Ticket ${ticketId}`} onClose={onClose} closeLabel="Đóng ticket" />
         {error && <ErrorState error={error} />}
         {ticket && (
           <>
@@ -347,14 +341,7 @@ function TicketsTab({ rentals, initialRentalId = '' }) {
           onRetry={() => ticketsQuery.reload()}
           skeletonText="Đang tải ticket…"
           empty={<EmptyState title="Chưa có ticket" text="Các yêu cầu hỗ trợ của bạn sẽ xuất hiện tại đây." />}
-          pagination={{
-            page,
-            totalPages: Math.max(1, Math.ceil(Number(meta.total || 0) / SUPPORT_TICKETS_PAGE_SIZE)),
-            total: meta.total,
-            label: 'ticket',
-            onPrev: () => setPage((n) => n - 1),
-            onNext: () => setPage((n) => n + 1),
-          }}
+          pagination={paginationFor(meta, SUPPORT_TICKETS_PAGE_SIZE, page, setPage, 'ticket')}
         >
           <div className="wal-list ev-stagger">
           {tickets.map((item) => (
@@ -400,10 +387,7 @@ export default function SupportPage() {
 
   return (
     <div className="customer-page wal-grid ev-stagger">
-      <header className="customer-page-head">
-        <h1>Hỗ trợ & FAQ</h1>
-        <p>Trợ lý FAQ nhanh, ticket hỗ trợ và báo cáo sự cố</p>
-      </header>
+      <PageHead bare title="Hỗ trợ & FAQ" sub="Trợ lý FAQ nhanh, ticket hỗ trợ và báo cáo sự cố" />
       <div className="customer-tabs" role="tablist" aria-label="Hỗ trợ">
         <button type="button" role="tab" aria-selected={tab === 'chat'} className={tab === 'chat' ? 'is-active' : ''} onClick={() => setTab('chat')}><Icon name="messageCircle" size={17} /> Chatbot FAQ</button>
         <button type="button" role="tab" aria-selected={tab === 'tickets'} className={tab === 'tickets' ? 'is-active' : ''} onClick={() => setTab('tickets')}><Icon name="fileText" size={17} /> Ticket hỗ trợ</button>

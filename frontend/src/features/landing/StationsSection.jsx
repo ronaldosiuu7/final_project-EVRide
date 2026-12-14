@@ -3,8 +3,8 @@ import { Link } from 'react-router-dom';
 import { useAsync } from '../../lib/useAsync.js';
 import { Icon } from '../../lib/icons.jsx';
 import { fetchStationPage, photoForStation, STATION_FALLBACK_PHOTO } from '../catalog/stationCatalog.js';
-import { AsyncSection, EmptyState, formatStationOperatingHours, Photo, Skeleton, StationSpacesBadge, StationVehicleBadge } from '../../lib/primitives.jsx';
-import { SectionHeading } from './ui.jsx';
+import { formatStationOperatingHours, Photo, StationSpacesBadge, StationVehicleBadge } from '../../lib/primitives.jsx';
+import { CatalogSection } from './ui.jsx';
 import { cardPointerFx } from '../../lib/pointerFx.js';
 import Marquee from './Marquee.jsx';
 
@@ -44,40 +44,32 @@ function StationCard({ station, onOpen, isClone = false }) {
 
 export default function StationsSection({ query, onOpen, onRetry, total }) {
   return (
-    <section className="section stations-section" aria-label="Trạm xe gần bạn">
-      <div className="container">
-        <SectionHeading
-          id="stations"
-          title="Trạm xe gần bạn"
-          description="Chọn điểm xuất phát hoặc điểm trả xe. Số xe thuê được và chỗ trả trống lấy theo thời điểm bạn mở trang."
-          action={(
-            <div className="section-actions-row">
-              {total ? <span className="badge badge-neutral">{total} trạm tìm thấy</span> : null}
-              <Link className="btn btn-outline btn-sm" to="/map"><Icon name="pin" size={16} /> Xem trên bản đồ tương tác</Link>
-            </div>
+    <CatalogSection
+      className="section stations-section" label="Trạm xe gần bạn"
+      id="stations" title="Trạm xe gần bạn"
+      description="Chọn điểm xuất phát hoặc điểm trả xe. Số xe thuê được và chỗ trả trống lấy theo thời điểm bạn mở trang."
+      action={(
+        <div className="section-actions-row">
+          {total ? <span className="badge badge-neutral">{total} trạm tìm thấy</span> : null}
+          <Link className="btn btn-outline btn-sm" to="/map"><Icon name="pin" size={16} /> Xem trên bản đồ tương tác</Link>
+        </div>
+      )}
+      query={query} onRetry={onRetry}
+      emptyTitle="Không tìm thấy trạm phù hợp" emptyText="Thử bỏ bớt bộ lọc hoặc đổi từ khóa tìm kiếm."
+    >
+      {(stations) => (
+        <Marquee
+          items={stations}
+          viewportClassName="stations-marquee"
+          trackClassName="stations-marquee-track"
+          groupClassName="stations-marquee-group"
+          cardSelector=".stations-marquee-card"
+          renderCard={(station, isClone) => (
+            <StationCard station={station} onOpen={onOpen} isClone={isClone} />
           )}
         />
-        <AsyncSection
-          query={query}
-          onRetry={onRetry}
-          skeleton={<Skeleton count={3} />}
-          empty={<EmptyState title="Không tìm thấy trạm phù hợp" text="Thử bỏ bớt bộ lọc hoặc đổi từ khóa tìm kiếm." />}
-        >
-          {(stations) => (
-            <Marquee
-              items={stations}
-              viewportClassName="stations-marquee"
-              trackClassName="stations-marquee-track"
-              groupClassName="stations-marquee-group"
-              cardSelector=".stations-marquee-card"
-              renderCard={(station, isClone) => (
-                <StationCard station={station} onOpen={onOpen} isClone={isClone} />
-              )}
-            />
-          )}
-        </AsyncSection>
-      </div>
-    </section>
+      )}
+    </CatalogSection>
   );
 }
 

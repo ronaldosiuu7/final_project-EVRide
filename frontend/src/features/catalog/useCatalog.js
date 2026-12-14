@@ -1,8 +1,10 @@
 import { useMemo } from 'react';
 import { useAsync } from '../../lib/useAsync.js';
+import { stableStringify } from '../../lib/fetchHelpers.js';
 import {
   fetchAllStations,
   fetchAllVehicles,
+  fetchStationPage,
   fetchVehiclesForStation,
   resolveStationNames,
   stationNameMap,
@@ -21,6 +23,18 @@ export function useAllStations({ enabled = true } = {}) {
 
 export function useAllVehicles({ enabled = true } = {}) {
   return useAsync(({ signal }) => fetchAllVehicles({ signal }), [], { enabled });
+}
+
+// One explicit page of the station catalog (search/filter/paging owned by
+// stationCatalog.fetchStationPage). Deps key on the serialized filter so an
+// inline filter object from the caller does not refetch on every render.
+export function useStationPage({ q = '', filter, page = 1, pageSize = 20, enabled = true } = {}) {
+  const filterKey = stableStringify(filter ?? {});
+  return useAsync(
+    ({ signal }) => fetchStationPage({ q, filter, page, pageSize, signal }),
+    [q, filterKey, page, pageSize],
+    { enabled },
+  );
 }
 
 export function useVehicleNameMap() {

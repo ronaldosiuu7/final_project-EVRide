@@ -3,8 +3,8 @@ import { formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { photoForVehicle, VEHICLE_FALLBACK_PHOTO } from '../catalog/stationCatalog.js';
 import { labelForVehicleStatus } from '../../lib/statusVocabulary.js';
-import { AsyncSection, BatteryMeter, EmptyState, isLowBattery, Photo, Skeleton, ToneBadge } from '../../lib/primitives.jsx';
-import { SectionHeading } from './ui.jsx';
+import { BatteryMeter, isLowBattery, Photo, ToneBadge } from '../../lib/primitives.jsx';
+import { CatalogSection } from './ui.jsx';
 import { useVehicleGate } from '../catalog/vehicleGate.js';
 import { cardPointerFx } from '../../lib/pointerFx.js';
 import Marquee from './Marquee.jsx';
@@ -66,33 +66,25 @@ export default function VehiclesSection({ query, stationNames, onRetry }) {
   const chooseVehicle = useVehicleGate();
 
   return (
-    <section className="section section-tint vehicles-section" aria-label="Dàn xe điện sẵn sàng">
-      <div className="container">
-        <SectionHeading
-          id="vehicles"
-          title="Dàn xe điện sẵn sàng"
-          description="Giá hiển thị gồm tiền thuê 30 phút đầu, giá mỗi phút thêm và tiền cọc của từng xe. Số phần trăm pin lấy theo dữ liệu xe hiện tại."
-        />
-        <AsyncSection
-          query={query}
-          onRetry={onRetry}
-          skeleton={<Skeleton count={3} />}
-          empty={<EmptyState title="Chưa có xe để hiển thị" text="Vui lòng quay lại sau hoặc chọn trạm xe khác." />}
-        >
-          {(vehicles) => (
-            <Marquee
-              items={vehicles}
-              viewportClassName="vehicles-marquee"
-              trackClassName="vehicles-marquee-track"
-              groupClassName="vehicles-marquee-group"
-              cardSelector=".vehicles-marquee-card"
-              renderCard={(vehicle, isClone) => (
-                <VehicleCard vehicle={vehicle} stationNames={stationNames} onChoose={chooseVehicle} isClone={isClone} />
-              )}
-            />
+    <CatalogSection
+      className="section section-tint vehicles-section" label="Dàn xe điện sẵn sàng"
+      id="vehicles" title="Dàn xe điện sẵn sàng"
+      description="Giá hiển thị gồm tiền thuê 30 phút đầu, giá mỗi phút thêm và tiền cọc của từng xe. Số phần trăm pin lấy theo dữ liệu xe hiện tại."
+      query={query} onRetry={onRetry}
+      emptyTitle="Chưa có xe để hiển thị" emptyText="Vui lòng quay lại sau hoặc chọn trạm xe khác."
+    >
+      {(vehicles) => (
+        <Marquee
+          items={vehicles}
+          viewportClassName="vehicles-marquee"
+          trackClassName="vehicles-marquee-track"
+          groupClassName="vehicles-marquee-group"
+          cardSelector=".vehicles-marquee-card"
+          renderCard={(vehicle, isClone) => (
+            <VehicleCard vehicle={vehicle} stationNames={stationNames} onChoose={chooseVehicle} isClone={isClone} />
           )}
-        </AsyncSection>
-      </div>
-    </section>
+        />
+      )}
+    </CatalogSection>
   );
 }

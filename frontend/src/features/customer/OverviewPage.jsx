@@ -8,7 +8,7 @@ import { Icon } from '../../lib/icons.jsx';
 import { directionsUrlForStation, fetchStationById } from '../catalog/stationCatalog.js';
 import { useResolvedStationNames, useVehicleNameMap } from '../catalog/useCatalog.js';
 import { BatteryMeter, ErrorState } from '../../lib/primitives.jsx';
-import { HoldCountdown, KpiRow, StatusBadge, kycStage } from './shared.jsx';
+import { HoldCountdown, KpiRow, PageHead, StatusBadge, kycStage } from './shared.jsx';
 import { estimateFareVnd, promoDiscountLabel } from '../../lib/billing.js';
 import { formatElapsedPillClock, isActiveRentalStatus, isIncidentRentalStatus, phaseForStatus, selectActiveRental, useLiveRideClock } from './rentalLifecycle.js';
 
@@ -90,12 +90,11 @@ export function CustomerOverview() {
 
   return (
     <div className="customer-page dash-page">
-      <header className="customer-page-head dash-head">
-        <div>
-          <h1>Tổng quan</h1>
-          <p>Trạng thái chuyến xe, số dư ví và giấy tờ xác minh</p>
-        </div>
-      </header>
+      <PageHead
+        className="customer-page-head dash-head"
+        title="Tổng quan"
+        sub="Trạng thái chuyến xe, số dư ví và giấy tờ xác minh"
+      />
 
       {loading && (
         <div className="dash-skeleton" role="status" aria-label="Đang tải tổng quan">
