@@ -7,6 +7,8 @@ import {
   useAllStations,
   useAllVehicles,
   useResolvedStationNames,
+  useStationById,
+  useVehicleDetail,
   useVehicleNameMap,
 } from './useCatalog.js';
 
@@ -100,6 +102,42 @@ describe('useAllStations / useAllVehicles', () => {
     const hook = mount(() => useAllVehicles());
 
     await waitFor(() => expect(hook.result.current.data).toEqual([{ id: 'v1', name: 'Xe 1' }]));
+  });
+});
+
+describe('useStationById / useVehicleDetail', () => {
+  it('does not fetch for a falsy id (0) on either hook', () => {
+    const before = calls.length;
+    handler = () => sweepPage([]);
+    const stationHook = mount(() => useStationById(0));
+    const vehicleHook = mount(() => useVehicleDetail(0));
+
+    expect(stationHook.result.current.loading).toBe(false);
+    expect(stationHook.result.current.data).toBeNull();
+    expect(vehicleHook.result.current.loading).toBe(false);
+    expect(vehicleHook.result.current.data).toBeNull();
+    expect(calls.slice(before)).toHaveLength(0);
+  });
+
+  it('refetches when refreshKey changes even though the id stays the same', async () => {
+    let stationName = 'Station One';
+    let refreshKey = 'r1';
+    handler = (url) => {
+      if (url.includes('/stations/')) {
+        return { status: 200, body: { data: { id: '1', name: stationName } } };
+      }
+      return sweepPage([]);
+    };
+    const hook = mount(() => useStationById('1', { refreshKey }));
+    await waitFor(() => expect(hook.result.current.data?.name).toBe('Station One'));
+    const callsBefore = calls.filter((c) => c.url.includes('/stations/1')).length;
+
+    stationName = 'Station Renamed';
+    refreshKey = 'r2';
+    hook.rerender();
+
+    await waitFor(() => expect(hook.result.current.data?.name).toBe('Station Renamed'));
+    expect(calls.filter((c) => c.url.includes('/stations/1')).length).toBeGreaterThan(callsBefore);
   });
 });
 

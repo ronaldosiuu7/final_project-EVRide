@@ -42,19 +42,19 @@ export function useStationPage({ q = '', filter, page = 1, pageSize = 20, enable
 // Single-station / single-vehicle detail reads (origin station, trip vehicle
 // telemetry): plain useAsync passthroughs keyed by the stringified id, no
 // cache at this layer — freshness stays with stationCatalog / the caller.
-export function useStationById(id, { enabled = true } = {}) {
+export function useStationById(id, { enabled = true, refreshKey = undefined } = {}) {
   return useAsync(
     ({ signal }) => fetchStationById(id, { signal }),
-    [String(id)],
-    { enabled: enabled && id != null && id !== '' },
+    [String(id), refreshKey],
+    { enabled: enabled && Boolean(id) },
   );
 }
 
-export function useVehicleDetail(id, { enabled = true } = {}) {
+export function useVehicleDetail(id, { enabled = true, refreshKey = undefined } = {}) {
   return useAsync(
     ({ signal }) => api.vehicle(id, { signal }),
-    [String(id)],
-    { enabled: enabled && id != null && id !== '' },
+    [String(id), refreshKey],
+    { enabled: enabled && Boolean(id) },
   );
 }
 

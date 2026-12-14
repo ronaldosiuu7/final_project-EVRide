@@ -21,7 +21,7 @@
 .btn:active, .customer-save:active, .wal-primary:active, .wal-pagination button:active,
 .hist-primary:active, .rent-primary:active, .rent-secondary:active,
 .customer-doc-actions button:active, .support-quick button:active,
-.support-chat-form button:active, .customer-logout:active, .customer-secondary-link:active, .status-link-primary:active, .status-link-secondary:active {
+.support-chat-form button:active, .customer-logout:active {
   transform: scale(.98);
 }
 .btn:disabled, .customer-save:disabled, .wal-primary:disabled, .hist-primary:disabled,
@@ -130,6 +130,9 @@
   .btn-outline:hover:not(:disabled), .rent-secondary:hover:not(:disabled) { border-color: var(--primary-mid); color: var(--primary); }
   .btn-ghost:hover:not(:disabled) { background: var(--surface-3); }
   .customer-secondary-link:hover, .status-link-primary:hover, .status-link-secondary:hover { transform: translateY(-2px); }
+}
+.customer-secondary-link:active, .status-link-primary:active, .status-link-secondary:active {
+  transform: scale(.98);
 }
 
 /* Photo primitive (shared by landing cards and customer vehicle photos). */

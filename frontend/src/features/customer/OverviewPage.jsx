@@ -46,7 +46,7 @@ export function CustomerOverview() {
   const activeRental = selectActiveRental(rentals);
   const activeIncident = isIncidentRentalStatus(activeRental?.status);
 
-  const originQuery = useStationById(activeRental?.pickup_station_id);
+  const originQuery = useStationById(activeRental?.pickup_station_id, { refreshKey: activeRental?.id });
   const origin = originQuery.loading ? null : originQuery.data ?? null;
 
   const recentTrips = rentals.filter((item) => !isActiveRentalStatus(item.status)).slice(0, 3);
