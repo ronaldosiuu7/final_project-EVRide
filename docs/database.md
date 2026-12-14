@@ -14,7 +14,7 @@ Tài liệu này mô tả cấu trúc cơ sở dữ liệu hiện hành trong m�
 2. **Hết hạn giữ chỗ:** Tại hoặc sau `expires_at`, lượt đặt chuyển sang `EXPIRED`. Xe sẽ được giải phóng về trạng thái `AVAILABLE` (trừ khi gặp sự cố/sửa chữa).
 3. **Nhận xe (Pickup):** Khi nhân viên giao xe thành công, trạng thái chuyển sang `IN_RENT`. Xe rời trạm (`current_station_id = NULL`).
 4. **Trả xe (Return):** Nhân viên tiếp nhận xe thực tế tại trạm còn chỗ, dừng cước và chuyển rental/vehicle sang `RETURN_PENDING`; quyết toán là giao dịch riêng, thành công mới chuyển rental `COMPLETED`.
-5. **Khách và xe chặn độc lập:** Xe thu hồi/kiểm tra/giải phóng hợp lệ được thuê lại dù khách cũ còn nợ. Hai index hiện vẫn chặn theo cùng tập trạng thái; phải sửa predicate và mọi guard theo thiết kế sự cố, không chỉ bỏ STOLEN. Hết hạn giữ chỗ vẫn cập nhật trong transaction.
+5. **Khách và xe chặn độc lập:** Xe thu hồi/kiểm tra/giải phóng hợp lệ được thuê lại dù khách cũ còn nợ. Hai partial unique index (`uq_active_customer_rental` và `uq_active_vehicle_rental`) đã được tách predicate từ revision `e8a412c9f603` (xem Mục 4.2). Hết hạn giữ chỗ vẫn cập nhật trong transaction.
 
 ---
 
@@ -45,6 +45,7 @@ Lưu trữ giấy tờ định danh (eKYC) và bằng lái xe. Ảnh được th
 | `document_type` | `varchar(30)` | NOT NULL (`CCCD`, `PASSPORT`, `DRIVER_LICENSE`) |
 | `document_number` | `varchar(50)` | NOT NULL |
 | `verified_status` | `varchar(20)` | NOT NULL (`PENDING`, `VERIFIED`, `REJECTED`) |
+| `birth_date` | `date` | NULL (ngày sinh do khách khai báo) |
 | `verified_birth_date` | `date` | NULL |
 | `expires_on` | `date` | NULL |
 | `verified_by` | `bigint` | FK -> `users.id`, NULL |
@@ -167,6 +168,7 @@ Thông tin chi tiết từng lượt đặt / thuê xe.
 | `vehicle_released_by` | `bigint` | **FK** -> `users.id`, NULL |
 | `vehicle_release_note` | `text` | NULL (ghi chú giải phóng xe, bắt buộc khác rỗng khi `vehicle_released_at IS NOT NULL`) |
 | `cancelled_at` | `timestamptz` | NULL |
+| `cancelled_by` | `bigint` | **FK** -> `users.id`, NULL |
 | `cancellation_reason` | `varchar(100)` | NULL |
 | `cancellation_limit_exempt` | `boolean` | NOT NULL, default false |
 | `deposit_held` | `numeric(12,2)` | NOT NULL, default 0, CHECK >= 0 |
@@ -178,7 +180,7 @@ Thông tin chi tiết từng lượt đặt / thuê xe.
   - `idx_rentals_status_expires_at` (`status`, `expires_at`)
   - `idx_rentals_customer_created_at` (`customer_id`, `created_at`)
   - `idx_rentals_vehicle_id` (`vehicle_id`)
-  - `ix_rentals_in_rent_check` (`next_check_at`) WHERE `status = 'IN_RENT'` (hỗ trợ danh sách `/rental-check-ins`)
+  - `ix_rentals_in_rent_check` (`actual_start_time`, `next_check_at`) WHERE `status = 'IN_RENT' AND actual_start_time IS NOT NULL` (hỗ trợ danh sách `/rental-check-ins`)
   - `uq_active_customer_rental` (`customer_id`) WHERE `status IN ('RESERVED', 'IN_RENT', 'RETURN_PENDING', 'STOLEN', 'INCIDENT_PENDING')`
   - `uq_active_vehicle_rental` (`vehicle_id`) WHERE `status IN ('RESERVED', 'IN_RENT', 'RETURN_PENDING', 'STOLEN', 'INCIDENT_PENDING', 'CLOSED_INCIDENT') AND vehicle_released_at IS NULL`
   - CHECK thời gian bắt đầu/kết thúc/nhận xe/quyết toán theo thứ tự; trạng thái hết hạn phải được cập nhật trong transaction trước khi đặt mới.
@@ -237,8 +239,16 @@ Lịch sử giao dịch liên quan đến đơn thuê.
 | `invoice_id` | `bigint` | **FK** -> `invoices.id`, NULL |
 | `actor_id` | `bigint` | **FK** -> `users.id`, NOT NULL |
 | `idempotency_record_id` | `bigint` | **FK** -> `idempotency_records.id`, NULL |
+| `incident_id` | `bigint` | **FK** -> `rental_incidents.id`, NULL |
 | `amount` | `numeric(12,2)`| NOT NULL |
-| `kind` | `varchar(20)` | NOT NULL (`PAYMENT`, `DEPOSIT`, `REFUND`, `FEE`) |
+| `kind` | `varchar(20)` | NOT NULL (`PAYMENT`, `DEPOSIT`, `REFUND`, `FEE`, `ADJUSTMENT`) |
+| `obligation_type` | `varchar(30)` | NULL (phân loại nghĩa vụ tài chính sự cố) |
+| `funding_source` | `varchar(30)` | NULL (nguồn tài trợ/thanh toán giao dịch sự cố) |
+| `source_transaction_id` | `bigint` | **FK** -> `transactions.id`, NULL |
+| `business_operation_key` | `varchar(128)` | NULL (khóa chống trùng nghiệp vụ sự cố) |
+| `posting_key` | `varchar(128)` | NULL (khóa bút toán duy nhất) |
+| `adjustment_direction` | `varchar(20)` | NULL (hướng điều chỉnh bút toán) |
+| `decision_ticket_id` | `bigint` | **FK** -> `support_tickets.id`, NULL |
 | `status` | `varchar(20)` | NOT NULL (`PENDING`, `SUCCESS`, `FAILED`) |
 | `created_at` | `timestamptz` | NOT NULL |
 
@@ -304,6 +314,11 @@ Lưu bền vững request và response để nhận diện retry, phát hiện c
 #### Bảng `rental_pricing_snapshots`
 Mỗi lượt thuê có tối đa một snapshot bất biến theo quy ước ứng dụng: lưu tên và mẫu xe, giá 30 phút đầu, giá phút thêm, tiền cọc, phiên bản/JSON chính sách giá, đơn vị tính phí và promotion/code/loại/giá trị/mức giảm đã áp dụng. Khóa ngoại promotion có thể rỗng nếu promotion bị xóa; code và điều khoản/giá trị áp dụng vẫn được giữ lại.
 
+#### Bảng `rental_return_quotes`
+Lưu báo giá trả xe (`POST /rentals/{id}/return-quote`) có hiệu lực 10 phút (`quote_expires_at > quote_created_at`) và `quote_token_hash` (SHA-256, UNIQUE `uq_return_quotes_token_hash`) để ràng buộc bất biến nguồn tính giá khi quyết toán (`POST /rentals/{id}/return`):
+- Các cột chính: `id`, `rental_id` (FK -> `rentals.id`), `return_station_id` (FK -> `stations.id`), `is_estimate` (boolean), `return_initiated_at` (nullable; bắt buộc khác NULL khi `is_estimate = false`), `quote_created_at`, `quote_expires_at`, `elapsed_seconds` (>= 0), `currency` (`'VND'`), `pricing_policy_version`, `rental_fee`, `discount_amount`, `total_amount`, `deposit_held`, `deposit_applied`, `additional_payment`, `deposit_refund`, `promotion_code` (nullable), `quote_token_hash` (64 ký tự, UNIQUE), `source_snapshot` (JSONB).
+- Index: `idx_return_quotes_rental_created` (`rental_id`, `quote_created_at`).
+
 #### Bảng `audit_logs`
 Lưu actor, action, loại/ID tài nguyên, request ID, JSON trước/sau và thời điểm. Nhật ký được append-only theo quy ước ứng dụng; không ghi mật khẩu, token, dữ liệu giấy tờ nhạy cảm hoặc bí mật khác vào payload audit.
 
@@ -311,7 +326,7 @@ Lưu actor, action, loại/ID tài nguyên, request ID, JSON trước/sau và th
 
 ### 2.6. Hỗ trợ & Giám sát (Support & Tracking)
 
-* **`support_tickets`**: `id`, `rental_id` (FK), `created_by` (FK -> `users`), `assigned_to` (FK -> `users`), `title`, `description`, `status` (`OPEN`, `IN_PROGRESS`, `RESOLVED`, `CLOSED`), `resolution_note`, `resolved_at`, `created_at`, `updated_at`.
+* **`support_tickets`**: `id`, `rental_id` (FK), `created_by` (FK nullable -> `users`, NULL cho ticket `SYSTEM`), `assigned_to` (FK nullable -> `users`), `title`, `description`, `status` (`OPEN`, `IN_PROGRESS`, `RESOLVED`, `CLOSED`), `resolution_note`, `resolved_at`, các cột báo cáo/cảnh báo (`report_source`, `received_at`, `check_cycle`, `alert_due_at`, `next_check_at`, `alert_outcome`, `alert_resolved_by`), `created_at`, `updated_at`; kèm các partial index (`uq_support_tickets_active_rental_alert`, `ix_support_tickets_alert_queue`, `ix_support_tickets_next_check`).
 * **`gps_points`**: `id`, `rental_id` (FK), `latitude`, `longitude`, `recorded_at`.
 
 ### 2.7. Bảng quản trị giá, bảo trì, ảnh và điều chuyển
@@ -337,8 +352,8 @@ float; cần serializer phù hợp trước khi dùng cho tài chính sự cố 
 
 Bảng `rental_incidents` (1–1 với `rentals.id`) lưu hồ sơ tiếp nhận, xác minh, thu hồi/về trạm, mốc quyết toán thuê, thông tin bồi thường ngoài hệ thống và mốc đóng hồ sơ:
 
-- **Định danh & tiếp nhận**: `id`, `rental_id` (UNIQUE FK -> `rentals.id`), `initial_ticket_id` (FK -> `support_tickets.id`), `source` (`CUSTOMER_REPORT`, `STAFF_REPORT`, `SYSTEM_ALERT`), `status` (`OPEN`, `INVESTIGATING`, `CONFIRMED`, `DISMISSED`, `CLOSED`), `assigned_to` (nullable để tương thích dữ liệu cũ; luồng hiện hành không yêu cầu gán người xử lý).
-- **Xác minh & dừng cước**: `verified_outcome` (`FALSE_ALARM`, `LOSS_THEFT`, `ABANDONMENT`), `verification_reason`, `verified_by`, `verified_at`, `valid_report_ticket_id`, `valid_report_received_at`, `billing_cutoff_at`, `billing_cutoff_reason` (`VALID_REPORT`, `RECOVERED_AT`).
+- **Định danh & tiếp nhận**: `id`, `rental_id` (UNIQUE FK -> `rentals.id`), `status` (`OPEN`, `INVESTIGATING`, `CONFIRMED`, `DISMISSED`, `CLOSED`), `assigned_to` (nullable để tương thích dữ liệu cũ; luồng hiện hành không yêu cầu gán người xử lý).
+- **Xác minh & dừng cước**: `verified_outcome` (`FALSE_ALARM`, `LOSS_THEFT`, `ABANDONMENT`), `verification_reason`, `verified_by`, `verified_at`, `valid_report_ticket_id`, `valid_report_received_at`, `billing_cutoff_at`, `billing_cutoff_reason` (`VALID_REPORT`, `RECOVERY`).
 - **Thu hồi & về trạm**: `recovered_at`, `received_by`, `recovery_note`, `arrived_station_at`, `received_station_id`, `station_received_by`, `recovery_condition` (`INTACT`, `REPAIRABLE`, `UNREPAIRABLE`), `inspected_at` (ghi nhận cùng lúc tại `arrival`), `inspected_by`, `inspection_note`, `inspection_ticket_id`.
 - **Bồi thường ngoài hệ thống**: `compensation_assessed_amount` (`numeric(12,2)` nullable; `null` = chưa xác định, `0.00` = xác nhận không phải bồi thường), `agreement_status` (`PENDING`, `NOT_REQUIRED`, `AGREED`, `AUTHORITY_DECISION`, `DISPUTED`), `compensation_basis`, `compensation_approved_by`, `compensation_approved_at`, `compensation_ticket_id`, `compensation_settled_at`. Chi tiết thanh toán ngoài hệ thống (`payment_method`, `payment_reference`, `paid_at`) được lưu kèm trong `AuditLog` (`RENTAL_INCIDENT_EXTERNAL_COMPENSATION_SETTLED`). Các cột định giá cũ (`vehicle_value_snapshot`, `valuation_*`, `approved_repair_cost`, `repair_cost_*`, `recovered_asset_*`, `compensation_proposed_amount`) giữ nullable để bảo toàn schema lịch sử.
 - **Đóng hồ sơ & liên kết**: `rent_settled_at`, `closed_at`, `closed_by`, `closure_note`. `transactions.incident_id` (nullable FK -> `rental_incidents.id`) liên kết bút toán tiền thuê/hoàn cọc sự cố; bồi thường ngoài hệ thống **không** tạo `Transaction`/`WalletTransaction`.
@@ -379,6 +394,9 @@ wallet_transactions (0..1) <---> (0..1) wallet_topup_requests
 users (1) <---> (N) wallet_topup_requests (as requester/reviewer)
 promotions (1) <---> (N) user_promotions
 rentals (1) <---> (1) rental_pricing_snapshots
+rentals (1) <---> (N) rental_return_quotes
+rentals (1) <---> (0..1) rental_incidents
+rental_incidents (1) <---> (N) maintenance_orders / transactions
 transactions (1) <---> (0..1) wallet_transactions
 idempotency_records (1) <---> (N) transactions / wallet_transactions / wallet_topup_requests
 users (1) <---> (N) audit_logs / vehicle_move_audits
@@ -393,7 +411,10 @@ ORM `backend/app/models.py` mô tả schema hiện tại trong source. Kiểm tr
 `heads`/`current` và review migration trên DB thử trước khi upgrade lên `evride_db`.
 Không dùng `create_all()` trong lúc chạy ứng dụng.
 
-Revision `888ad91e139e` bổ sung lịch sử giá, phiếu bảo trì, kho file/đính kèm, audit điều chuyển và báo giá trả xe; đồng thời thêm CHECK còn thiếu, mở rộng unique rental sang `RETURN_PENDING` và cấm UPDATE/DELETE lịch sử giá/audit điều chuyển. Migration cố ý dừng nếu database có xe hoặc snapshot giá cũ, URL ảnh giấy tờ chưa chuyển sang kho riêng tư, hay giấy tờ VERIFIED chưa có dữ liệu xác minh mới. Không suy diễn giá block đầu/phút từ `daily_price`; cần lập kế hoạch chuyển đổi dữ liệu trước khi chạy migration trên môi trường có dữ liệu.
+Chuỗi 12 Alembic revision tuyến tính (1 head duy nhất `d7e4b2c9a105`):
+- `1fc518e856f5` → `557c5e6a380e` → `8416d508b902`: khởi tạo các bảng cốt lõi, đồng bộ hợp đồng giữ chỗ `rentals`, bổ sung `idempotency_records`, `audit_logs` và `rental_pricing_snapshots`.
+- Revision `888ad91e139e` (cha `8416d508b902`) bổ sung lịch sử giá, phiếu bảo trì, kho file/đính kèm, audit điều chuyển và báo giá trả xe (`rental_return_quotes`); đồng thời thêm CHECK còn thiếu, mở rộng unique rental sang `RETURN_PENDING` và cấm UPDATE/DELETE lịch sử giá/audit điều chuyển. Migration cố ý dừng nếu database có xe hoặc snapshot giá cũ, URL ảnh giấy tờ chưa chuyển sang kho riêng tư, hay giấy tờ VERIFIED chưa có dữ liệu xác minh mới. Không suy diễn giá block đầu/phút từ `daily_price`; cần lập kế hoạch chuyển đổi dữ liệu trước khi chạy migration trên môi trường có dữ liệu.
+- Revision `2500f37c8961` (cha `888ad91e139e`) bổ sung bảng `user_sessions` và `refresh_tokens` cho cơ chế Rolling Session & Refresh Token Rotation.
 
 Revision `d3f914a27c6b` bổ sung mẫu xe riêng, hai kiểu giảm, phạm vi xe và hạn mức lượt dùng. Revision `f73c21e84a6b` bỏ bộ lọc `vehicle_type`, giữ phạm vi theo mẫu xe. Mẫu xe dữ liệu cũ được backfill từ `vehicles.name`; số lượt đã dùng được backfill từ các claim `is_used`. Mã cũ giữ `usage_limit = NULL` vì không thể suy ra hạn mức lịch sử; mã mới phải khai báo hạn mức dương. Migration dừng nếu gặp khuyến mãi/snapshot có phần trăm không hợp lệ thay vì tự sửa dữ liệu. Service `app/services/promotions.py` tính mức giảm và tiêu thụ claim/hạn mức trong transaction do caller quản lý; quote/thanh toán thông thường đã gọi service này; luồng sự cố mới phải không apply/consume mã.
 
@@ -403,7 +424,7 @@ Revision `de606e75dbc8` (cha `b18f7e4c2a91`) bổ sung dữ liệu xử lý tick
 
 Revision `e8a412c9f603` bổ sung bảng `rental_incidents`, trạng thái `INCIDENT_PENDING`/`CLOSED_INCIDENT`, dấu giải phóng xe trên `rentals`, và liên kết `transactions.incident_id`.
 
-Revision `f4c2a1b8e901` (cha `e8a412c9f603`) thu gọn phân hệ sự cố & kiểm tra 24 giờ: thêm `rentals.next_check_at` + partial index `ix_rentals_in_rent_check`, thêm `maintenance_orders.incident_id` + index `ix_maintenance_orders_incident`, bỏ ràng buộc bắt buộc `rental_incidents.assigned_to`, và bỏ ràng buộc cảnh báo thừa. Đã kiểm chứng upgrade/downgrade/`alembic check` trên `evride_test`; `evride_db` cần chạy `alembic upgrade head` khi triển khai.
+Revision `f4c2a1b8e901` (cha `e8a412c9f603`) thu gọn phân hệ sự cố & kiểm tra 24 giờ: thêm `rentals.next_check_at` + partial index `ix_rentals_in_rent_check`, thêm `maintenance_orders.incident_id` + index `ix_maintenance_orders_incident`, và bỏ ràng buộc `ck_rental_incidents_investigation_assignee` (`rental_incidents.assigned_to` không còn bắt buộc). Đã kiểm chứng upgrade/downgrade/`alembic check` trên `evride_test`; `evride_db` cần chạy `alembic upgrade head` khi triển khai.
 
 Revision `d7e4b2c9a105` (cha `f4c2a1b8e901`) bổ sung bảng `wallet_topup_requests` cùng unique `uq_wallet_transactions_id_wallet` để tách yêu cầu nạp tiền chờ xác nhận (`PENDING`/`APPROVED`/`REJECTED`) khỏi sổ giao dịch `wallet_transactions`, bảo toàn toàn bộ giao dịch `TOPUP SUCCESS` lịch sử. Đã kiểm chứng migration trên `evride_test`; `evride_db` cần chạy `alembic upgrade head` khi triển khai.
 

@@ -10,7 +10,7 @@ import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse, JSONResponse
 from PIL import Image, ImageFile, UnidentifiedImageError
 from sqlalchemy import select
@@ -19,6 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.routing import get_route_path
 
 from app.core.dependencies import get_current_user
+from app.core.rate_limit import enforce_user_rate_limit, env_int
 from app.core.responses import make_response
 from app.core.validation import PathID, SafeAPIRoute
 from app.database import get_db
@@ -416,6 +417,7 @@ def _sanitize_original_filename(raw_filename: str | None, fallback: str) -> str:
 
 @router.post("/files/upload", status_code=status.HTTP_201_CREATED)
 async def upload_file(
+    request: Request,
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -427,6 +429,14 @@ async def upload_file(
     - Tính sha256 và lưu vào kho lưu trữ nội bộ.
     - Tạo bản ghi StoredFile trạng thái READY.
     """
+    enforce_user_rate_limit(
+        request,
+        current_user.id,
+        scope="file_upload",
+        max_requests=env_int("UPLOAD_RATE_LIMIT_MAX_ATTEMPTS", 20),
+        window_seconds=env_int("UPLOAD_RATE_LIMIT_WINDOW_SECONDS", 60),
+        message="Bạn tải tệp lên quá nhiều lần. Vui lòng thử lại sau.",
+    )
     if file.content_type not in ALLOWED_CONTENT_TYPES:
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,

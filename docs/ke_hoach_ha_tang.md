@@ -100,7 +100,7 @@ Vì Azure NSG mặc định có rule `AllowVNetInBound` cho phép toàn bộ má
   ```
 - **Sao lưu & Khôi phục:**
   - Chạy `pg_dump -U postgres -Fc evride` định kỳ ra thư mục có quyền `700` và sao lưu ra ngoài VM.
-  - Khi kiểm tra khôi phục, selalu restore vào database thử nghiệm mới (`evride_restore_test`) bằng `pg_restore --no-owner --exit-on-error`; tuyệt đối không chạy `database.sql` (có lệnh `DROP TABLE`) hoặc `docker compose down -v` trên database đang có dữ liệu.
+  - Khi kiểm tra khôi phục, luôn restore vào database thử nghiệm mới (`evride_restore_test`) bằng `pg_restore --no-owner --exit-on-error`; tuyệt đối không chạy `database.sql` (có lệnh `DROP TABLE`) hoặc `docker compose down -v` trên database đang có dữ liệu.
 
 ### 5. Cấu hình VM2 — FastAPI Backend, Migration và Cleanup
 
@@ -128,10 +128,16 @@ Vì Azure NSG mặc định có rule `AllowVNetInBound` cho phép toàn bộ má
   docker compose run --rm api python -m alembic upgrade head
   docker compose up -d api
   ```
-- **Tác vụ Cleanup phiên và replay cache:** Thiết lập cron/systemd timer trên host VM2 chạy mỗi phút một lần:
+- **Tác vụ định kỳ trên host VM2:** Thiết lập cron/systemd timer chạy:
   ```bash
+  # Mỗi phút: dọn phiên đăng nhập & replay cache
   docker compose exec -T api python -m app.cleanup_auth
+  # Mỗi phút: quét hết hạn lượt giữ xe RESERVED quá 30 phút
+  docker compose exec -T api python -m app.expire_reservations
+  # Mỗi ngày: dọn bản ghi idempotency hết hạn TTL
+  docker compose exec -T api python -m app.cleanup_idempotency
   ```
+  Nếu triển khai kèm Redis (`REDIS_URL`), chạy thêm `python -m app.sync_login_bloom` sau khi khởi tạo hoặc khôi phục Redis.
 
 ### 6. Cấu hình VM1 — Nginx Reverse Proxy và HTTPS Let's Encrypt
 

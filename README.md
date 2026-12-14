@@ -45,9 +45,13 @@ evride/
 │   │   ├── core/               # Cấu hình, bảo mật, session, responses
 │   │   ├── schemas/            # Pydantic request/response schemas
 │   │   ├── services/           # Business logic theo từng nghiệp vụ
+│   │   ├── cleanup_auth.py     # CLI dọn phiên đăng nhập & replay cache
+│   │   ├── cleanup_idempotency.py # CLI dọn bản ghi idempotency quá hạn
 │   │   ├── database.py         # Kết nối và session PostgreSQL
+│   │   ├── expire_reservations.py # CLI quét hết hạn lượt giữ xe 30 phút
+│   │   ├── main.py             # FastAPI application entrypoint
 │   │   ├── models.py           # SQLAlchemy ORM models
-│   │   └── main.py             # FastAPI application entrypoint
+│   │   └── sync_login_bloom.py # CLI đồng bộ Redis Bloom Filter đăng nhập
 │   ├── database/
 │   │   ├── migrations/         # Lịch sử Alembic migrations
 │   │   ├── seeds/              # Dữ liệu mẫu / demo fixtures
@@ -76,11 +80,15 @@ evride/
 │   ├── tests/
 │   ├── docs/
 │   ├── index.html
-│   ├── package.json
-│   ├── vite.config.js
-│   ├── .env.example
-│   └── README.md
+│   │   ├── package.json
+│   │   ├── package-lock.json
+│   │   ├── vite.config.js
+│   │   ├── .env.example
+│   │   ├── AI_USAGE.md
+│   │   └── README.md
 ├── deploy/
+│   ├── docker/
+│   │   └── compose.redis.yaml  # Redis cục bộ cho Login Bloom Filter & Rate Limiter
 │   └── README.md
 ├── docs/
 │   ├── README.md
@@ -101,7 +109,7 @@ evride/
 └── .gitignore
 ```
 
-Các thư mục chưa có mã nguồn được để trống. Git chỉ lưu các thư mục khi bên trong có file được theo dõi.
+Các phân hệ chính (`backend/`, `frontend/`, `docs/`, `deploy/`) đều đã có mã nguồn hoặc cấu hình tương ứng.
 
 ## Bắt đầu phát triển
 

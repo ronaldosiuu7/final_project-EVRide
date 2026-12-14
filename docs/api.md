@@ -63,7 +63,7 @@ Upload ảnh trước để lấy ID, sau đó dùng ID khi tạo giấy tờ ho
 | GET | `/stations` | Public | Trạm; lọc `q`, `has_available_vehicles`, `has_return_space`. |
 | GET | `/stations/{station_id}` | Public | Chi tiết trạm. |
 | GET | `/stations/{station_id}/vehicles` | Public | Xe có thể thuê tại trạm; lọc `model`. |
-| GET | `/vehicles` | Public / User | Xe; query `station_id`, `model`, `status`; phạm vi hiển thị phụ thuộc vai trò. |
+| GET | `/vehicles` | Public / User | Xe; query `station_id`, `model`, `status`, `q` (và `min_battery`, `max_battery` cho S/M); phạm vi hiển thị phụ thuộc vai trò. |
 | GET | `/vehicles/{vehicle_id}` | Public / User | Chi tiết xe; dữ liệu hiển thị phụ thuộc vai trò. |
 | GET | `/admin/stations` | S/M | Danh sách trạm vận hành; lọc `q`, `status`. |
 | POST | `/stations` | M | Tạo trạm: tên, địa chỉ, tọa độ, sức chứa, giờ hoạt động tùy chọn. |
@@ -93,8 +93,9 @@ Ví/nạp tiền là mô phỏng trong V1. Khách tạo yêu cầu nạp ở tr�
 | POST | `/wallet-topup-requests/{id}/approve` | S/M · K | Duyệt `PENDING` → `APPROVED`, cộng ví và tạo `WalletTransaction TOPUP SUCCESS`. |
 | POST | `/wallet-topup-requests/{id}/reject` | S/M · K | Từ chối `PENDING` → `REJECTED`, bắt buộc `reason`; cho phép dù ví bị khóa. |
 | GET | `/users/{user_id}/wallet` | M | Xem ví khách. |
+| GET | `/users/{user_id}/wallet/transactions` | M | Lịch sử ví của khách; lọc `type`, `status`, `from`, `to`, phân trang. |
 | PATCH | `/wallets/{wallet_id}/status` | M | `status`: `ACTIVE`, `FROZEN` hoặc `LOCKED`. |
-| GET | `/promotions` | User | Danh sách mã khuyến mãi; lọc `status`, phạm vi theo vai trò. |
+| GET | `/promotions` | C/M | Danh sách mã khuyến mãi; lọc `status`, phạm vi theo vai trò (`STAFF` nhận `403`). |
 | POST | `/promotions` | M | Tạo mã, loại/mức giảm, giới hạn sử dụng và thời gian áp dụng; xem schema. |
 | PATCH | `/promotions/{promotion_id}` | M | Bật/tắt mã: `status` là `ACTIVE` hoặc `DISABLED`. |
 | POST | `/promotions/{promotion_id}/claim` | C · K | Lưu mã vào tài khoản; không cần body. |

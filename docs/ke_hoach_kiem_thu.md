@@ -29,7 +29,10 @@ Tài liệu xác định phạm vi kiểm thử của hệ thống EVRide, công
   - `test_external_compensation.py`: Kiểm thử schema, quy tắc nghiệp vụ, RBAC và idempotency cho luồng bồi thường ngoài hệ thống và hoàn tất sự cố.
   - `test_wallet_topup_approval.py`: Kiểm thử tạo yêu cầu nạp ví `PENDING`, RBAC/cô lập dữ liệu khách, duyệt (`STAFF`/`MANAGER`) và từ chối (`reason`), điều kiện ví/tài khoản/`DEMO_PAYMENTS_ENABLED`/trần số dư, idempotency, rollback khi lỗi giữa quy trình, giữ nguyên `TOPUP` lịch sử, đồng thời 2 lần duyệt / duyệt-từ chối / duyệt đua với `pickup` và check constraints trên PostgreSQL.
   - `test_fresh_database_migrations.py`: Kiểm thử nâng cấp Alembic từ DB rỗng lên head (`d7e4b2c9a105`), bảo toàn dữ liệu `TOPUP SUCCESS` lịch sử và từ chối downgrade khi đã có `wallet_topup_requests`.
+  - `test_domain_fixes.py`: Kiểm thử bảo vệ pin/trạng thái xe, lazy reservation expiration, deadlock retry, tràn số dư ví, idempotency key validation và các bất biến miền nghiệp vụ.
+  - `test_login_guard.py`: Kiểm thử Redis Bloom Filter lọc email đăng nhập và Rate Limiter chống brute-force (cùng cơ chế fallback sang PostgreSQL khi không có Redis).
   - `test_rental_pricing.py`, `test_promotions.py`, `test_business_schemas.py`, `test_demo_fixtures.py`: Unit test cho tính giá thuê/cọc, khuyến mãi, ràng buộc schema tiền tệ và dữ liệu seed demo.
+- Các bộ kiểm thử tự động phía Frontend trong `frontend/tests/` (13 file, 75 test, chạy qua `npm test` / `node --test tests/*.test.mjs`): `apiClient.test.mjs`, `authSession.test.mjs`, `customerLifecycle.test.mjs`, `customerRentals.test.mjs`, `customerSupportAndFaq.test.mjs`, `customerUiRefresh.test.mjs`, `customerWallet.test.mjs`, `entityDisplay.test.mjs`, `fleetDiscovery.test.mjs`, `mapHelpers.test.mjs`, `operations.test.mjs`, `profileAndFiles.test.mjs`, `promotionsAndFinance.test.mjs`.
 - Kiểm thử giao diện (thủ công): trình duyệt Chrome ở kích thước 1280px và 390px.
 
 ## 3. Mẫu ghi một ca kiểm thử

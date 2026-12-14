@@ -24,6 +24,7 @@ from app.api.v1 import documents as documents_api
 from app.api.v1 import files as files_api
 from app.core import auth_sessions
 from app.core.dependencies import get_current_user
+from app.core.rate_limit import endpoint_rate_limiter
 from app.core.security import hash_password
 from app.database import get_db
 from app.main import app
@@ -195,7 +196,14 @@ def _make_corrupt_header_valid_webp() -> bytes:
     return b"RIFF" + struct.pack("<I", len(body)) + body
 
 
+def _make_fake_request(ip: str = "127.0.0.1"):
+    return SimpleNamespace(client=SimpleNamespace(host=ip), headers={})
+
+
 class FileSecurityTests(unittest.TestCase):
+    def setUp(self) -> None:
+        endpoint_rate_limiter.reset("file_upload", "user:1|ip:127.0.0.1")
+
     def test_detect_image_content_type_decodes_real_and_rejects_corrupt_or_truncated(self):
         valid_png = _make_valid_png()
         valid_jpeg = _make_valid_jpeg()
@@ -231,7 +239,7 @@ class FileSecurityTests(unittest.TestCase):
                 upload = FakeUploadFile(filename, content_type, [payload])
                 db = MagicMock()
                 with self.assertRaises(HTTPException) as ctx:
-                    asyncio.run(files_api.upload_file(file=upload, current_user=user, db=db))
+                    asyncio.run(files_api.upload_file(request=_make_fake_request(), file=upload, current_user=user, db=db))
                 self.assertEqual(ctx.exception.status_code, 415)
                 db.commit.assert_not_called()
 
@@ -254,7 +262,7 @@ class FileSecurityTests(unittest.TestCase):
                 patch.object(files_api, "UPLOAD_DIR", tmp_dir),
                 patch.object(files_api, "_detect_image_content_type", side_effect=spy_detect),
             ):
-                asyncio.run(files_api.upload_file(file=upload, current_user=user, db=db))
+                asyncio.run(files_api.upload_file(request=_make_fake_request(), file=upload, current_user=user, db=db))
 
         self.assertEqual(len(decode_thread_ids), 1)
         self.assertNotEqual(decode_thread_ids[0], loop_thread_id)
@@ -306,7 +314,7 @@ class FileSecurityTests(unittest.TestCase):
                     upload = FakeUploadFile(filename, content_type, [payload])
                     db = MagicMock()
                     with self.assertRaises(HTTPException) as ctx:
-                        asyncio.run(files_api.upload_file(file=upload, current_user=user, db=db))
+                        asyncio.run(files_api.upload_file(request=_make_fake_request(), file=upload, current_user=user, db=db))
                     self.assertEqual(ctx.exception.status_code, 415)
             mock_open.assert_not_called()
 
@@ -333,7 +341,7 @@ class FileSecurityTests(unittest.TestCase):
         user = SimpleNamespace(id=1, role="CUSTOMER")
 
         with self.assertRaises(HTTPException) as ctx:
-            asyncio.run(files_api.upload_file(file=upload, current_user=user, db=db))
+            asyncio.run(files_api.upload_file(request=_make_fake_request(), file=upload, current_user=user, db=db))
 
         self.assertEqual(ctx.exception.status_code, 413)
         self.assertEqual(upload.read_calls, 11)
@@ -344,7 +352,7 @@ class FileSecurityTests(unittest.TestCase):
         user = SimpleNamespace(id=1, role="CUSTOMER")
 
         with self.assertRaises(HTTPException) as ctx:
-            asyncio.run(files_api.upload_file(file=upload, current_user=user, db=db))
+            asyncio.run(files_api.upload_file(request=_make_fake_request(), file=upload, current_user=user, db=db))
 
         self.assertEqual(ctx.exception.status_code, 415)
         db.commit.assert_not_called()
@@ -360,7 +368,7 @@ class FileSecurityTests(unittest.TestCase):
                 upload = FakeUploadFile(filename, content_type, [payload])
                 db = MagicMock()
                 with self.assertRaises(HTTPException) as ctx:
-                    asyncio.run(files_api.upload_file(file=upload, current_user=user, db=db))
+                    asyncio.run(files_api.upload_file(request=_make_fake_request(), file=upload, current_user=user, db=db))
                 self.assertEqual(ctx.exception.status_code, 415)
                 db.commit.assert_not_called()
 
@@ -381,7 +389,7 @@ class FileSecurityTests(unittest.TestCase):
                 patch.object(files_api, "_write_bytes_to_path", side_effect=fail_mid_write),
             ):
                 with self.assertRaises(OSError):
-                    asyncio.run(files_api.upload_file(file=upload, current_user=user, db=db))
+                    asyncio.run(files_api.upload_file(request=_make_fake_request(), file=upload, current_user=user, db=db))
             self.assertEqual(list(tmp_dir.iterdir()), [])
         db.commit.assert_not_called()
         db.rollback.assert_called_once()
@@ -397,7 +405,7 @@ class FileSecurityTests(unittest.TestCase):
             tmp_dir = Path(tmp)
             with patch.object(files_api, "UPLOAD_DIR", tmp_dir):
                 with self.assertRaises(RuntimeError):
-                    asyncio.run(files_api.upload_file(file=upload, current_user=user, db=db))
+                    asyncio.run(files_api.upload_file(request=_make_fake_request(), file=upload, current_user=user, db=db))
             self.assertEqual(list(tmp_dir.iterdir()), [])
         db.rollback.assert_called_once()
 
@@ -412,7 +420,7 @@ class FileSecurityTests(unittest.TestCase):
             tmp_dir = Path(tmp)
             with patch.object(files_api, "UPLOAD_DIR", tmp_dir):
                 with self.assertRaises(RuntimeError):
-                    asyncio.run(files_api.upload_file(file=upload, current_user=user, db=db))
+                    asyncio.run(files_api.upload_file(request=_make_fake_request(), file=upload, current_user=user, db=db))
             remaining = list(tmp_dir.iterdir())
             self.assertEqual(len(remaining), 1)
             self.assertEqual(remaining[0].read_bytes(), png_bytes)

@@ -51,6 +51,8 @@ Mã nguồn backend hiện tổ chức tại `backend/app/api/v1/`, `backend/app
 
 ## 4. Tác vụ nền (Background CLI Tasks)
 
-Backend hiện chỉ duy trì 2 tác vụ CLI chạy định kỳ từ thư mục `backend/`:
+Backend hiện duy trì 4 tác vụ CLI chạy từ thư mục `backend/`:
 1. `python -m app.cleanup_auth`: Xóa `replay_ciphertext` đã qua thời gian grace (15 giây) và dọn các phiên đăng nhập đã kết thúc (`revoked`/`expired`) quá 30 ngày.
 2. `python -m app.expire_reservations`: Quét theo lô các lượt `RESERVED` đã quá hạn `expires_at` để chuyển sang `EXPIRED` và giải phóng xe sớm (bổ trợ cho cơ chế Lazy Expiration trong từng request đặt/nhận xe).
+3. `python -m app.cleanup_idempotency`: Dọn các bản ghi `idempotency_records` đã quá hạn TTL (`expires_at`).
+4. `python -m app.sync_login_bloom`: Đồng bộ email đang hoạt động từ PostgreSQL vào Redis Bloom Filter (khi bật `REDIS_URL` cho cơ chế Login Guard).

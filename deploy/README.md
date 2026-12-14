@@ -6,11 +6,12 @@ Tài liệu này hướng dẫn chi tiết cách đóng gói và triển khai h�
 
 ## 1. Cấu trúc thư mục `deploy/`
 
-| Thư mục | Nội dung |
+| Thư mục / File | Nội dung |
 | --- | --- |
-| `docker/` | Chứa các mẫu cấu hình `compose.yaml` cho từng máy ảo (VM1 Edge, VM2 Backend, VM3 Database). |
-| `nginx/` | Chứa cấu hình Reverse Proxy (`default.conf.template`) cho bước khởi tạo HTTP-01 và bước chạy HTTPS chính thức. |
-| `scripts/` | Chứa script gia hạn chứng chỉ TLS (`renew-tls.sh`), systemd timer, script sao lưu/khôi phục PostgreSQL và dọn dẹp phiên (`cleanup_auth`). |
+| `docker/compose.redis.yaml` | **(Đã có trong repo)** Cấu hình Redis 7 cục bộ (`127.0.0.1:6379`) cho Login Bloom Filter & Rate Limiter ở môi trường phát triển. |
+| `docker/` *(mẫu triển khai VM)* | Các mẫu `compose.yaml` cho từng máy ảo (VM1 Edge, VM2 Backend, VM3 Database) được trình bày trực tiếp ở Mục 3 bên dưới để tạo trên từng VM. |
+| `nginx/` *(mẫu triển khai VM1)* | Cấu hình Reverse Proxy (`default.conf.template`) cho bước khởi tạo HTTP-01 và bước chạy HTTPS chính thức (tạo tại `/opt/evride-edge/templates/` trên VM1). |
+| `scripts/` *(mẫu vận hành)* | Script gia hạn chứng chỉ TLS (`renew-tls.sh`), systemd timer, script sao lưu/khôi phục PostgreSQL và các tác vụ dọn dẹp (`cleanup_auth`, `expire_reservations`, `cleanup_idempotency`). |
 
 > **Nguyên tắc bảo mật:** Tuyệt đối không lưu khóa bí mật (`JWT_SECRET_KEY`, `REFRESH_REPLAY_KEYS`, mật khẩu DB) hoặc thư mục chứng chỉ `letsencrypt/` vào Git. Các giá trị nhạy cảm phải được nạp qua biến môi trường hoặc file `.env` có quyền `chmod 600` trực tiếp trên máy chủ.
 
@@ -125,7 +126,9 @@ CREATE DATABASE evride OWNER evride_app;
 
 ### 3.2. Máy ảo VM2 — FastAPI Backend, Migration và Cleanup
 
-**1. Đảm bảo có `backend/Dockerfile` và `backend/.dockerignore`:**
+**1. Tạo `backend/Dockerfile` và `backend/.dockerignore` (mẫu đóng gói production; chưa có sẵn trong repo):**
+
+> **Lưu ý bảo mật nguồn FAQ:** `backend/app/services/faq.py` phục vụ nội dung từ `PUBLIC_POLICY_SOURCES` được định nghĩa sẵn trong mã nguồn backend và **không** đọc file đĩa từ `docs/` hay `README.md` ở runtime, nên không cần (và không nên) đóng gói tài liệu kỹ thuật nội bộ vào Docker image production.
 
 `backend/Dockerfile`:
 ```dockerfile
@@ -211,11 +214,17 @@ docker compose run --rm api python -m alembic upgrade head
 docker compose up -d api
 ```
 
-**5. Thiết lập tác vụ dọn dẹp phiên (`cleanup_auth`) mỗi phút:**
-Thêm vào crontab hoặc systemd timer trên host VM2 để xóa `replay_ciphertext` đã qua grace (15 giây) và xóa các phiên đã kết thúc quá 30 ngày:
+**5. Thiết lập các tác vụ bảo trì định kỳ trên host VM2:**
+Thêm vào crontab hoặc systemd timer trên host VM2:
 ```bash
+# Mỗi phút: xóa replay_ciphertext đã qua grace (15s) và phiên kết thúc quá 30 ngày
 * * * * * cd /opt/evride-backend && docker compose exec -T api python -m app.cleanup_auth >/dev/null 2>&1
+# Mỗi phút: quét hết hạn lượt giữ xe RESERVED quá 30 phút
+* * * * * cd /opt/evride-backend && docker compose exec -T api python -m app.expire_reservations >/dev/null 2>&1
+# Mỗi ngày lúc 03:00: dọn bản ghi idempotency đã hết hạn TTL
+0 3 * * * cd /opt/evride-backend && docker compose exec -T api python -m app.cleanup_idempotency >/dev/null 2>&1
 ```
+Nếu bật Redis (`REDIS_URL`), chạy `docker compose exec -T api python -m app.sync_login_bloom` sau khi khởi tạo hoặc khôi phục Redis.
 
 ---
 

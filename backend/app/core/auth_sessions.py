@@ -11,6 +11,7 @@ from sqlalchemy import func, select, text
 from app.core.auth_config import REFRESH_DAYS, GRACE_SECONDS, REPLAY_CIPHER
 from app.core.dependencies import problem
 from app.core.login_guard import DUMMY_PASSWORD_HASH, login_guard
+from app.core.rate_limit import endpoint_rate_limiter, env_int
 from app.core.security import create_access_token, hash_password, verify_password
 from app.database import SessionLocal
 from app.models import User, UserSession, RefreshToken
@@ -222,13 +223,33 @@ def logout_session(sid, candidates):
 
 
 def change_session_password(uid, sid, current_password, new_password):
+    max_failures = env_int("CHANGE_PASSWORD_RATE_LIMIT_MAX_ATTEMPTS", 5)
+    window_seconds = env_int("CHANGE_PASSWORD_RATE_LIMIT_WINDOW_SECONDS", 60)
+    fail_subject = f"user:{uid}|sid:{sid}"
+
     def operation(db):
         user = lock_users(db, [uid]).get(uid)
         sessions = lock_sessions(db, [uid])
         current = next((s for s in sessions if s.id == sid), None)
         require_live(user, current, now())
         if not password_matches(current_password, user.password):
+            count, retry_after = endpoint_rate_limiter.record(
+                "change_password_fail", fail_subject, window_seconds=window_seconds
+            )
+            if count >= max_failures and endpoint_rate_limiter.enabled:
+                revoke(current, now(), "CHANGE_PASSWORD_BRUTE_FORCE")
+                db.commit()
+                endpoint_rate_limiter.reset("change_password_fail", fail_subject)
+                raise HTTPException(
+                    status_code=429,
+                    detail={
+                        "code": "RATE_LIMITED",
+                        "message": "Nhập sai mật khẩu hiện tại quá nhiều lần. Phiên đã bị thu hồi.",
+                    },
+                    headers={"Retry-After": str(max(1, retry_after))},
+                )
             raise problem(401, "INVALID_CREDENTIALS", "Mật khẩu hiện tại không đúng.")
+        endpoint_rate_limiter.reset("change_password_fail", fail_subject)
         if new_password == current_password or password_matches(new_password, user.password):
             raise problem(422, "VALIDATION_ERROR", "Mật khẩu mới phải khác mật khẩu hiện tại.")
         user.password = hash_password(new_password)

@@ -642,7 +642,7 @@ def require_demo_gps():
     ).strip().lower()
 
     if not enabled or environment not in {
-        "development", "test", "demo"
+        "development", "test"
     }:
         fail(
             503,
