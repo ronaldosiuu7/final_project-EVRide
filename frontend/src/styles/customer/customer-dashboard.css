@@ -35,10 +35,6 @@
 }
 @keyframes dash-live-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 .customer-app .dash-meter { display: grid; gap: 6px; width: min(100%, 360px); }
-.customer-app .dash-meter-label {
-  display: inline-flex; align-items: center; gap: 6px;
-  color: var(--muted); font-size: .8125rem; font-weight: 700;
-}
 .customer-app .dash-countdown {
   margin-left: auto; display: grid; gap: 2px; text-align: right;
   padding: 16px 20px; border-radius: 16px; background: var(--surface-2);

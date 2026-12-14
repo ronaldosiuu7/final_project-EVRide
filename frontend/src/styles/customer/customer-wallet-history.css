@@ -1,21 +1,13 @@
 /* ── Wallet & history ── */
-.wal-grid, .hist-grid { display: grid; gap: 20px; }
+.wal-grid { display: grid; gap: 20px; }
 .wal-card, .hist-card {
   padding: 24px; border: 1px solid var(--line-soft); border-radius: 16px;
   background: var(--surface); display: grid; gap: 14px;
 }
-.wal-balance { display: grid; gap: 4px; }
-.wal-balance span { color: var(--muted); font-size: .8125rem; }
-.wal-balance strong { font-family: var(--font-display); font-size: clamp(2rem, 4vw, 2.75rem); font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
 .wal-hint { color: var(--muted); font-size: .8125rem; }
 .wal-primary, .hist-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 10px 18px; border: 0; border-radius: 12px; background: var(--primary); color: var(--on-primary); font-weight: 700; cursor: pointer; }
-.wal-primary:disabled, .hist-primary:disabled { opacity: .55; cursor: not-allowed; }
 /* .wal-alert comes from primitives.css (.form-alert group). */
 .wal-list { display: grid; gap: 8px; }
-.wal-row-main { display: grid; gap: 2px; min-width: 0; }
-.wal-row-main strong { font-size: .875rem; }
-.wal-row-main small { color: var(--muted); font-size: .75rem; }
-.wal-row-amount { font-weight: 700; font-variant-numeric: tabular-nums; }
 .wal-pagination { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: .8125rem; color: var(--muted); }
 .wal-pagination button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--line-btn); border-radius: 9px; background: var(--surface); cursor: pointer; }
 .wal-pagination button:disabled { opacity: .5; }
@@ -41,31 +33,6 @@
 .customer-app .wal-segmented button:active { transform: scale(.98); }
 .customer-app .wal-segmented.is-filter button { min-height: 44px; padding: 6px 12px; }
 .customer-app .wal-amount-field { display: grid; gap: 7px; font-size: .8125rem; font-weight: 700; color: var(--ink-soft); }
-.customer-app .wal-amount-field input {
-  width: 100%; min-height: 46px; padding: 10px 12px;
-  border: 1px solid var(--line-input); border-radius: var(--radius-sm);
-  background: var(--surface); color: var(--ink); font: inherit;
-  transition: border-color 180ms ease, box-shadow 180ms ease;
-}
-.customer-app .wal-amount-field input:focus { border-color: var(--primary-mid); box-shadow: 0 0 0 3px var(--focus-ring); outline: none; }
-.customer-app .wal-switch-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  padding: 14px; border: 1px solid var(--line-soft); border-radius: 14px; background: var(--surface-2);
-  font-size: .875rem; font-weight: 600;
-}
-.customer-app .wal-switch {
-  flex: 0 0 auto; width: 52px; height: 44px; min-height: 44px; padding: 0; border-radius: 999px;
-  border: 1px solid var(--line-input); background: var(--surface); position: relative; cursor: pointer;
-  transition: background-color 200ms ease, border-color 200ms ease;
-}
-.customer-app .wal-switch::after {
-  content: ''; position: absolute; top: 11px; left: 3px; width: 22px; height: 22px; border-radius: 50%;
-  background: var(--muted);
-  transition: transform 200ms var(--ease-out), background-color 200ms ease;
-}
-.customer-app .wal-switch[aria-checked='true'] { background: var(--primary); border-color: var(--primary); }
-.customer-app .wal-switch[aria-checked='true']::after { transform: translateX(22px); background: var(--on-primary); }
-.customer-app .wal-switch:active { transform: scale(.97); }
 .customer-app .wal-cta { width: 100%; background: var(--primary); color: var(--on-primary); border: 1px solid transparent; }
 .customer-app .wal-pay-row {
   display: flex; align-items: center; flex-wrap: wrap; gap: 12px; width: 100%;
@@ -225,11 +192,6 @@
 .overlay .hist-invoice-summary dd,
 .overlay .hist-invoice-lines dd { margin: 0; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .overlay .hist-invoice-lines dd small { display: block; color: var(--muted); font-weight: 500; font-size: .75rem; }
-.overlay .hist-invoice-lines .is-total {
-  padding-top: 10px; border-top: 1px solid var(--line);
-  font-size: 1rem;
-}
-.overlay .hist-invoice-lines .is-total dd { color: var(--primary); }
 
 @media print {
   body:has(.hist-invoice-panel) .customer-app,

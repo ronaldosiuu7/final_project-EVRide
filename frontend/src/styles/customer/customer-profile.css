@@ -21,7 +21,6 @@
 .customer-form-field small { color: var(--faint); }
 .customer-ok { color: var(--primary) !important; }
 .customer-muted { color: var(--muted); }
-/* .customer-alert base comes from primitives.css (.form-alert group). */
 .customer-save {
   display: inline-flex; align-items: center; justify-content: center; gap: 9px;
   min-height: 46px; padding: 10px 18px; border: 0; border-radius: 12px;

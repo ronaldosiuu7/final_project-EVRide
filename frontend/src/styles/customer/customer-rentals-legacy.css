@@ -15,9 +15,7 @@
   font-size: .875rem; font-weight: 700; text-decoration: none; cursor: pointer;
 }
 .rent-primary { border: 0; background: var(--primary); color: var(--on-primary); }
-.rent-secondary { border: 1px solid var(--line-btn); background: var(--surface); color: var(--ink); }
 .rent-direction { background: var(--primary); color: var(--on-primary); justify-self: start; }
-.rent-primary:disabled, .rent-secondary:disabled { opacity: .55; cursor: not-allowed; }
 .rent-inline-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .rent-station-picker { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
 .rent-station-picker button, .rent-vehicle-option {

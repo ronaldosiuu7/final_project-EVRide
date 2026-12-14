@@ -9,7 +9,7 @@
 /* Shared buttons — same radii, shadow and tactile response everywhere. */
 .btn, .customer-save, .wal-primary, .wal-pagination button, .hist-primary,
 .rent-primary, .rent-secondary, .rent-direction, .customer-doc-actions button,
-.nav-account-toggle, .support-error-actions button, .support-sources button,
+.support-error-actions button, .support-sources button,
 .support-quick button, .support-chat-form button, .customer-logout {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   min-height: 44px; padding: 9px 16px; border-radius: var(--radius-sm);
@@ -25,7 +25,7 @@
   transform: scale(.98);
 }
 .btn:disabled, .customer-save:disabled, .wal-primary:disabled, .hist-primary:disabled,
-.rent-primary:disabled, .support-chat-form button:disabled { opacity: .55; cursor: not-allowed; }
+.rent-primary:disabled, .rent-secondary:disabled, .support-chat-form button:disabled { opacity: .55; cursor: not-allowed; }
 
 .btn-primary, .customer-save, .wal-primary, .hist-primary, .rent-primary {
   background: var(--primary); color: var(--on-primary); border: 1px solid transparent;
@@ -34,7 +34,6 @@
 .btn-outline, .rent-secondary { background: var(--surface); color: var(--ink); border: 1px solid var(--line-btn); }
 .btn-ghost { background: transparent; color: var(--ink); border: 1px solid transparent; }
 .btn-icon { min-width: 44px; min-height: 44px; padding: 0; }
-.btn-block { width: 100%; }
 .btn-sm { min-height: 44px; padding: 8px 14px; font-size: .8125rem; }
 
 /* Shared badges. */
@@ -54,18 +53,18 @@
 .form-field, .customer-form-field, .support-form label { display: grid; gap: 7px; }
 .form-label, .customer-form-field label { font-size: .8125rem; font-weight: 700; color: var(--ink-soft); }
 .form-input, .customer-form-field input, .customer-form-field select,
-.support-form input, .support-form select, .support-form textarea {
+.support-form input, .support-form select, .support-form textarea, .customer-app .wal-amount-field input {
   width: 100%; min-height: 46px; padding: 10px 12px;
   border: 1px solid var(--line-input); border-radius: var(--radius-sm);
   background: var(--surface); color: var(--ink); font: inherit;
   transition: border-color 180ms ease, box-shadow 180ms ease;
 }
-.form-input:focus, .customer-form-field input:focus, .support-form input:focus {
+.form-input:focus, .customer-form-field input:focus, .support-form input:focus, .customer-app .wal-amount-field input:focus {
   border-color: var(--primary-mid); box-shadow: 0 0 0 3px var(--focus-ring); outline: none;
 }
 .form-input[aria-invalid='true'], .customer-form-field input[aria-invalid='true'] { border-color: var(--danger); }
 .form-error, .customer-field-error { font-size: .75rem; color: var(--danger); }
-.form-alert, .wal-alert, .rent-alert, .customer-alert {
+.form-alert, .wal-alert, .rent-alert {
   padding: 12px 14px; border-radius: var(--radius-sm);
   background: var(--alert-bg); border: 1px solid var(--alert-line); color: var(--alert-ink); font-size: .875rem;
 }
@@ -113,7 +112,6 @@
 @media (hover: hover) and (pointer: fine) {
   .btn-primary:hover:not(:disabled), .customer-save:hover:not(:disabled), .wal-primary:hover:not(:disabled), .hist-primary:hover:not(:disabled), .rent-primary:hover:not(:disabled) { background: var(--primary-hover); color: var(--on-primary-hover); }
   .btn-teal:hover:not(:disabled) { background: var(--primary-hover); color: var(--on-primary-hover); }
-  .customer-primary-link:hover,
   .rent-direction:hover,
   .ev-direction:hover,
   .ev-vehicle button:hover:not(:disabled) { background: var(--primary-hover); color: var(--on-primary-hover); }

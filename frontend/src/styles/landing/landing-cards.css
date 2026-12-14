@@ -1,5 +1,4 @@
 /* ---------- Cards ---------- */
-.landing .grid-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
 
 /* Show more / collapse — both directions animate, no layout jump. */
 .landing .section-more-wrap { margin-top: 32px; display: flex; justify-content: center; }
@@ -15,9 +14,7 @@
   from { opacity: 1; transform: none; }
   to { opacity: 0; transform: translateY(-12px) scale(.985); }
 }
-.landing .grid-cards > .is-expanding-item,
 .landing .faq-list > .is-expanding-item { animation: landingCardExpand 380ms var(--ease-out) calc(var(--expand-stagger, 0) * 45ms) backwards; }
-.landing .grid-cards > .is-collapsing-item,
 .landing .faq-list > .is-collapsing-item { animation: landingCardCollapse 250ms var(--ease-out) calc(var(--collapse-stagger, 0) * 25ms) forwards; pointer-events: none; }
 .landing .card {
   position: relative;

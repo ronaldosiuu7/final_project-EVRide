@@ -2,8 +2,7 @@
 [data-theme='dark'] .landing .hero { background: var(--hero-sky); }
 /* Elements that use --ink as a *background* in light mode would flip to a
    near-white slab in dark, so pin them to their intended deep/lime grounds. */
-/* .section-ink has no remaining JSX usage; kept scoped in dark.css for safety */
-[data-theme='dark'] .landing .section-ink { background: var(--surface-3); }
+
 [data-theme='dark'] .landing .skip-link { background: var(--primary); color: var(--accent-on-accent); }
 [data-theme='dark'] .landing ::selection { background: var(--brand-lime); color: #0D3524; }
 /* Pure-CSS dot terrain replaces the multiply PNG on dark (no light rectangle). */

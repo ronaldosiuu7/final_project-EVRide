@@ -4,7 +4,6 @@
 .customer-app .dash-hero.is-incident { background: #7F1D1D; }
 .customer-app .dash-hero.is-incident h2 { color: #fff; }
 .customer-app .dash-hero.is-incident .dash-hero-sub,
-.customer-app .dash-hero.is-incident .dash-meter-label,
 .customer-app .dash-hero.is-incident .dash-countdown span { color: rgba(255,255,255,.82); }
 .customer-app .dash-hero.is-incident .dash-countdown { background: rgba(255,255,255,.14); }
 .customer-app .dash-hero.is-incident .customer-secondary-link,

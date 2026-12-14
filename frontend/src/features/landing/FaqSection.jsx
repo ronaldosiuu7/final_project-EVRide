@@ -1,14 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { api } from '../../lib/api.js';
 import { useAsync } from '../../lib/useAsync.js';
-import { formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
-import { useAuth } from '../../lib/auth.jsx';
-import { AsyncSection, BatteryMeter, EmptyState, ErrorState, LOW_BATTERY_PERCENT, Skeleton } from '../../lib/primitives.jsx';
+import { AsyncSection, EmptyState, Skeleton } from '../../lib/primitives.jsx';
 import { FaqSourcePanel, faqSourceIdFromUrl } from '../../lib/faqSource.jsx';
-import { RollingText, SectionHeading } from './ui.jsx';
-import { deriveFareEstimate } from '../../lib/billing.js';
+import { SectionHeading } from './ui.jsx';
 
 // Show-more list state, inlined from expandable.jsx: FaqSection is its only
 // caller, so the former 14-key module interface had no second adapter to

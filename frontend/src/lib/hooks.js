@@ -17,7 +17,8 @@ export function useDebouncedValue(value, delay = 300) {
 export function useModKeyFocus(ref) {
   useEffect(() => {
     const onKeyDown = (event) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() !== 'k') return;
+      if (!event.metaKey && !event.ctrlKey) return;
+      if (event.key.toLowerCase() !== 'k') return;
       const current = ref.current;
       const target = Array.isArray(current)
         ? current.find((el) => el && el.getClientRects().length > 0)

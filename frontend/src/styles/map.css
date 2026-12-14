@@ -115,7 +115,6 @@
 .ev-vehicle-info { display: grid; gap: 2px; min-width: 0; }
 .ev-vehicle-info strong { font-size: .8125rem; }
 .ev-vehicle-info span { font-size: .6875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-.ev-vehicle-info .ev-low { color: var(--accent-ink); font-weight: 700; }
 .ev-vehicle button { min-height: 44px; padding: 7px 11px; border: 0; border-radius: 9px; background: var(--primary); color: var(--on-primary); font-size: .75rem; font-weight: 700; cursor: pointer; }
 .ev-vehicle button:disabled { opacity: .5; cursor: not-allowed; }
 
