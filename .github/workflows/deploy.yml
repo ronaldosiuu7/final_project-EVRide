@@ -1,0 +1,330 @@
+name: Deploy EVRide (Azure 3 VMs)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Thành phần cần triển khai"
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - frontend
+          - backend
+      run_migrations:
+        description: "Chạy alembic upgrade head trên VM2 (chỉ bật sau khi đã backup DB trên VM3)"
+        required: true
+        default: false
+        type: boolean
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: evride-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  build-and-verify:
+    name: Build, Test & Package Artifacts
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_test_password
+          POSTGRES_DB: evride_ci_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d evride_ci_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    outputs:
+      target: ${{ steps.meta.outputs.target }}
+      run_migrations: ${{ steps.meta.outputs.run_migrations }}
+      image_name: ${{ steps.meta.outputs.image_name }}
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+      deploy_ref: ${{ steps.meta.outputs.deploy_ref }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve deployment metadata
+        id: meta
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            TARGET="all"
+            RUN_MIGRATIONS="false"
+            IMAGE_TAG="${GITHUB_REF_NAME}"
+          else
+            TARGET="${{ inputs.target }}"
+            RUN_MIGRATIONS="${{ inputs.run_migrations }}"
+            IMAGE_TAG="sha-$(git rev-parse --short=12 HEAD)"
+          fi
+
+          REPO_LOWER="$(printf '%s' "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')"
+          IMAGE_NAME="ghcr.io/${REPO_LOWER}-backend"
+
+          {
+            echo "target=${TARGET}"
+            echo "run_migrations=${RUN_MIGRATIONS}"
+            echo "image_name=${IMAGE_NAME}"
+            echo "image_tag=${IMAGE_TAG}"
+            echo "deploy_ref=${GITHUB_REF_NAME}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python 3.12 (Backend)
+        if: steps.meta.outputs.target == 'all' || steps.meta.outputs.target == 'backend'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+
+      - name: Install backend test dependencies
+        if: steps.meta.outputs.target == 'all' || steps.meta.outputs.target == 'backend'
+        run: python -m pip install --upgrade pip && pip install -r backend/requirements-dev.txt
+
+      - name: Run backend pytest verification
+        if: steps.meta.outputs.target == 'all' || steps.meta.outputs.target == 'backend'
+        working-directory: backend
+        run: |
+          python - <<'PY' > /tmp/backend-test.env
+          import secrets
+          from cryptography.fernet import Fernet
+
+          print("APP_ENV=test")
+          print(f"JWT_SECRET_KEY={secrets.token_urlsafe(48)}")
+          print(f"REFRESH_REPLAY_KEYS={Fernet.generate_key().decode()}")
+          print("AUTH_ORIGINS=https://thuexedien.me")
+          print("AUTH_COOKIE_SECURE=true")
+          print("DB_HOST=127.0.0.1")
+          print("DB_PORT=5432")
+          print("DB_NAME=evride_ci_test")
+          print("DB_USER=postgres")
+          print("DB_PASSWORD=ci_test_password")
+          print("TEST_DATABASE_URL=postgresql+psycopg://postgres:ci_test_password@127.0.0.1:5432/evride_ci_test")
+          PY
+          set -a
+          . /tmp/backend-test.env
+          set +a
+          python -m pytest tests -v
+
+      - name: Set up Docker Buildx
+        if: steps.meta.outputs.target == 'all' || steps.meta.outputs.target == 'backend'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry (ghcr.io)
+        if: steps.meta.outputs.target == 'all' || steps.meta.outputs.target == 'backend'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push backend Docker image
+        if: steps.meta.outputs.target == 'all' || steps.meta.outputs.target == 'backend'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image_name }}:${{ steps.meta.outputs.image_tag }}
+            ${{ steps.meta.outputs.image_name }}:latest
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Set up Node.js 20 (Frontend)
+        if: steps.meta.outputs.target == 'all' || steps.meta.outputs.target == 'frontend'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        if: steps.meta.outputs.target == 'all' || steps.meta.outputs.target == 'frontend'
+        working-directory: frontend
+        run: npm ci
+
+      - name: Run frontend unit tests
+        if: steps.meta.outputs.target == 'all' || steps.meta.outputs.target == 'frontend'
+        working-directory: frontend
+        run: npm test
+
+      - name: Build frontend production bundle
+        if: steps.meta.outputs.target == 'all' || steps.meta.outputs.target == 'frontend'
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://api.thuexedien.me/api/v1' }}
+        run: npm run build
+
+      - name: Upload frontend dist artifact
+        if: steps.meta.outputs.target == 'all' || steps.meta.outputs.target == 'frontend'
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 7
+          if-no-files-found: error
+
+  deploy-azure-vms:
+    name: Deploy to Azure VMs (VM1 Edge & VM2 Backend)
+    needs: build-and-verify
+    runs-on:
+      - self-hosted
+      - linux
+      - evride-vm1
+    environment: production
+    timeout-minutes: 15
+    steps:
+      - name: Download frontend dist artifact
+        if: needs.build-and-verify.outputs.target == 'all' || needs.build-and-verify.outputs.target == 'frontend'
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: ${{ runner.temp }}/frontend-dist
+
+      - name: Deploy Frontend bundle to VM1 Nginx
+        if: needs.build-and-verify.outputs.target == 'all' || needs.build-and-verify.outputs.target == 'frontend'
+        env:
+          VM1_EDGE_DIR: ${{ vars.VM1_EDGE_DIR || '/opt/evride-edge' }}
+          STAGING_DIR: ${{ runner.temp }}/frontend-dist
+        run: |
+          set -euo pipefail
+          DIST_DIR="${VM1_EDGE_DIR}/frontend-dist"
+          mkdir -p "${DIST_DIR}"
+
+          if command -v rsync >/dev/null 2>&1; then
+            rsync -a --delete "${STAGING_DIR}/" "${DIST_DIR}/"
+          else
+            find "${DIST_DIR}" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+            cp -a "${STAGING_DIR}/." "${DIST_DIR}/"
+          fi
+
+          docker compose -f "${VM1_EDGE_DIR}/compose.yaml" exec -T nginx nginx -t
+          docker compose -f "${VM1_EDGE_DIR}/compose.yaml" exec -T nginx nginx -s reload
+
+      - name: Deploy Backend container to VM2 via internal VNet SSH
+        if: needs.build-and-verify.outputs.target == 'all' || needs.build-and-verify.outputs.target == 'backend'
+        env:
+          VM2_PRIVATE_IP: ${{ vars.VM2_PRIVATE_IP }}
+          VM2_DEPLOY_USER: ${{ vars.VM2_DEPLOY_USER || 'azureuser' }}
+          VM2_BACKEND_DIR: ${{ vars.VM2_BACKEND_DIR || '/opt/evride-backend' }}
+          VM1_SSH_KEY_PATH: ${{ vars.VM1_SSH_KEY_PATH }}
+          BACKEND_IMAGE: ${{ needs.build-and-verify.outputs.image_name }}:${{ needs.build-and-verify.outputs.image_tag }}
+          RUN_MIGRATIONS: ${{ needs.build-and-verify.outputs.run_migrations }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${VM2_PRIVATE_IP}" ]]; then
+            echo "::error::Missing GitHub repository variable VM2_PRIVATE_IP. Configure it per deploy/README.md."
+            exit 1
+          fi
+
+          SSH_KEY="${VM1_SSH_KEY_PATH:-${HOME}/.ssh/evride_vm2_deploy}"
+          if [[ ! -f "${SSH_KEY}" ]]; then
+            echo "::error::SSH key not found at ${SSH_KEY} on VM1 runner. Follow deploy/README.md Section 5."
+            exit 1
+          fi
+
+          if [[ ! -f "${HOME}/.ssh/known_hosts" ]]; then
+            echo "::error::${HOME}/.ssh/known_hosts missing on VM1 runner. Pin VM2 host key with ssh-keyscan first."
+            exit 1
+          fi
+
+          ssh -i "${SSH_KEY}" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=10 \
+            "${VM2_DEPLOY_USER}@${VM2_PRIVATE_IP}" \
+            bash -s -- "${VM2_BACKEND_DIR}" "${BACKEND_IMAGE}" "${RUN_MIGRATIONS}" <<'REMOTE_EOF'
+          set -euo pipefail
+          BACKEND_DIR="$1"
+          IMAGE_REF="$2"
+          DO_MIGRATE="$3"
+
+          cd "${BACKEND_DIR}"
+          export BACKEND_IMAGE="${IMAGE_REF}"
+
+          docker compose pull api
+          if [[ "${DO_MIGRATE}" == "true" ]]; then
+            docker compose run --rm api python -m alembic current
+            docker compose run --rm api python -m alembic upgrade head
+          fi
+          docker compose up -d api
+          docker image prune -f >/dev/null || true
+          REMOTE_EOF
+
+      - name: Post-deploy Smoke & Security Header Verification
+        run: |
+          set -euo pipefail
+          echo "Waiting for https://api.thuexedien.me/api/v1/health ..."
+          HEALTH_OK="false"
+          for i in $(seq 1 12); do
+            BODY="$(curl -fsS --max-time 5 https://api.thuexedien.me/api/v1/health || true)"
+            if printf '%s' "${BODY}" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"'; then
+              HEALTH_OK="true"
+              echo "Health check passed on attempt ${i}: ${BODY}"
+              break
+            fi
+            sleep 5
+          done
+
+          if [[ "${HEALTH_OK}" != "true" ]]; then
+            echo "::error::Backend health check failed after 12 attempts."
+            exit 1
+          fi
+
+          HTTP_CODE_ROOT="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 https://thuexedien.me)"
+          if [[ "${HTTP_CODE_ROOT}" != "200" ]]; then
+            echo "::error::Expected HTTP 200 on https://thuexedien.me, got ${HTTP_CODE_ROOT}"
+            exit 1
+          fi
+
+          HTTP_REDIRECT_HEADERS="$(curl -sSI --max-time 10 http://thuexedien.me)"
+          printf '%s\n' "${HTTP_REDIRECT_HEADERS}" | grep -Eq '^HTTP/.* 308'
+          printf '%s\n' "${HTTP_REDIRECT_HEADERS}" | grep -Eqi '^location:[[:space:]]*https://thuexedien\.me'
+
+          WWW_REDIRECT_HEADERS="$(curl -sSI --max-time 10 https://www.thuexedien.me)"
+          printf '%s\n' "${WWW_REDIRECT_HEADERS}" | grep -Eq '^HTTP/.* 308'
+          printf '%s\n' "${WWW_REDIRECT_HEADERS}" | grep -Eqi '^location:[[:space:]]*https://thuexedien\.me'
+
+          API_HEADERS="$(curl -sSI --max-time 10 https://api.thuexedien.me/api/v1/health)"
+          printf '%s\n' "${API_HEADERS}" | grep -Eqi '^x-content-type-options:[[:space:]]*nosniff'
+          printf '%s\n' "${API_HEADERS}" | grep -Eqi '^x-frame-options:[[:space:]]*deny'
+          printf '%s\n' "${API_HEADERS}" | grep -Eqi '^strict-transport-security:'
+
+          DOCS_CODE="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 https://api.thuexedien.me/docs)"
+          if [[ "${DOCS_CODE}" != "404" ]]; then
+            echo "::error::Expected Swagger /docs to return 404 in production, got ${DOCS_CODE}"
+            exit 1
+          fi
+
+          echo "All smoke & security header checks passed."
+
+      - name: Write Deployment Summary
+        if: always()
+        run: |
+          {
+            echo "## EVRide Production Deployment Summary"
+            echo ""
+            echo "| Mục | Giá trị |"
+            echo "| --- | --- |"
+            echo "| Trigger | \`${{ github.event_name }}\` |"
+            echo "| Ref / Tag | \`${{ needs.build-and-verify.outputs.deploy_ref }}\` |"
+            echo "| Commit SHA | \`${{ github.sha }}\` |"
+            echo "| Target | \`${{ needs.build-and-verify.outputs.target }}\` |"
+            echo "| Backend Image | \`${{ needs.build-and-verify.outputs.image_name }}:${{ needs.build-and-verify.outputs.image_tag }}\` |"
+            echo "| Run Migrations | \`${{ needs.build-and-verify.outputs.run_migrations }}\` |"
+            echo "| Runner | \`evride-vm1\` (Azure VNet) |"
+          } >> "$GITHUB_STEP_SUMMARY"

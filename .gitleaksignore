@@ -1,0 +1,11 @@
+# Verified synthetic test-fixture false positives in Git history (not real secrets).
+# Keep secret scanning active everywhere else without rewriting repository history.
+
+# backend/tests/test_security_group2.py:190 — synthetic Idempotency-Key ("claim-promo-key-123456")
+597c35c528c3e149dfe7d3bc60e069667d56f080:backend/tests/test_security_group2.py:generic-api-key:190
+
+# frontend/tests/apiClient.test.mjs:244 — synthetic JWT string testing leak sanitization
+25101149e791f4e0b7e1902850eb047e6b3bab70:frontend/tests/apiClient.test.mjs:jwt:244
+
+# backend/tests/test_external_compensation.py:727 — synthetic Idempotency-Key ("test-idempotency-key-123456")
+c0b9f3922eab1428ec3403b2389090b4cd590093:backend/tests/test_external_compensation.py:generic-api-key:727
