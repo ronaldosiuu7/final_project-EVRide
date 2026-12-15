@@ -33,8 +33,8 @@ Các lệnh gọi trực tiếp Python trong môi trường ảo nên không c�
 ## Kiểm tra
 
 - Health: <http://127.0.0.1:8000/api/v1/health> trả HTTP **200** với JSON `{"status":"ok"}`.
-- Swagger UI: <http://127.0.0.1:8000/docs>, chọn `GET /api/v1/health` → **Try it out** → **Execute**.
-- OpenAPI: <http://127.0.0.1:8000/openapi.json>.
+- Swagger UI: <http://127.0.0.1:8000/docs> (tự động tắt trả `404` khi `APP_ENV=production`), chọn `GET /api/v1/health` → **Try it out** → **Execute**.
+- OpenAPI: <http://127.0.0.1:8000/openapi.json> (tự động tắt trả `404` khi `APP_ENV=production`).
 
 Kiểm tra bằng PowerShell trong terminal khác:
 
@@ -54,10 +54,12 @@ Health chỉ kiểm tra ứng dụng đang hoạt động, chưa kiểm tra cơ 
 
 Tạo file `backend/.env` từ `backend/.env.example` (xem lệnh ở phần Cài đặt và chạy), rồi thay các giá trị mẫu bằng cấu hình của môi trường bạn. Uvicorn đọc `.env` nhờ tùy chọn `--env-file`; biến đã được đặt trong môi trường hệ thống sẽ được ưu tiên.
 
+Toàn bộ cấu hình backend được nạp, ép kiểu và kiểm tra hợp lệ tập trung qua lớp `Settings` (`app/core/settings.py`, truy cập bằng `get_settings()`). Các tầng `services/` không đọc `os.getenv` trực tiếp mà gọi qua các helper dùng chung (`demo_payments_enabled()`, `demo_gps_enabled()`, `payment_provider_name()`). Khi `APP_ENV=production`, ứng dụng sẽ **từ chối khởi động** nếu thiếu cấu hình bảo mật bắt buộc hoặc bật `DEMO_PAYMENTS_ENABLED=true` / `DEMO_GPS_ENABLED=true`.
+
 | Biến | Ý nghĩa | Giá trị mẫu / lưu ý |
 | --- | --- | --- |
 | `APP_NAME` | Tên ứng dụng hiển thị trên Swagger UI. | `EVRide`; mặc định trong ứng dụng cũng là `EVRide`. |
-| `APP_ENV` | Môi trường chạy (`development`, `test`, `production`). | `development` ở local; `production` bắt buộc HTTPS origin và cookie `Secure`. |
+| `APP_ENV` | Môi trường chạy (`development`, `test`, `production`). | `development` ở local; `production` bắt buộc HTTPS origin, cookie `Secure`, `ALLOWED_HOSTS`, `REDIS_URL` (hoặc `ALLOW_IN_MEMORY_RATE_LIMIT=true`), **cấm bật `DEMO_PAYMENTS_ENABLED`/`DEMO_GPS_ENABLED`**, bật `HSTS` và tắt `/docs`/`/redoc`/`/openapi.json`. |
 | `DB_HOST` | Địa chỉ máy chủ PostgreSQL. | `localhost` (hoặc `127.0.0.1`) nếu database chạy trên máy đang chạy backend. |
 | `DB_PORT` | Cổng PostgreSQL. | `5432`, cổng mặc định của PostgreSQL. |
 | `DB_NAME` | Tên database PostgreSQL cần kết nối. | Mặc định mẫu `evride_db`; thay bằng tên database đã tạo. |
@@ -69,12 +71,15 @@ Tạo file `backend/.env` từ `backend/.env.example` (xem lệnh ở phần Cà
 | `REFRESH_GRACE_SECONDS` | Thời gian ân hạn (1..60 giây) cho phép replay kết quả refresh khi mất gói tin mạng. | `15` |
 | `AUTH_ORIGINS` | Danh sách Origin được phép gọi auth và CORS (phân tách dấu phẩy, không dùng `*`). | Local: `http://localhost:5173`; Production: `https://thuexedien.me`. |
 | `AUTH_COOKIE_SECURE` | Cờ `Secure` cho refresh cookie (`true` hoặc `false`). | Local HTTP: `false`; Production HTTPS: `true`. |
+| `ALLOWED_HOSTS` | Danh sách `Host` hợp lệ cho `TrustedHostMiddleware` (phân tách dấu phẩy). | **Bắt buộc ở `production`** (cấm `*`, ví dụ `api.thuexedien.me`); local mặc định cho `localhost`, `127.0.0.1`, `[::1]`, `testserver` và host từ `AUTH_ORIGINS`. |
 | `PAYMENT_PROVIDER` | Nhà cung cấp thanh toán cấu hình qua interface `PaymentProvider`. | Mặc định `demo` (V1 chỉ hỗ trợ provider mô phỏng). |
-| `DEMO_PAYMENTS_ENABLED` | Bật tạo và duyệt yêu cầu nạp ví mô phỏng; không kết nối cổng thanh toán thật. | Mặc định `false`; chỉ bật cho môi trường demo được kiểm soát (tra cứu và từ chối không cần cờ này). |
-| `DEMO_GPS_ENABLED` | Bật endpoint ghi tọa độ GPS mô phỏng (`POST /api/v1/rentals/{id}/gps`). | Mặc định `false`; chỉ hoạt động khi `APP_ENV` thuộc `development` hoặc `test`. |
-| `REDIS_URL` | Địa chỉ kết nối Redis cho Bloom Filter lọc email đăng nhập và Rate Limiter. | `redis://127.0.0.1:6379/0`; để trống sẽ tự fallback sang PostgreSQL. |
+| `DEMO_PAYMENTS_ENABLED` | Bật tạo và duyệt yêu cầu nạp ví mô phỏng; không kết nối cổng thanh toán thật. | Mặc định `false`; chỉ bật cho môi trường demo được kiểm soát và **bị chặn cứng ở `APP_ENV=production`** (tra cứu và từ chối không cần cờ này). |
+| `DEMO_GPS_ENABLED` | Bật endpoint ghi tọa độ GPS mô phỏng (`POST /api/v1/rentals/{id}/gps`). | Mặc định `false`; chỉ hoạt động khi `APP_ENV` thuộc `development` hoặc `test`, **bị chặn cứng ở `APP_ENV=production`**. |
+| `REDIS_URL` | Địa chỉ kết nối Redis cho Bloom Filter lọc email đăng nhập và Rate Limiter nguyên tử. | `redis://127.0.0.1:6379/0`; nếu để trống ở local, Bloom Filter fallback về PostgreSQL còn Rate Limiter dùng RAM nội bộ (`InMemoryRateLimiter`); ở `production` **bắt buộc** trừ khi bật `ALLOW_IN_MEMORY_RATE_LIMIT=true`. |
 | `LOGIN_BLOOM_CAPACITY` / `LOGIN_BLOOM_ERROR_RATE` | Sức chứa dự kiến và tỷ lệ false-positive của Bloom Filter trên Redis Bitmap. | Mặc định `1000000` / `0.01` (~1.14 MB RAM Redis). |
-| `LOGIN_RATE_LIMIT_MAX_ATTEMPTS` / `LOGIN_IP_RATE_LIMIT_MAX_ATTEMPTS` / `LOGIN_RATE_LIMIT_WINDOW_SECONDS` | Số lần đăng nhập sai tối đa theo cặp `(IP, email)`, theo `IP`, và cửa sổ thời gian (giây). | Mặc định `5` / `20` / `60`. |
+| `LOGIN_RATE_LIMIT_MAX_ATTEMPTS` / `LOGIN_IP_RATE_LIMIT_MAX_ATTEMPTS` / `LOGIN_EMAIL_RATE_LIMIT_MAX_ATTEMPTS` / `LOGIN_RATE_LIMIT_WINDOW_SECONDS` | Số lần đăng nhập sai tối đa theo `(IP, email)`, theo `IP`, theo `email` độc lập và cửa sổ thời gian (giây). | Mặc định `5` / `20` / `15` / `60`. |
+| `ALLOW_IN_MEMORY_RATE_LIMIT` | Cho phép chạy Rate Limiter RAM nội bộ trong `production` khi không có Redis (chỉ dùng cho 1 worker). | Mặc định `false`. |
+| `REGISTER_` / `REFRESH_` / `CHANGE_PASSWORD_` / `UPLOAD_` / `ANALYTICS_` / `CHATBOT_RATE_LIMIT_MAX_ATTEMPTS` | Ngưỡng giới hạn tần suất (số request / 60 giây; hỗ trợ thêm `*_WINDOW_SECONDS`) cho các endpoint nhạy cảm. | Mặc định `10` / `30` / `5` / `20` / `30` / `30`. |
 
 Để bật nhanh Redis ở local (từ thư mục gốc repo) và đồng bộ lại Bloom Filter sau khi seed:
 
@@ -125,15 +130,15 @@ Seed tạo CUSTOMER có CCCD `PENDING`, đã `VERIFIED` và chưa nộp giấy t
 
 | Thư mục | Trách nhiệm |
 | --- | --- |
-| `app/main.py` | Khởi tạo ứng dụng FastAPI và đăng ký router. |
+| `app/main.py` | Khởi tạo FastAPI, chuỗi middleware bảo mật (`SecurityHeaders`, `TrustedHost`, `CORS`, `UploadSizeLimit`, `NullByteGuard`), handler lỗi toàn cục `500 INTERNAL_ERROR` và tắt `/docs`/`/redoc`/`/openapi.json` ở `production`. |
 | `app/api/v1/` | Router `/api/v1`: auth, users, documents/files, fleet, wallets, promotions, rentals, operations, rental_check_ins, incidents (`incidents`, `incident_recovery`, `incident_finance`, `incident_completion`) và analytics. |
-| `app/core/` | Cấu hình môi trường, bảo mật, logging và xử lý lỗi chung. |
+| `app/core/` | Cấu hình môi trường (`auth_config`), bảo mật/phiên (`security`, `auth_sessions`, `auth_http`, `dependencies`), kiểm soát đầu vào (`validation`: `SafeAPIRoute`, `PathID`, `PageQuery`, NUL/1 MiB JSON guard), chống brute-force & giới hạn tần suất (`login_guard`, `rate_limit`) và chuẩn hóa response (`responses`). |
 | `app/database.py` | Cấu hình kết nối PostgreSQL. |
 | `app/models.py` | SQLAlchemy ORM; migration nằm ở `database/migrations/` tính từ backend. |
 | `app/schemas/` | Pydantic request/response cho API. |
 | `app/services/` | Quy tắc nghiệp vụ, tính giá/khuyến mãi, idempotency và giao dịch ví/thuê. |
 | `database/seeds/` | Script seed idempotent, fixture dữ liệu demo và hướng dẫn; chỉ cho phép PostgreSQL loopback đã ở Alembic head. |
-| `tests/` | 12 bộ kiểm thử tự động (`pytest`/`unittest`) gồm auth/sessions, rental flow, incidents, top-up approval, migrations, domain fixes, login guard, pricing, promotions, schemas và demo fixtures; kiểm thử tích hợp DB cần PostgreSQL riêng (`_test`). |
+| `tests/` | 16 bộ kiểm thử tự động (`pytest`/`unittest`) gồm auth/sessions, rental flow, incidents, top-up approval, migrations, domain fixes, login guard, rate limiting (`test_rate_limiting.py`), gia cố bảo mật 3 nhóm (`test_security_group1..3.py`), pricing, promotions, schemas và demo fixtures; kiểm thử tích hợp DB cần PostgreSQL riêng (`_test`). |
 
 ## Các luồng nghiệp vụ
 
