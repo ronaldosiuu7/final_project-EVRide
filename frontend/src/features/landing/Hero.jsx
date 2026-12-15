@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Icon } from '../../lib/icons.jsx';
 import { Photo } from '../../lib/primitives.jsx';
 import { useTheme } from '../../lib/theme.jsx';
-import { useScramble } from '../../lib/hooks.js';
+import { usePrefersReducedMotion, useScramble } from '../../lib/hooks.js';
 
 const HERO_IMAGE = '/images/hero-pixel-station.png';
 const HERO_IMAGE_DARK = '/images/hero-pixel-station-dark.png';
@@ -11,23 +11,9 @@ const LOOP_INTERVAL_MS = 3200;
 const ROTATE_PHRASES = ['theo trạm.', 'tính từng phút.', 'trả mọi điểm.'];
 const HERO_TITLE_LABEL = 'Thuê xe máy điện theo trạm, tính từng phút, trả mọi điểm';
 
-function prefersReducedMotion() {
-  return typeof window !== 'undefined'
-    && typeof window.matchMedia === 'function'
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
 export default function Hero() {
   const { resolvedTheme } = useTheme();
-  // Live reduced-motion state: an OS toggle mid-session applies at once
-  // (the previous mount-time snapshot ignored it until remount).
-  const [reducedMotion, setReducedMotion] = useState(prefersReducedMotion);
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const onChange = () => setReducedMotion(query.matches);
-    query.addEventListener?.('change', onChange);
-    return () => query.removeEventListener?.('change', onChange);
-  }, []);
+  const reducedMotion = usePrefersReducedMotion();
   // Scramble is a hover-only enhancement on the eyebrow (real text always
   // in aria-label); the loop rotates phrases on one interval, each phrase
   // entering via the heroLoopEnter keyframes keyed by index.

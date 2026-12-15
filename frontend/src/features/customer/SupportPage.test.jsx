@@ -1,39 +1,32 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { api, setTransportForTests } from '../../lib/api.js';
+import { api } from '../../lib/api.js';
+import { installTransport, jsonResponse } from '../../lib/test-utils.js';
 import { TicketForm } from './SupportPage.jsx';
 
 const RENTALS = [{ id: 'r1', vehicle_name: 'VinFast Evo' }];
-const calls = [];
+let calls = [];
 let handlerOverride = null;
-
-function json(status, body) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
-}
 
 function defaultHandler(url) {
   if (url.includes('/auth/login')) {
-    return json(200, { data: { access_token: 'tok', session_id: 's1', user: { id: '1', role: 'CUSTOMER' } } });
+    return jsonResponse(200, { data: { access_token: 'tok', session_id: 's1', user: { id: '1', role: 'CUSTOMER' } } });
   }
-  if (url.includes('/users/me')) return json(200, { data: { id: '1', role: 'CUSTOMER' } });
-  if (url.includes('/files/upload')) return json(200, { data: { file_id: 'f1' } });
-  if (url.includes('/attachments')) return json(200, { data: {} });
-  if (url.includes('/support-tickets')) return json(200, { data: { id: 't1' } });
-  return json(200, { data: null });
+  if (url.includes('/users/me')) return jsonResponse(200, { data: { id: '1', role: 'CUSTOMER' } });
+  if (url.includes('/files/upload')) return jsonResponse(200, { data: { file_id: 'f1' } });
+  if (url.includes('/attachments')) return jsonResponse(200, { data: {} });
+  if (url.includes('/support-tickets')) return jsonResponse(200, { data: { id: 't1' } });
+  return jsonResponse(200, { data: null });
 }
 
 let restoreTransport;
 
 beforeAll(async () => {
   localStorage.clear();
-  restoreTransport = setTransportForTests(async (url, init) => {
-    calls.push({ url, init });
-    return handlerOverride ? handlerOverride(url, init) : defaultHandler(url, init);
-  });
+  const transport = installTransport((url, init) => (handlerOverride ? handlerOverride(url, init) : defaultHandler(url, init)));
+  restoreTransport = transport.restore;
+  calls = transport.calls;
   // Authenticated intents refresh the session when no token is held; sign in
   // through the same transport seam (as lib/api.test.js does) and reset calls.
   await api.login({ email: 'a@b.c', password: 'secret' });
@@ -177,15 +170,15 @@ describe('TicketForm', () => {
     const onCreated = vi.fn();
     let resolveTicket;
     const ticketGate = new Promise((resolve) => {
-      resolveTicket = () => resolve(json(200, { data: { id: 't1' } }));
+      resolveTicket = () => resolve(jsonResponse(200, { data: { id: 't1' } }));
     });
     handlerOverride = (url) => {
       if (url.includes('/support-tickets')) return ticketGate;
       if (url.includes('/auth/login')) {
-        return json(200, { data: { access_token: 'tokB', session_id: 's2', user: { id: '2', role: 'CUSTOMER' } } });
+        return jsonResponse(200, { data: { access_token: 'tokB', session_id: 's2', user: { id: '2', role: 'CUSTOMER' } } });
       }
-      if (url.includes('/users/me')) return json(200, { data: { id: '2', role: 'CUSTOMER' } });
-      return json(200, { data: null });
+      if (url.includes('/users/me')) return jsonResponse(200, { data: { id: '2', role: 'CUSTOMER' } });
+      return jsonResponse(200, { data: null });
     };
     try {
       const { container } = render(<TicketForm mode="ticket" rentals={RENTALS} onCreated={onCreated} />);
@@ -227,9 +220,9 @@ describe('TicketForm', () => {
     const onCreated = vi.fn();
     handlerOverride = (url) => {
       if (url.includes('/support-tickets')) {
-        return json(500, { error: { code: 'SERVER', message: 'Máy chủ lỗi' } });
+        return jsonResponse(500, { error: { code: 'SERVER', message: 'Máy chủ lỗi' } });
       }
-      return json(200, { data: null });
+      return jsonResponse(200, { data: null });
     };
     try {
       const { container } = render(<TicketForm mode="incident" rentals={RENTALS} onCreated={onCreated} />);

@@ -31,7 +31,6 @@
   border: 1px solid var(--line-soft); background: var(--surface-2);
 }
 .customer-app .rent-vehicle-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.customer-app .rent-vehicle-copy { display: grid; gap: 2px; min-width: 0; }
 .customer-app .rent-vehicle-copy h2 { font-size: 1.25rem; font-weight: 800; overflow-wrap: anywhere; }
 .customer-app .rent-telemetry {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -48,11 +47,6 @@
 .customer-app .rent-telemetry-cell .rent-telemetry-time { color: var(--primary); }
 .customer-app .rent-telemetry-cell small { font-size: .6875rem; color: var(--muted); }
 .customer-app .rent-battery { display: grid; gap: 8px; }
-.customer-app .rent-battery-head {
-  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px;
-  font-size: .8125rem; font-weight: 700;
-}
-.customer-app .rent-battery-label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 .customer-app .rent-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .customer-app .rent-controls > * { min-width: 0; }
 .customer-app .rent-controls-note { margin: 0; }
@@ -76,7 +70,6 @@
 .customer-app .rent-nearest-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .customer-app .rent-nearest-list li { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; }
 .customer-app .rent-availability-dot { flex: 0 0 auto; width: 10px; height: 10px; margin-top: 5px; border-radius: 999px; }
-.customer-app .rent-nearest-main { display: grid; gap: 2px; min-width: 0; }
 .customer-app .rent-nearest-main strong { font-size: .875rem; overflow-wrap: anywhere; }
 .customer-app .rent-nearest-main small { color: var(--muted); font-size: .75rem; }
 .customer-app .rent-map-link {
@@ -87,23 +80,8 @@
 .customer-app .rent-pickup-address .icon { flex: 0 0 auto; margin-top: 2px; }
 .customer-app .rent-idle-card { justify-items: stretch; }
 .customer-app .rent-empty { border: 1px dashed var(--line); }
-.customer-app .rent-quick-form { display: grid; gap: 12px; justify-items: center; }
-.customer-app .rent-quick-label { font-size: .8125rem; font-weight: 700; color: var(--ink-soft); }
-.customer-app .rent-otp { display: flex; gap: 8px; }
-.customer-app .rent-otp input {
-  width: 48px; height: 56px; text-align: center; text-transform: uppercase;
-  border: 1px solid var(--line-input); border-radius: 12px;
-  background: var(--surface); color: var(--ink);
-  font-family: var(--font-display); font-size: 1.25rem; font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  transition: border-color 180ms ease, box-shadow 180ms ease;
-}
-.customer-app .rent-otp input:focus { border-color: var(--primary-mid); box-shadow: 0 0 0 3px var(--focus-ring); outline: none; }
-.customer-app .rent-quick-actions { justify-content: center; }
 .overlay .rent-return-dialog { padding: 24px; display: grid; gap: 14px; }
 .overlay .rent-return-dialog h2 { font-size: 1.125rem; font-weight: 800; }
-.overlay .rent-return-summary { display: grid; gap: 8px; margin: 0; }
-.overlay .rent-return-summary div { display: flex; justify-content: space-between; gap: 12px; font-size: .875rem; }
 .overlay .rent-return-summary dt { color: var(--muted); }
 .overlay .rent-return-summary dd { margin: 0; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
 .overlay .rent-return-stations { display: grid; gap: 8px; }
@@ -113,7 +91,6 @@
   background: var(--surface); font-size: .875rem;
 }
 .overlay .rent-return-station input { flex: 0 0 auto; width: 18px; height: 18px; margin-top: 2px; accent-color: var(--primary); }
-.overlay .rent-return-station span { display: grid; gap: 2px; min-width: 0; }
 .overlay .rent-return-station small { color: var(--muted); font-size: .75rem; }
 
 @media (max-width: 1080px) {
@@ -126,10 +103,4 @@
   .customer-app .rent-telemetry-cell + .rent-telemetry-cell { border-left: 0; border-top: 1px solid var(--line-soft); }
   .customer-app .rent-controls { grid-template-columns: 1fr; }
   .customer-app .rent-controls > * { min-height: 44px; width: 100%; }
-  .customer-app .rent-otp input { width: 44px; height: 52px; }
-}
-@media (max-width: 375px) {
-  .customer-app .rent-otp { gap: 6px; }
-  .customer-app .rent-otp input { width: 44px; }
-  .customer-app .rent-quick-actions > * { flex: 1 1 100%; justify-content: center; }
 }

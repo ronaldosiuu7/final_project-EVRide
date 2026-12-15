@@ -9,16 +9,16 @@ import { Overlay } from '../../lib/overlay.jsx';
 import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
 import { stationNameMap } from '../catalog/stationCatalog.js';
 import { useAllStations, useVehicleNameMap } from '../catalog/useCatalog.js';
-import { HISTORY_RENTALS_PAGE_SIZE, BreakdownList, InvoiceSummary, KpiRow, StatusBadge } from './shared.jsx';
+import { HISTORY_RENTALS_PAGE_SIZE, BreakdownList, InvoiceSummary, KpiRow, ModalHead, PageHead, StatusBadge, paginationFor, stationLabel, vehicleLabel } from './shared.jsx';
 import { buildMonthOptions, csvCell, currentMonthValue, formatDuration, formatKm, isInMonth, monthRange, tripDistanceKm } from './historyLib.js';
 import { ListShell } from './listShell.jsx';
 import { buildInvoiceBreakdown } from '../../lib/billing.js';
-import { labelForRentalStatus } from '../../lib/statusVocabulary.js';
+import { resolveStatus } from '../../lib/statusVocabulary.js';
 
 const STATUS_TABS = [
   { value: '', label: 'Tất cả' },
-  { value: 'COMPLETED', label: labelForRentalStatus('COMPLETED') },
-  { value: 'CANCELLED', label: labelForRentalStatus('CANCELLED') },
+  { value: 'COMPLETED', label: resolveStatus('rental', 'COMPLETED').label },
+  { value: 'CANCELLED', label: resolveStatus('rental', 'CANCELLED').label },
 ];
 
 function ReviewBlock({ rentalId }) {
@@ -107,19 +107,16 @@ function RentalDetail({ rentalId, onClose, stationNames = {}, vehicleNames = {} 
   return (
     <Overlay open onClose={onClose} label="Chi tiết chuyến đi">
       <div className="hist-detail">
-        <div className="modal-head">
-          <h2>Chuyến {rentalId}</h2>
-          <button className="btn btn-icon btn-ghost" type="button" onClick={onClose} aria-label="Đóng chi tiết"><Icon name="close" size={20} /></button>
-        </div>
+        <ModalHead title={`Chuyến ${rentalId}`} onClose={onClose} closeLabel="Đóng chi tiết" iconSize={20} />
         {error && <ErrorState error={error} />}
         {rental && (
           <>
             <p><StatusBadge status={rental.status} /></p>
             <dl>
-              <div><dt>Xe</dt><dd>{rental.vehicle_name || vehicleNames[String(rental.vehicle_id)] || rental.vehicle_id}</dd></div>
-              <div><dt>Trạm nhận</dt><dd>{stationNames[String(rental.pickup_station_id)] || `#${rental.pickup_station_id}`}</dd></div>
+              <div><dt>Xe</dt><dd>{vehicleLabel(rental, vehicleNames)}</dd></div>
+              <div><dt>Trạm nhận</dt><dd>{stationLabel(rental.pickup_station_id, stationNames)}</dd></div>
               {rental.actual_return_station_id && (
-                <div><dt>Trạm trả</dt><dd>{stationNames[String(rental.actual_return_station_id)] || `#${rental.actual_return_station_id}`}</dd></div>
+                <div><dt>Trạm trả</dt><dd>{stationLabel(rental.actual_return_station_id, stationNames)}</dd></div>
               )}
               <div><dt>Bắt đầu</dt><dd>{formatDateTime(rental.actual_start_time)}</dd></div>
               <div><dt>Kết thúc</dt><dd>{formatDateTime(rental.actual_end_time)}</dd></div>
@@ -147,28 +144,26 @@ function InvoiceDialog({ rentalId, onClose, stationNames = {}, stationsById = {}
   const error = rentalQuery.error;
   const breakdown = buildInvoiceBreakdown(rental);
   const distanceKm = tripDistanceKm(rental, stationsById);
-  const stationLabel = (id) => (id ? stationNames[String(id)] || `#${id}` : '—');
   const duration = formatDuration(rental?.elapsed_seconds);
 
   return (
     <Overlay open onClose={onClose} label="Hóa đơn điện tử" className="hist-invoice-panel">
       <div className="hist-invoice">
-        <div className="modal-head">
-          <div>
-            <h2>Hóa đơn điện tử</h2>
-            <p className="wal-hint">
-              Mã chuyến {rentalId}{invoice ? ` · Mã hóa đơn ${invoice.id}` : ''}
-            </p>
-          </div>
-          <button className="btn btn-icon btn-ghost hist-invoice-close" type="button" onClick={onClose} aria-label="Đóng hóa đơn"><Icon name="close" size={20} /></button>
-        </div>
+        <ModalHead
+          title="Hóa đơn điện tử"
+          sub={<p className="wal-hint">Mã chuyến {rentalId}{invoice ? ` · Mã hóa đơn ${invoice.id}` : ''}</p>}
+          onClose={onClose}
+          closeLabel="Đóng hóa đơn"
+          iconSize={20}
+          closeClassName="btn btn-icon btn-ghost hist-invoice-close"
+        />
         {loading && <div role="status" aria-label="Đang tải hóa đơn"><span className="skeleton-line" /><span className="skeleton-line short" /></div>}
         {error && <ErrorState error={error} onRetry={() => { rentalQuery.reload(); invoiceQuery.reload(); }} />}
         {rental && (
           <>
             <dl className="hist-invoice-summary">
-              <div><dt>Xe</dt><dd>{rental.vehicle_name || vehicleNames[String(rental.vehicle_id)] || rental.vehicle_id}</dd></div>
-              <div><dt>Hành trình</dt><dd>{stationLabel(rental.pickup_station_id)} → {stationLabel(rental.actual_return_station_id)}</dd></div>
+              <div><dt>Xe</dt><dd>{vehicleLabel(rental, vehicleNames)}</dd></div>
+              <div><dt>Hành trình</dt><dd>{stationLabel(rental.pickup_station_id, stationNames)} → {stationLabel(rental.actual_return_station_id, stationNames)}</dd></div>
               <div><dt>Thời gian thuê</dt><dd>{formatDateTime(rental.actual_start_time)} — {formatDateTime(rental.actual_end_time)}{duration ? ` (${duration})` : ''}</dd></div>
               <div><dt>Quãng đường ước tính</dt><dd>{formatKm(distanceKm)}</dd></div>
             </dl>
@@ -259,25 +254,16 @@ export default function HistoryPage() {
   const canExportComplete = exportQuery.data != null
     && Number(exportQuery.meta?.total ?? allTrips.length) <= allTrips.length;
 
-  const stationLabel = useCallback(
-    (id) => (id ? stationNames[String(id)] || `#${id}` : '—'),
-    [stationNames],
-  );
-  const vehicleLabel = useCallback(
-    (item) => item.vehicle_name || vehicleNames[String(item.vehicle_id)] || item.vehicle_id,
-    [vehicleNames],
-  );
-
   const matchesSearch = useCallback((item, needle) => {
     if (!needle) return true;
     return [
       String(item.id ?? ''),
-      vehicleLabel(item),
-      stationLabel(item.pickup_station_id),
-      stationLabel(item.actual_return_station_id),
-      labelForRentalStatus(item.status),
+      vehicleLabel(item, vehicleNames),
+      stationLabel(item.pickup_station_id, stationNames),
+      stationLabel(item.actual_return_station_id, stationNames),
+      resolveStatus('rental', item.status).label,
     ].join(' ').toLowerCase().includes(needle);
-  }, [stationLabel, vehicleLabel]);
+  }, [stationNames, vehicleNames]);
 
   // Search runs over the loaded page, same as the Wallet history table.
   const needle = search.trim().toLowerCase();
@@ -288,7 +274,6 @@ export default function HistoryPage() {
 
   const close = useCallback(() => setOpenId(null), []);
   const total = Number(meta.total ?? 0);
-  const totalPages = Math.max(1, Math.ceil(total / HISTORY_RENTALS_PAGE_SIZE));
   const hasActiveFilter = Boolean(status || needle || month !== 'all');
 
   const resetFilters = () => {
@@ -310,13 +295,13 @@ export default function HistoryPage() {
         .map(csvCell).join(','),
       ...rows.map((item) => [
         item.id,
-        vehicleLabel(item),
-        stationLabel(item.pickup_station_id),
-        stationLabel(item.actual_return_station_id),
+        vehicleLabel(item, vehicleNames),
+        stationLabel(item.pickup_station_id, stationNames),
+        stationLabel(item.actual_return_station_id, stationNames),
         formatDateTime(item.actual_start_time || item.created_at),
         tripDistanceKm(item, stationsById)?.toFixed(1).replace('.', ',') ?? '',
         item.total_price ?? '',
-        labelForRentalStatus(item.status),
+        resolveStatus('rental', item.status).label,
       ].map(csvCell).join(',')),
     ];
     const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
@@ -332,21 +317,22 @@ export default function HistoryPage() {
 
   return (
     <div className="customer-page wal-grid hist-page ev-stagger">
-      <header className="customer-page-head dash-head">
-        <div>
-          <h1>Lịch sử &amp; hóa đơn</h1>
-          <p>Theo dõi toàn bộ chuyến đi đã thực hiện, chi tiết quãng đường và tải hóa đơn điện tử</p>
-        </div>
-        <button
-          type="button"
-          className="btn btn-outline btn-sm"
-          disabled={!canExportComplete || !allTrips.length}
-          onClick={exportCsv}
-          title={canExportComplete ? undefined : 'Sao kê đầy đủ chỉ khả dụng khi toàn bộ lịch sử nằm trong 100 chuyến gần nhất'}
-        >
-          <Icon name="download" size={16} /> Xuất sao kê (CSV)
-        </button>
-      </header>
+      <PageHead
+        className="customer-page-head dash-head"
+        title="Lịch sử & hóa đơn"
+        sub="Theo dõi toàn bộ chuyến đi đã thực hiện, chi tiết quãng đường và tải hóa đơn điện tử"
+        actions={(
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            disabled={!canExportComplete || !allTrips.length}
+            onClick={exportCsv}
+            title={canExportComplete ? undefined : 'Sao kê đầy đủ chỉ khả dụng khi toàn bộ lịch sử nằm trong 100 chuyến gần nhất'}
+          >
+            <Icon name="download" size={16} /> Xuất sao kê (CSV)
+          </button>
+        )}
+      />
 
       <KpiRow
         ariaLabel="Tổng quan lịch sử chuyến đi"
@@ -440,14 +426,9 @@ export default function HistoryPage() {
           ) : (
             <EmptyState title="Chưa có chuyến nào" text="Các chuyến thuê của bạn sẽ xuất hiện tại đây." />
           )}
-          pagination={total > HISTORY_RENTALS_PAGE_SIZE ? {
-            page,
-            totalPages,
-            total: meta.total,
-            label: 'chuyến',
-            onPrev: () => setPage((n) => n - 1),
-            onNext: () => setPage((n) => n + 1),
-          } : null}
+          pagination={total > HISTORY_RENTALS_PAGE_SIZE
+            ? paginationFor(meta, HISTORY_RENTALS_PAGE_SIZE, page, setPage, 'chuyến')
+            : null}
         >
           <>
             <div className="wal-table-wrap hist-table-wrap">
@@ -481,8 +462,8 @@ export default function HistoryPage() {
                         </td>
                         <td>
                           <span className="wal-tx-content hist-route">
-                            <strong>{stationLabel(item.pickup_station_id)}{item.actual_return_station_id ? ` → ${stationLabel(item.actual_return_station_id)}` : ''}</strong>
-                            <small>{vehicleLabel(item)}</small>
+                            <strong>{stationLabel(item.pickup_station_id, stationNames)}{item.actual_return_station_id ? ` → ${stationLabel(item.actual_return_station_id, stationNames)}` : ''}</strong>
+                            <small>{vehicleLabel(item, vehicleNames)}</small>
                           </span>
                         </td>
                         <td>

@@ -2,13 +2,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { createCustomerResourceStore } from './customerResources.js';
-
-function deferred() {
-  let resolve;
-  let reject;
-  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
-  return { promise, resolve, reject };
-}
+import { createDeferred } from './test-utils.js';
 
 function makeStore(overrides = {}) {
   return createCustomerResourceStore({
@@ -28,7 +22,7 @@ function makeStore(overrides = {}) {
 
 describe('customerResources', () => {
   it('dedupes concurrent subscribers into one fetch per entry', async () => {
-    const run = deferred();
+    const run = createDeferred();
     const wallet = vi.fn(() => run.promise);
     const store = makeStore({ wallet });
     store.setOwner('u1');
@@ -115,7 +109,7 @@ describe('customerResources', () => {
   });
 
   it('does not let a previous owner\u2019s late resolution populate the cache', async () => {
-    const runs = [deferred(), deferred()];
+    const runs = [createDeferred(), createDeferred()];
     let call = 0;
     const wallet = vi.fn(() => runs[call++].promise);
     const store = makeStore({ wallet });
@@ -169,7 +163,7 @@ describe('customerResources', () => {
   });
 
   it('clears mounted hook data on owner switch while the new owner fetch is in flight', async () => {
-    const runB = deferred();
+    const runB = createDeferred();
     const wallet = vi.fn()
       .mockResolvedValueOnce({ data: { balance: 10 }, meta: {} })
       .mockReturnValueOnce(runB.promise);
@@ -225,7 +219,7 @@ describe('customerResources', () => {
   });
 
   it('one subscriber unmounting does not abort the shared fetch', async () => {
-    const run = deferred();
+    const run = createDeferred();
     let signal;
     const wallet = vi.fn((_params, { signal: s }) => { signal = s; return run.promise; });
     const store = makeStore({ wallet });

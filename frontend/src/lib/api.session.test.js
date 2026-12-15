@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, applyUser, getSnapshot, setTransportForTests } from './api.js';
+import { api, applyUser, getSnapshot } from './api.js';
+import { installTransport, jsonResponse, makeGrant, makeUser, resetWebStorage } from './test-utils.js';
 
 // Same-name fake BroadcastChannel bus: instances deliver synchronously to
 // every other instance, standing in for a peer tab. The api module keeps a
@@ -29,14 +30,14 @@ class FakeBroadcastChannel {
   }
 }
 
-const USER_A = { id: '1', name: 'An', email: 'a@b.c', role: 'CUSTOMER' };
-const USER_B = { id: '2', name: 'Bình', email: 'b@b.c', role: 'CUSTOMER' };
-const GRANT_A = { access_token: 'tokA', session_id: 'sA', user: USER_A };
-const GRANT_B = { access_token: 'tokB', session_id: 'sB', user: USER_B };
+const USER_A = makeUser({ id: '1', name: 'An', email: 'a@b.c', role: 'CUSTOMER' });
+const USER_B = makeUser({ id: '2', name: 'Bình', email: 'b@b.c', role: 'CUSTOMER' });
+const GRANT_A = makeGrant(USER_A, { accessToken: 'tokA', sessionId: 'sA' });
+const GRANT_B = makeGrant(USER_B, { accessToken: 'tokB', sessionId: 'sB' });
 const SESSION_KEY = 'evride.session';
 const IDEM_PREFIX = 'evride:idem:';
 
-const calls = [];
+let calls = [];
 const peerReceived = [];
 let peer = null;
 let restoreTransport;
@@ -45,23 +46,16 @@ let refreshGate = null;
 let deferredMe = null;
 let topupStatus = 500;
 
-function json(status, body) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
-}
-
 function handler(url, init) {
-  if (url.includes('/auth/login')) return json(200, { data: nextLoginGrant });
-  if (url.includes('/auth/logout')) return json(200, { data: null });
+  if (url.includes('/auth/login')) return jsonResponse(200, { data: nextLoginGrant });
+  if (url.includes('/auth/logout')) return jsonResponse(200, { data: null });
   if (url.includes('/auth/refresh')) {
     if (refreshGate) {
       const gate = refreshGate;
       refreshGate = null;
       return gate;
     }
-    return json(200, { data: GRANT_A });
+    return jsonResponse(200, { data: GRANT_A });
   }
   if (url.includes('/users/me')) {
     if (deferredMe) {
@@ -70,14 +64,14 @@ function handler(url, init) {
       return gate;
     }
     const auth = init?.headers?.Authorization || '';
-    return json(200, { data: auth.includes('tokB') ? USER_B : USER_A });
+    return jsonResponse(200, { data: auth.includes('tokB') ? USER_B : USER_A });
   }
   if (url.includes('/wallets/me/topups')) {
     return topupStatus === 200
-      ? json(200, { data: { id: 'top1' } })
-      : json(500, { error: { code: 'SERVER_ERROR', message: 'boom' } });
+      ? jsonResponse(200, { data: { id: 'top1' } })
+      : jsonResponse(500, { error: { code: 'SERVER_ERROR', message: 'boom' } });
   }
-  return json(200, { data: null });
+  return jsonResponse(200, { data: null });
 }
 
 async function loginAs(grant) {
@@ -101,10 +95,9 @@ beforeAll(() => {
   });
   peer = new FakeBroadcastChannel('evride-auth');
   peer.onmessage = ({ data }) => peerReceived.push(data);
-  restoreTransport = setTransportForTests(async (url, init) => {
-    calls.push({ url, init });
-    return handler(url, init);
-  });
+  const transport = installTransport(handler);
+  restoreTransport = transport.restore;
+  calls = transport.calls;
 });
 
 beforeEach(async () => {
@@ -114,8 +107,7 @@ beforeEach(async () => {
   nextLoginGrant = GRANT_A;
   await api.logout().catch(() => {});
   peerReceived.length = 0;
-  localStorage.clear();
-  sessionStorage.clear();
+  resetWebStorage();
   calls.length = 0;
 });
 
@@ -129,7 +121,7 @@ describe('channel join and null logout', () => {
     localStorage.setItem(SESSION_KEY, JSON.stringify({ session_id: 's1', epoch: 'e1' }));
     let resolveRefresh;
     refreshGate = new Promise((resolve) => {
-      resolveRefresh = () => resolve(json(200, { data: GRANT_A }));
+      resolveRefresh = () => resolve(jsonResponse(200, { data: GRANT_A }));
     });
     const instancesBefore = FakeBroadcastChannel.instances.length;
 
@@ -145,7 +137,7 @@ describe('channel join and null logout', () => {
   });
 
   it('never broadcasts a logout when the tab never held a grant, but a real logout does', async () => {
-    refreshGate = Promise.resolve(json(401, { error: { code: 'REFRESH_INVALID', message: 'no' } }));
+    refreshGate = Promise.resolve(jsonResponse(401, { error: { code: 'REFRESH_INVALID', message: 'no' } }));
     localStorage.setItem(SESSION_KEY, JSON.stringify({ session_id: 'sX', epoch: 'eX' }));
 
     await expect(api.refresh()).rejects.toMatchObject({ status: 401 });
@@ -213,7 +205,7 @@ describe('post-await writeback', () => {
   it('syncUser discards a stale /users/me response after the identity switched', async () => {
     let resolveMe;
     deferredMe = new Promise((resolve) => {
-      resolveMe = () => resolve(json(200, { data: USER_A }));
+      resolveMe = () => resolve(jsonResponse(200, { data: USER_A }));
     });
 
     nextLoginGrant = GRANT_A;

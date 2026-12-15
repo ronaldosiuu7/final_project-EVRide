@@ -15,19 +15,27 @@ vi.mock('../../lib/customerResources.js', () => ({
   invalidateDocuments: vi.fn(),
 }));
 
+const mocks = vi.hoisted(() => ({
+  vehicle: vi.fn(async () => ({ id: 'v9', battery_percent: 86 })),
+}));
+
 vi.mock('../catalog/useCatalog.js', () => ({
   useVehicleNameMap: () => ({ data: {}, loading: false, error: null, meta: undefined, reload: vi.fn() }),
   useResolvedStationNames: () => ({ data: {}, loading: false, error: null, meta: undefined, reload: vi.fn() }),
+  useStationById: () => ({ data: { id: 's1', name: 'Trạm A', address: '1 Lê Lợi' }, loading: false, error: null, meta: undefined, reload: vi.fn() }),
+  useVehicleDetail: (id) => {
+    mocks.vehicle(id, { signal: new AbortController().signal });
+    return { data: { id: 'v9', battery_percent: 86 }, loading: false, error: null, meta: undefined, reload: vi.fn() };
+  },
 }));
 
 vi.mock('../catalog/stationCatalog.js', () => ({
-  fetchStationById: vi.fn(async () => ({ id: 's1', name: 'Trạm A', address: '1 Lê Lợi' })),
   directionsUrlForStation: () => 'https://maps.example/station',
 }));
 
 vi.mock('../../lib/api.js', () => ({
   api: {
-    vehicle: vi.fn(async () => ({ id: 'v9', battery_percent: 86 })),
+    vehicle: mocks.vehicle,
     promotions: vi.fn(async () => ({ data: [], meta: {} })),
   },
 }));

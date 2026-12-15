@@ -86,18 +86,24 @@ function buildUrl(path, query) {
   return search ? `${url}?${search}` : url;
 }
 
+// Shared error-body parsing for the JSON and blob pipelines. Always throws;
+// the fallback copy differs per pipeline and stays at the call sites.
+function throwErrorBody(status, text, isJson, fallbackMessage) {
+  if (text && isJson) {
+    let payload;
+    try { payload = JSON.parse(text); } catch { throw new ApiError(status, null, text); }
+    const error = payload?.error || {};
+    throw new ApiError(status, error.code, error.message, error.details);
+  }
+  throw new ApiError(status, null, text || fallbackMessage);
+}
+
 async function parseResponse(response) {
   const text = await response.text();
   const type = response.headers.get('content-type') || '';
 
   if (!response.ok) {
-    if (text && type.includes('application/json')) {
-      let payload;
-      try { payload = JSON.parse(text); } catch { throw new ApiError(response.status, null, text); }
-      const error = payload?.error || {};
-      throw new ApiError(response.status, error.code, error.message, error.details);
-    }
-    throw new ApiError(response.status, null, text || 'Yêu cầu không thành công.');
+    throwErrorBody(response.status, text, type.includes('application/json'), 'Yêu cầu không thành công.');
   }
 
   if (!text) return { data: null, meta: {} };
@@ -182,13 +188,7 @@ async function rawBlobRequest(path, options = {}) {
   if (!response.ok) {
     const contentType = response.headers.get('content-type') || '';
     const text = await response.text().catch(() => '');
-    if (text && contentType.includes('application/json')) {
-      let payload;
-      try { payload = JSON.parse(text); } catch { throw new ApiError(response.status, null, text); }
-      const error = payload?.error || {};
-      throw new ApiError(response.status, error.code, error.message, error.details);
-    }
-    throw new ApiError(response.status, null, text || 'Không tải được tệp.');
+    throwErrorBody(response.status, text, contentType.includes('application/json'), 'Không tải được tệp.');
   }
 
   const blob = await response.blob();

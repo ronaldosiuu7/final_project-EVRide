@@ -3,9 +3,8 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, isCustomer, isStaffOrManager } from './lib/auth.jsx';
 import { ThemeProvider } from './lib/theme.jsx';
 import NoticeToast from './lib/NoticeToast.jsx';
-import RoleGuard from './lib/RoleGuard.jsx';
+import RoleGuard, { SessionSkeleton } from './lib/RoleGuard.jsx';
 import StatusPage from './lib/StatusPage.jsx';
-import { Icon } from './lib/icons.jsx';
 import LandingPage from './features/landing/LandingPage.jsx';
 import AuthModal from './features/landing/AuthModal.jsx';
 import { CustomerShellSkeleton } from './features/customer/CustomerShellSkeleton.jsx';
@@ -27,17 +26,8 @@ const AdminDashboard = lazy(() => import('./features/admin/AdminDashboard.jsx'))
 const AdminVehicleList = lazy(() => import('./features/admin/AdminVehicleList.jsx'));
 const AdminStationList = lazy(() => import('./features/admin/AdminStationList.jsx'));
 
-function RouteFallback() {
-  return (
-    <div className="route-loading" role="status" aria-live="polite">
-      <span className="route-spinner"><Icon name="refresh" size={24} /></span>
-      <p>Đang tải trang…</p>
-    </div>
-  );
-}
-
 function LazyRoute({ children }) {
-  return <Suspense fallback={<RouteFallback />}>{children}</Suspense>;
+  return <Suspense fallback={<SessionSkeleton label="Đang tải trang…" />}>{children}</Suspense>;
 }
 
 const NOT_FOUND = <StatusPage code="404" title="Không tìm thấy trang" text="Đường dẫn bạn truy cập không tồn tại hoặc đã được di chuyển." />;
@@ -84,7 +74,7 @@ function App() {
                 loginSuccess="Đăng nhập thành công. Đang đưa bạn vào trang quản trị đã yêu cầu."
                 returnToPrefix="/admin"
                 forbiddenTo="/admin/403"
-                restoringFallback={<RouteFallback />}
+                restoringFallback={<SessionSkeleton label="Đang tải trang…" />}
               ><LazyRoute><AdminLayout /></LazyRoute></RoleGuard>
             )}>
               <Route index element={<LazyRoute><AdminDashboard /></LazyRoute>} />

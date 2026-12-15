@@ -1,16 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { api, setTransportForTests } from './api.js';
+import { api } from './api.js';
+import { installTransport } from './test-utils.js';
 
 // In-memory transport adapter: stands in for the HTTP adapter at the seam.
-const calls = [];
+let calls = [];
 let handler = () => ({ status: 200, body: { data: null } });
-
-function json(status, body) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
-}
 
 function idemKeyOf(callIndex) {
   return calls[callIndex].init.headers['Idempotency-Key'];
@@ -19,10 +13,9 @@ function idemKeyOf(callIndex) {
 let restoreTransport;
 
 beforeAll(async () => {
-  restoreTransport = setTransportForTests(async (url, init) => {
-    calls.push({ url, init });
-    return json(...Object.values(handler(url, init)));
-  });
+  const transport = installTransport((url, init) => handler(url, init));
+  restoreTransport = transport.restore;
+  calls = transport.calls;
   handler = (url) => {
     if (url.includes('/auth/login')) {
       return { status: 200, body: { data: { access_token: 'tok', session_id: 's1', user: { id: '1', role: 'CUSTOMER' } } } };

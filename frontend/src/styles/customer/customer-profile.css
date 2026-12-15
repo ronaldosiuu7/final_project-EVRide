@@ -21,7 +21,6 @@
 .customer-form-field small { color: var(--faint); }
 .customer-ok { color: var(--primary) !important; }
 .customer-muted { color: var(--muted); }
-/* .customer-alert base comes from primitives.css (.form-alert group). */
 .customer-save {
   display: inline-flex; align-items: center; justify-content: center; gap: 9px;
   min-height: 46px; padding: 10px 18px; border: 0; border-radius: 12px;
@@ -41,9 +40,8 @@
   padding: 14px; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface-2);
 }
 .customer-doc-main { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; }
-.customer-doc-number { font-variant-numeric: tabular-nums; color: var(--muted); font-size: .8125rem; }
 /* .customer-status-badge + tones come from primitives.css badges. */
-.customer-doc-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.customer-doc-actions, .rent-alert, .support-quick { display: flex; flex-wrap: wrap; gap: 8px; }
 .customer-doc-actions button {
   display: inline-flex; align-items: center; gap: 6px;
   min-height: 44px; padding: 7px 12px; border: 1px solid var(--line-btn); border-radius: 9px;

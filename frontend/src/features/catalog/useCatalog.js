@@ -1,9 +1,15 @@
+import { useMemo } from 'react';
 import { useAsync } from '../../lib/useAsync.js';
+import { api } from '../../lib/api.js';
+import { stableStringify } from '../../lib/fetchHelpers.js';
 import {
   fetchAllStations,
   fetchAllVehicles,
+  fetchStationById,
+  fetchStationPage,
   fetchVehiclesForStation,
   resolveStationNames,
+  stationNameMap,
   vehicleNameMap,
 } from './stationCatalog.js';
 
@@ -19,6 +25,37 @@ export function useAllStations({ enabled = true } = {}) {
 
 export function useAllVehicles({ enabled = true } = {}) {
   return useAsync(({ signal }) => fetchAllVehicles({ signal }), [], { enabled });
+}
+
+// One explicit page of the station catalog (search/filter/paging owned by
+// stationCatalog.fetchStationPage). Deps key on the serialized filter so an
+// inline filter object from the caller does not refetch on every render.
+export function useStationPage({ q = '', filter, page = 1, pageSize = 20, enabled = true } = {}) {
+  const filterKey = stableStringify(filter ?? {});
+  return useAsync(
+    ({ signal }) => fetchStationPage({ q, filter, page, pageSize, signal }),
+    [q, filterKey, page, pageSize],
+    { enabled },
+  );
+}
+
+// Single-station / single-vehicle detail reads (origin station, trip vehicle
+// telemetry): plain useAsync passthroughs keyed by the stringified id, no
+// cache at this layer — freshness stays with stationCatalog / the caller.
+export function useStationById(id, { enabled = true, refreshKey = undefined } = {}) {
+  return useAsync(
+    ({ signal }) => fetchStationById(id, { signal }),
+    [String(id), refreshKey],
+    { enabled: enabled && Boolean(id) },
+  );
+}
+
+export function useVehicleDetail(id, { enabled = true, refreshKey = undefined } = {}) {
+  return useAsync(
+    ({ signal }) => api.vehicle(id, { signal }),
+    [String(id), refreshKey],
+    { enabled: enabled && Boolean(id) },
+  );
 }
 
 export function useVehicleNameMap() {
@@ -53,4 +90,44 @@ export function useResolvedStationNames(ids, known) {
     [key, knownKey],
     { enabled: wanted.length > 0 },
   );
+}
+
+// Shared landing catalog data: every vehicle, the station catalog, and the
+// resolved station-name map. One fetch feeds VehiclesSection, HowSection
+// and PricingSection; sections stay presentational and receive plain state.
+export function useLandingCatalog() {
+  const stationCatalogQuery = useAllStations();
+  const catalogStations = stationCatalogQuery.data ?? [];
+
+  const vehiclesQuery = useAllVehicles();
+  const vehicles = vehiclesQuery.data ?? [];
+
+  const catalogStationNames = useMemo(
+    () => stationNameMap(catalogStations),
+    [catalogStations],
+  );
+
+  // Vehicle cards reference station ids that may fall outside the first catalog page.
+  const missingStationIds = useMemo(() => {
+    if (stationCatalogQuery.loading || vehiclesQuery.loading) return [];
+    return Array.from(new Set(
+      vehicles.map((vehicle) => vehicle.current_station_id).filter(Boolean),
+    )).filter((id) => !catalogStationNames[id]);
+  }, [catalogStationNames, stationCatalogQuery.loading, vehicles, vehiclesQuery.loading]);
+  // Already-swept catalog goes in as `known`: only genuinely missing ids
+  // pay a per-id GET, never a second full sweep.
+  const missingNamesQuery = useResolvedStationNames(missingStationIds, catalogStations);
+  const missingNamesData = missingNamesQuery.data;
+
+  const stationNames = useMemo(
+    () => ({ ...(missingNamesData ?? {}), ...catalogStationNames }),
+    [catalogStationNames, missingNamesData],
+  );
+
+  return {
+    vehiclesQuery,
+    catalogStations,
+    stationNames,
+    reloadVehicles: vehiclesQuery.reload,
+  };
 }

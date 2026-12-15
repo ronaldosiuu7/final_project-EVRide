@@ -1,7 +1,7 @@
 import React from 'react';
-import { useAsync } from '../../lib/useAsync.js';
 import { AsyncSection, formatStationOperatingHours, ToneBadge } from '../../lib/primitives.jsx';
-import { adminData } from './adminData.js';
+import { useAllStations } from '../catalog/useCatalog.js';
+import AdminTable from './AdminTable.jsx';
 
 const STATION_STATUS = {
   ACTIVE: { label: 'Đang hoạt động', tone: 'success' },
@@ -9,7 +9,7 @@ const STATION_STATUS = {
 };
 
 const AdminStationList = () => {
-  const stationsState = useAsync(({ signal }) => adminData.listStations({ signal }), []);
+  const stationsState = useAllStations();
 
   return (
     <div>
@@ -25,41 +25,24 @@ const AdminStationList = () => {
         empty={<p>Chưa có trạm nào.</p>}
       >
         {(stations) => (
-          <div className="data-table-wrapper">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>ID</th>
-                  <th>Tên trạm</th>
-                  <th>Địa chỉ</th>
-                  <th>Tọa độ</th>
-                  <th>Giờ mở cửa</th>
-                  <th>Đang đỗ / Sức chứa</th>
-                  <th>Chỗ trống</th>
-                  <th>Xe có thể đặt</th>
-                  <th>Trạng thái</th>
+          <AdminTable headers={['ID', 'Tên trạm', 'Địa chỉ', 'Tọa độ', 'Giờ mở cửa', 'Đang đỗ / Sức chứa', 'Chỗ trống', 'Xe có thể đặt', 'Trạng thái']}>
+            {stations.map((station) => {
+              const status = STATION_STATUS[station.status] ?? { label: station.status, tone: 'neutral' };
+              return (
+                <tr key={station.id}>
+                  <td>#{station.id}</td>
+                  <td>{station.name}</td>
+                  <td>{station.address}</td>
+                  <td>{station.latitude}, {station.longitude}</td>
+                  <td>{formatStationOperatingHours(station)}</td>
+                  <td>{station.occupied_spaces} / {station.capacity}</td>
+                  <td>{station.available_spaces}</td>
+                  <td>{station.available_vehicle_count}</td>
+                  <td><ToneBadge tone={status.tone}>{status.label}</ToneBadge></td>
                 </tr>
-              </thead>
-              <tbody>
-                {stations.map((station) => {
-                  const status = STATION_STATUS[station.status] ?? { label: station.status, tone: 'neutral' };
-                  return (
-                    <tr key={station.id}>
-                      <td>#{station.id}</td>
-                      <td>{station.name}</td>
-                      <td>{station.address}</td>
-                      <td>{station.latitude}, {station.longitude}</td>
-                      <td>{formatStationOperatingHours(station)}</td>
-                      <td>{station.occupied_spaces} / {station.capacity}</td>
-                      <td>{station.available_spaces}</td>
-                      <td>{station.available_vehicle_count}</td>
-                      <td><ToneBadge tone={status.tone}>{status.label}</ToneBadge></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+              );
+            })}
+          </AdminTable>
         )}
       </AsyncSection>
     </div>

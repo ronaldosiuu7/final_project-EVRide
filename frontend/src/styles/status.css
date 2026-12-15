@@ -25,18 +25,6 @@
 .status-shell h1 { font-family: var(--font-display); font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 800; }
 .status-shell p { color: var(--muted); }
 .status-actions { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
-.status-link-primary, .status-link-secondary {
-  display: inline-flex; align-items: center; gap: 8px;
-  min-height: 44px; padding: 10px 16px; border-radius: 12px;
-  text-decoration: none; font-weight: 700; font-size: .875rem;
-  transition: transform 160ms var(--ease-out), background-color 180ms ease;
-}
-.status-link-primary { background: var(--primary); color: var(--on-primary); }
-.status-link-secondary { background: var(--surface-2); color: var(--ink); border: 1px solid var(--line-btn); }
-@media (hover: hover) and (pointer: fine) {
-  .status-link-primary:hover, .status-link-secondary:hover { transform: translateY(-2px); }
-}
-.status-link-primary:active, .status-link-secondary:active { transform: scale(.98); }
 
 .route-loading {
   margin: auto; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 14px;

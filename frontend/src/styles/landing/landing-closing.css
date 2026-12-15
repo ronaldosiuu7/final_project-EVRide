@@ -68,7 +68,8 @@
 }
 @media (hover: hover) and (pointer: fine) {
   .landing .landing-closing-col a:hover,
-  .landing .landing-closing-col button:hover {
+  .landing .landing-closing-col button:hover,
+  .landing .landing-closing-legal-links summary:hover {
     color: var(--primary-soft-ink); text-decoration: underline; text-underline-offset: 3px;
   }
 }
@@ -87,11 +88,6 @@
 }
 .landing .landing-closing-legal > span {
   display: inline-flex; align-items: center; min-height: 44px; color: var(--text-muted);
-}
-@media (hover: hover) and (pointer: fine) {
-  .landing .landing-closing-legal-links summary:hover {
-    color: var(--primary-soft-ink); text-decoration: underline; text-underline-offset: 3px;
-  }
 }
 @media (max-width: 900px) {
   .landing .landing-closing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

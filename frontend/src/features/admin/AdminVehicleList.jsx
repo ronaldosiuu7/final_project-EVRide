@@ -1,14 +1,14 @@
 import React from 'react';
 import { formatMoney } from '../../lib/format.js';
-import { useAsync } from '../../lib/useAsync.js';
 import { AsyncSection, ToneBadge } from '../../lib/primitives.jsx';
 import { stationNameMap } from '../catalog/stationCatalog.js';
+import { useAllStations, useAllVehicles } from '../catalog/useCatalog.js';
 import { resolveStatus } from '../../lib/statusVocabulary.js';
-import { adminData } from './adminData.js';
+import AdminTable from './AdminTable.jsx';
 
 const AdminVehicleList = () => {
-  const vehiclesState = useAsync(({ signal }) => adminData.listVehicles({ signal }), []);
-  const stationsState = useAsync(({ signal }) => adminData.listStations({ signal }), []);
+  const vehiclesState = useAllVehicles();
+  const stationsState = useAllStations();
   const stations = stationsState.data ?? [];
   const stationNames = stationNameMap(stations);
 
@@ -33,39 +33,23 @@ const AdminVehicleList = () => {
         empty={<p>Chưa có xe nào.</p>}
       >
         {(vehicles) => (
-          <div className="data-table-wrapper">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>ID</th>
-                  <th>Tên xe</th>
-                  <th>Phân khúc</th>
-                  <th>Pin</th>
-                  <th>Trạng thái</th>
-                  <th>Trạm hiện tại</th>
-                  <th>Giá thuê 30 phút đầu</th>
-                  <th>Tiền cọc</th>
+          <AdminTable headers={['ID', 'Tên xe', 'Phân khúc', 'Pin', 'Trạng thái', 'Trạm hiện tại', 'Giá thuê 30 phút đầu', 'Tiền cọc']}>
+            {vehicles.map((vehicle) => {
+              const { label, tone } = resolveStatus('vehicle', vehicle.status);
+              return (
+                <tr key={vehicle.id}>
+                  <td>#{vehicle.id}</td>
+                  <td>{vehicle.name}</td>
+                  <td>{vehicle.type}</td>
+                  <td>{vehicle.battery_percent}%</td>
+                  <td><ToneBadge tone={tone}>{label}</ToneBadge></td>
+                  <td>{getStationDisplay(vehicle.current_station_id)}</td>
+                  <td>{formatMoney(vehicle.first_30_minutes_price)}</td>
+                  <td>{formatMoney(vehicle.deposit_amount)}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {vehicles.map((vehicle) => {
-                  const { label, tone } = resolveStatus('vehicle', vehicle.status);
-                  return (
-                    <tr key={vehicle.id}>
-                      <td>#{vehicle.id}</td>
-                      <td>{vehicle.name}</td>
-                      <td>{vehicle.type}</td>
-                      <td>{vehicle.battery_percent}%</td>
-                      <td><ToneBadge tone={tone}>{label}</ToneBadge></td>
-                      <td>{getStationDisplay(vehicle.current_station_id)}</td>
-                      <td>{formatMoney(vehicle.first_30_minutes_price)}</td>
-                      <td>{formatMoney(vehicle.deposit_amount)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+              );
+            })}
+          </AdminTable>
         )}
       </AsyncSection>
     </div>

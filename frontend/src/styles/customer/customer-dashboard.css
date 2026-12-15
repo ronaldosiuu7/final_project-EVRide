@@ -14,8 +14,7 @@
 .customer-app .dash-hero-sub { color: var(--muted); font-size: .9375rem; }
 .customer-app .dash-hero-main h2, .customer-app .dash-hero-main p { margin: 0; }
 .customer-app .dash-hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
-.customer-app .dash-hero .customer-secondary-link { background: var(--surface); color: var(--ink); border-color: var(--line-input); }
-.customer-app .dash-hero .btn-outline { background: var(--surface); color: var(--ink); border-color: var(--line-input); }
+.customer-app .dash-hero .customer-secondary-link, .customer-app .dash-hero .btn-outline { background: var(--surface); color: var(--ink); border-color: var(--line-input); }
 .customer-app .dash-hero.is-booking .dash-hero-main { gap: 14px; }
 .customer-app .dash-hero .customer-status-badge { padding: 7px 14px; font-size: .8125rem; }
 .customer-app .dash-hero .customer-status-badge.tone-neutral { background: var(--badge-warning-bg); color: var(--badge-warning-ink); border: 1px solid rgba(180, 83, 9, 0.2); }
@@ -25,7 +24,7 @@
   color: var(--primary); opacity: .2;
 }
 .customer-app .dash-hero-side svg { stroke-width: 1.5; }
-.customer-app .dash-live-pill {
+.customer-app .dash-live-pill, .customer-kyc-badge.is-verified {
   background: var(--badge-success-bg); color: var(--badge-success-ink);
   border: 1px solid rgba(125, 211, 168, .28);
 }
@@ -35,10 +34,6 @@
 }
 @keyframes dash-live-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 .customer-app .dash-meter { display: grid; gap: 6px; width: min(100%, 360px); }
-.customer-app .dash-meter-label {
-  display: inline-flex; align-items: center; gap: 6px;
-  color: var(--muted); font-size: .8125rem; font-weight: 700;
-}
 .customer-app .dash-countdown {
   margin-left: auto; display: grid; gap: 2px; text-align: right;
   padding: 16px 20px; border-radius: 16px; background: var(--surface-2);
@@ -95,7 +90,7 @@
 }
 .customer-app .dash-recent-row:hover { border-color: var(--line); }
 .customer-app .dash-recent-main { display: grid; flex: 1; min-width: 0; }
-.customer-app .dash-recent-main small { color: var(--muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.customer-app .dash-recent-main small, .customer-doc-number { color: var(--muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
 .customer-app .dash-recent-amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .customer-app .dash-actions { display: flex; flex-direction: column; flex: 1; width: 100%; }
 .customer-app .dash-actions a {
@@ -130,7 +125,7 @@
   border: 1px solid var(--line-btn); background: var(--surface-2);
   font-size: .8125rem; font-weight: 800; font-variant-numeric: tabular-nums;
 }
-.customer-app .kyc-steps li.is-active .kyc-step-dot { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
-.customer-app .kyc-steps li.is-done .kyc-step-dot { background: var(--primary-soft); border-color: var(--c-line-strong); color: var(--primary-soft-ink); }
+.customer-app .kyc-steps li.is-active .kyc-step-dot, .customer-app .station-map-pill.is-active, .customer-app .station-map-vehicle-tab.is-active { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.customer-app .kyc-steps li.is-done .kyc-step-dot, .rent-steps li.is-done { background: var(--primary-soft); border-color: var(--c-line-strong); color: var(--primary-soft-ink); }
 @media (max-width: 520px) { .customer-app .kyc-steps li { font-size: .75rem; gap: 6px; } }
 

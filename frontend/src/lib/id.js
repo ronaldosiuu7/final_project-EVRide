@@ -17,7 +17,3 @@ export function newRandomId(prefix) {
     : randomHex(16);
   return prefix ? `${prefix}-${id}` : id;
 }
-
-export function newIdempotencyKey() {
-  return newRandomId('idem');
-}

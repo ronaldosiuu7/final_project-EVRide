@@ -7,9 +7,9 @@ import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
 import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
-import { KpiRow, StatusBadge, WALLET_TRANSACTIONS_PAGE_SIZE } from './shared.jsx';
+import { KpiRow, ModalHead, PageHead, StatusBadge, WALLET_TRANSACTIONS_PAGE_SIZE, paginationFor } from './shared.jsx';
 import { ListShell } from './listShell.jsx';
-import { isCreditWalletTransactionType, labelForWalletTransactionStatus, labelForWalletTransactionType } from '../../lib/statusVocabulary.js';
+import { isCreditWalletTransactionType, labelForWalletTransactionType, resolveStatus } from '../../lib/statusVocabulary.js';
 import { promoDiscountLabel } from '../../lib/billing.js';
 
 const QUICK_AMOUNTS = [50000, 100000, 200000, 500000];
@@ -76,7 +76,7 @@ export default function WalletPage() {
     return tx.filter((item) => [
       String(item.id ?? ''),
       labelForWalletTransactionType(item.type) || '',
-      labelForWalletTransactionStatus(item.status) || '',
+      resolveStatus('walletTransaction', item.status).label || '',
       formatMoney(item.amount),
     ].join(' ').toLowerCase().includes(needle));
   }, [tx, search]);
@@ -111,18 +111,15 @@ export default function WalletPage() {
   const amountNum = Number(amount);
   const amountValid = topUpAmountError(amount) === null;
 
-  const totalPages = Math.max(1, Math.ceil(Number(meta.total || 0) / WALLET_TRANSACTIONS_PAGE_SIZE));
-
   const featuredPromo = promotions[0] ?? null;
 
   return (
     <div className="customer-page wal-page ev-stagger">
-      <header className="customer-page-head dash-head wal-head">
-        <div>
-          <h1>Ví &amp; giao dịch</h1>
-          <p>Quản lý số dư ví, nạp tiền nhanh và lịch sử thanh toán</p>
-        </div>
-      </header>
+      <PageHead
+        className="customer-page-head dash-head wal-head"
+        title="Ví & giao dịch"
+        sub="Quản lý số dư ví, nạp tiền nhanh và lịch sử thanh toán"
+      />
 
       {walletError && (
         <section className="customer-card wal-error-card">
@@ -266,14 +263,7 @@ export default function WalletPage() {
               text={search ? 'Thử thay đổi từ khóa hoặc bộ lọc để xem các giao dịch khác.' : 'Các giao dịch nạp tiền/thanh toán sẽ hiển thị tại đây.'}
             />
           )}
-          pagination={{
-            page,
-            totalPages,
-            total: meta.total,
-            label: 'giao dịch',
-            onPrev: () => setPage((n) => n - 1),
-            onNext: () => setPage((n) => n + 1),
-          }}
+          pagination={paginationFor(meta, WALLET_TRANSACTIONS_PAGE_SIZE, page, setPage, 'giao dịch')}
         >
           <div className="wal-table-wrap">
             <table className="wal-table">
@@ -316,15 +306,15 @@ export default function WalletPage() {
 
       <Overlay open={voucherOpen} onClose={() => setVoucherOpen(false)} label="Ưu đãi khả dụng" className="wal-modal-panel">
         <div className="wal-modal">
-          <div className="wal-modal-head">
-            <div>
-              <h2>Ưu đãi khả dụng ({promosOk ? promotions.length : '—'})</h2>
-              <p className="wal-modal-sub">Các mã khả dụng cho tài khoản của bạn.</p>
-            </div>
-            <button type="button" className="btn btn-ghost btn-icon" aria-label="Đóng" onClick={() => setVoucherOpen(false)}>
-              <Icon name="close" size={18} />
-            </button>
-          </div>
+          <ModalHead
+            className="wal-modal-head"
+            title={`Ưu đãi khả dụng (${promosOk ? promotions.length : '—'})`}
+            sub={<p className="wal-modal-sub">Các mã khả dụng cho tài khoản của bạn.</p>}
+            onClose={() => setVoucherOpen(false)}
+            closeLabel="Đóng"
+            iconSize={18}
+            closeClassName="btn btn-ghost btn-icon"
+          />
           <div className="wal-voucher-list">
             {promotions.map((promo) => (
               <div className="wal-voucher-item" key={promo.id}>

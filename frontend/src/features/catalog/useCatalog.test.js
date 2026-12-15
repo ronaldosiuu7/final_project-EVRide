@@ -1,32 +1,27 @@
 // @vitest-environment jsdom
 import { renderHook, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { api, setTransportForTests } from '../../lib/api.js';
+import { api } from '../../lib/api.js';
+import { installTransport } from '../../lib/test-utils.js';
 import {
   useAllStations,
   useAllVehicles,
   useResolvedStationNames,
+  useStationById,
+  useVehicleDetail,
   useVehicleNameMap,
 } from './useCatalog.js';
 
 // In-memory transport adapter, same seam as stationCatalog.test.js.
-const calls = [];
+let calls = [];
 let handler = () => ({ status: 200, body: { data: null } });
-
-function json(status, body) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
-}
 
 let restoreTransport;
 
 beforeAll(async () => {
-  restoreTransport = setTransportForTests(async (url, init) => {
-    calls.push({ url, init });
-    return json(...Object.values(handler(url, init)));
-  });
+  const transport = installTransport((url, init) => handler(url, init));
+  restoreTransport = transport.restore;
+  calls = transport.calls;
   handler = (url) => {
     if (url.includes('/auth/login')) {
       return { status: 200, body: { data: { access_token: 'tok', session_id: 's1', user: { id: '1', role: 'CUSTOMER' } } } };
@@ -71,6 +66,27 @@ describe('useAllStations / useAllVehicles', () => {
     expect(hook.result.current.error).toBeNull();
   });
 
+  it('passes the useAsync signal to the transport and aborts it on unmount', async () => {
+    // Hook-level {signal} lock (wave2-T5-review §2-3): hang the response body
+    // so the loader stays in flight, then unmount and observe the abort.
+    handler = () => new Response(new ReadableStream({ pull() {} }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+    const before = calls.length;
+    const hook = mount(() => useAllStations());
+    await waitFor(() => expect(calls.length).toBeGreaterThan(before));
+
+    const signal = calls[before].init?.signal;
+    expect(signal).toBeTruthy();
+    expect(signal.aborted).toBe(false);
+
+    hook.unmount();
+    expect(signal.aborted).toBe(true);
+    expect(hook.result.current.loading).toBe(true);
+    expect(hook.result.current.data).toBeNull();
+  });
+
   it('does not fetch when disabled', () => {
     const before = calls.length;
     handler = () => sweepPage([]);
@@ -86,6 +102,42 @@ describe('useAllStations / useAllVehicles', () => {
     const hook = mount(() => useAllVehicles());
 
     await waitFor(() => expect(hook.result.current.data).toEqual([{ id: 'v1', name: 'Xe 1' }]));
+  });
+});
+
+describe('useStationById / useVehicleDetail', () => {
+  it('does not fetch for a falsy id (0) on either hook', () => {
+    const before = calls.length;
+    handler = () => sweepPage([]);
+    const stationHook = mount(() => useStationById(0));
+    const vehicleHook = mount(() => useVehicleDetail(0));
+
+    expect(stationHook.result.current.loading).toBe(false);
+    expect(stationHook.result.current.data).toBeNull();
+    expect(vehicleHook.result.current.loading).toBe(false);
+    expect(vehicleHook.result.current.data).toBeNull();
+    expect(calls.slice(before)).toHaveLength(0);
+  });
+
+  it('refetches when refreshKey changes even though the id stays the same', async () => {
+    let stationName = 'Station One';
+    let refreshKey = 'r1';
+    handler = (url) => {
+      if (url.includes('/stations/')) {
+        return { status: 200, body: { data: { id: '1', name: stationName } } };
+      }
+      return sweepPage([]);
+    };
+    const hook = mount(() => useStationById('1', { refreshKey }));
+    await waitFor(() => expect(hook.result.current.data?.name).toBe('Station One'));
+    const callsBefore = calls.filter((c) => c.url.includes('/stations/1')).length;
+
+    stationName = 'Station Renamed';
+    refreshKey = 'r2';
+    hook.rerender();
+
+    await waitFor(() => expect(hook.result.current.data?.name).toBe('Station Renamed'));
+    expect(calls.filter((c) => c.url.includes('/stations/1')).length).toBeGreaterThan(callsBefore);
   });
 });
 

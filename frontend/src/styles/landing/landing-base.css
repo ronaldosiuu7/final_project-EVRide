@@ -40,9 +40,6 @@
 .landing .container { width: min(1200px, calc(100% - 48px)); margin-inline: auto; }
 .landing .section { padding-block: clamp(72px, 9vw, 128px); }
 .landing .section-tint { background: var(--surface); border-block: 1px solid var(--line-soft); }
-.landing .section-ink { background: var(--ink); color: #E2E8F0; }
-.landing .section-ink h2, .section-ink h3 { color: #fff; }
-.landing .section-ink p { color: #CBD5E1; }
 
 .landing .section-heading { max-width: 720px; margin-bottom: 44px; }
 .landing .section-heading h2 { font-size: clamp(2rem, 3.4vw, 3rem); font-weight: 800; }

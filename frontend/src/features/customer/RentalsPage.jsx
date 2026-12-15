@@ -1,20 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api.js';
-import { useAsync } from '../../lib/useAsync.js';
 import { useSubmit } from '../../lib/useSubmit.js';
 import { invalidateForEvent, useDocuments, useInvoice, useRentals, useWallet } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
-import { Overlay } from '../../lib/overlay.jsx';
 import StationMap from '../map/StationMap.jsx';
-import { directionsUrlForStation, fetchStationById, fetchStationPage, fetchVehiclesForStation, photoForVehicle, sortStationsByDistance } from '../catalog/stationCatalog.js';
-import { useAllStations } from '../catalog/useCatalog.js';
+import { directionsUrlForStation, photoForVehicle, sortStationsByDistance } from '../catalog/stationCatalog.js';
+import { useAllStations, useStationById, useStationPage, useVehicleDetail, useVehiclesForStation } from '../catalog/useCatalog.js';
 import { formatDistance, haversine, toLatLng } from '../map/mapUtils.js';
 import { BatteryMeter, Photo } from '../../lib/primitives.jsx';
-import { HoldCountdown, InvoiceSummary, StatusBadge } from './shared.jsx';
+import { ConfirmShell, HoldCountdown, InvoiceSummary, PageHead, StatusBadge } from './shared.jsx';
 import { buildQuoteBreakdown, deriveRequiredBalance, estimateFareVnd } from '../../lib/billing.js';
-import { labelForRentalStatus } from '../../lib/statusVocabulary.js';
+import { resolveStatus } from '../../lib/statusVocabulary.js';
 import { RETURN_CHECKLIST_STEPS, estimateRangeKm, formatElapsedClock, messageForRentalError, phaseForStatus, selectActiveRental, stepIndexForStatus, useLiveRideClock } from './rentalLifecycle.js';
 import { useLiveTelemetry } from './useLiveTelemetry.js';
 import { AsyncView } from './listShell.jsx';
@@ -60,11 +58,7 @@ export default function RentalsPage() {
     return () => clearInterval(timer);
   }, [rentalsQuery.reload]);
 
-  const originQuery = useAsync(
-    ({ signal }) => fetchStationById(rental?.pickup_station_id, { signal }),
-    [rental?.pickup_station_id],
-    { enabled: Boolean(rental?.pickup_station_id) },
-  );
+  const originQuery = useStationById(rental?.pickup_station_id);
   const origin = originQuery.loading ? null : originQuery.data ?? null;
   const directionsUrl = directionsUrlForStation(origin);
 
@@ -72,11 +66,7 @@ export default function RentalsPage() {
 
   // Vehicle detail (battery/model) and GPS trail are best-effort telemetry:
   // the rental contract itself carries neither, so failures render as "—".
-  const vehicleDetailQuery = useAsync(
-    ({ signal }) => api.vehicle(rental.vehicle_id, { signal }),
-    [rental?.vehicle_id],
-    { enabled: Boolean(rental?.vehicle_id) },
-  );
+  const vehicleDetailQuery = useVehicleDetail(rental?.vehicle_id);
   const vehicleDetail = vehicleDetailQuery.data ?? null;
 
   // GPS latest+trail polling lives in useLiveTelemetry (15s tick while
@@ -86,11 +76,7 @@ export default function RentalsPage() {
   });
 
   // Nearest valid return stations for the drop-off rail + return dialog.
-  const returnStationsQuery = useAsync(
-    ({ signal }) => fetchStationPage({ filter: { hasReturnSpace: true }, pageSize: 100, signal }).then((page) => page.data),
-    [],
-    { enabled: phase === 'rolling' },
-  );
+  const returnStationsQuery = useStationPage({ filter: { hasReturnSpace: true }, pageSize: 100, enabled: phase === 'rolling' });
   const nearestReturnStations = useMemo(() => {
     const withSpace = (returnStationsQuery.data ?? [])
       .filter((station) => Number(station.available_spaces ?? 0) > 0);
@@ -103,11 +89,7 @@ export default function RentalsPage() {
   }, [returnStationsQuery.data, currentPosition]);
 
   // Preselection is best-effort: a failed load just leaves the pickers manual.
-  const vehicleQuery = useAsync(
-    ({ signal }) => api.vehicle(vehicleId, { signal }),
-    [vehicleId, !rental],
-    { enabled: !rental && Boolean(vehicleId) },
-  );
+  const vehicleQuery = useVehicleDetail(vehicleId, { enabled: !rental });
   useEffect(() => {
     const data = vehicleQuery.data;
     if (data?.current_station_id) setStationId(String(data.current_station_id));
@@ -122,11 +104,7 @@ export default function RentalsPage() {
   const documentsQuery = useDocuments({ enabled: !rental });
   const walletBalance = walletQuery.data?.balance ?? null;
 
-  const stationVehiclesQuery = useAsync(
-    ({ signal }) => fetchVehiclesForStation(stationId, { signal }),
-    [stationId, !rental],
-    { enabled: !rental && Boolean(stationId) },
-  );
+  const stationVehiclesQuery = useVehiclesForStation(stationId, { enabled: !rental });
   const vehicles = stationVehiclesQuery.loading ? [] : stationVehiclesQuery.data ?? [];
 
   const targetVehicle = vehicleId || selectedVehicleId;
@@ -251,15 +229,17 @@ export default function RentalsPage() {
       )}
     >
     <div className="customer-page rent-page">
-      <header className="customer-page-head rent-head">
-        <div className="rent-head-copy">
-          <h1>Thuê xe & chuyến đi</h1>
-          <p>Theo dõi hành trình trực tiếp và hoàn tất trả xe tại trạm</p>
-        </div>
-        <Link className="btn btn-outline rent-head-support" to={supportHref}>
-          <Icon name="alert" size={16} /> Báo cáo sự cố
-        </Link>
-      </header>
+      <PageHead
+        className="customer-page-head rent-head"
+        copyClassName="rent-head-copy"
+        title="Thuê xe & chuyến đi"
+        sub="Theo dõi hành trình trực tiếp và hoàn tất trả xe tại trạm"
+        actions={(
+          <Link className="btn btn-outline rent-head-support" to={supportHref}>
+            <Icon name="alert" size={16} /> Báo cáo sự cố
+          </Link>
+        )}
+      />
       <ol className="rent-steps" aria-label="Tiến trình thuê xe">
         {['Giữ xe', 'Đang đi', 'Trả xe', 'Hóa đơn'].map((label, index) => (
           <li key={label} className={index < stepIndex ? 'is-done' : index === stepIndex ? 'is-active' : ''}>{label}</li>
@@ -508,26 +488,47 @@ export default function RentalsPage() {
       {status === 'COMPLETED' && <InvoiceView rental={rental} />}
       {(status === 'CANCELLED' || status === 'EXPIRED') && (
         <section className="rent-card">
-          <h2>{labelForRentalStatus(status)}</h2>
+          <h2>{resolveStatus('rental', status).label}</h2>
           <p className="rent-muted">Chuyến này đã kết thúc. Chọn xe khác để tiếp tục.</p>
           <Link className="rent-primary" to="/app/map">Chọn xe trên bản đồ</Link>
         </section>
       )}
 
-      <Overlay open={cancelOpen} onClose={() => setCancelOpen(false)} label="Xác nhận hủy giữ xe">
-        <div className="rent-confirm">
-          <h2>Hủy lượt giữ xe?</h2>
-          <p>Lượt giữ sẽ bị hủy và xe quay lại danh sách có thể thuê.</p>
-          <div className="rent-inline-actions">
+      <ConfirmShell
+        open={cancelOpen}
+        onClose={() => setCancelOpen(false)}
+        label="Xác nhận hủy giữ xe"
+        title="Hủy lượt giữ xe?"
+        actions={(
+          <>
             <button type="button" className="rent-secondary" onClick={() => setCancelOpen(false)}>Giữ lại</button>
             <button type="button" className="rent-primary" onClick={cancel} disabled={cancelForm.busy}>{cancelForm.busy ? 'Đang hủy…' : 'Xác nhận hủy'}</button>
-          </div>
-        </div>
-      </Overlay>
+          </>
+        )}
+      >
+        <p>Lượt giữ sẽ bị hủy và xe quay lại danh sách có thể thuê.</p>
+      </ConfirmShell>
 
-      <Overlay open={returnConfirmOpen} onClose={() => setReturnConfirmOpen(false)} label="Xác nhận trả xe tại trạm">
-        <div className="rent-confirm rent-return-dialog">
-          <h2>Xác nhận trả xe tại trạm</h2>
+      <ConfirmShell
+        open={returnConfirmOpen}
+        onClose={() => setReturnConfirmOpen(false)}
+        label="Xác nhận trả xe tại trạm"
+        title="Xác nhận trả xe tại trạm"
+        className="rent-return-dialog"
+        actions={(
+          <>
+            <button type="button" className="rent-secondary" onClick={() => setReturnConfirmOpen(false)}>Để sau</button>
+            <button
+              type="button"
+              className="rent-primary"
+              disabled={!confirmStation || !checklistDone}
+              onClick={confirmReturnStation}
+            >
+              Xác nhận trạm trả & xem báo giá
+            </button>
+          </>
+        )}
+      >
           <dl className="rent-return-summary">
             <div><dt>Thời gian chuyến đi</dt><dd>{elapsedClock ?? '—'}</dd></div>
             <div><dt>Tạm tính</dt><dd>{estimatedFare != null ? formatMoney(estimatedFare) : '—'}</dd></div>
@@ -559,19 +560,7 @@ export default function RentalsPage() {
               ? 'Đã hoàn thành quy trình trả xe tại trạm.'
               : 'Hãy tick đủ 3 bước trong “Quy trình trả xe tại trạm” trước khi tiếp tục.'}
           </p>
-          <div className="rent-inline-actions">
-            <button type="button" className="rent-secondary" onClick={() => setReturnConfirmOpen(false)}>Để sau</button>
-            <button
-              type="button"
-              className="rent-primary"
-              disabled={!confirmStation || !checklistDone}
-              onClick={confirmReturnStation}
-            >
-              Xác nhận trạm trả & xem báo giá
-            </button>
-          </div>
-        </div>
-      </Overlay>
+      </ConfirmShell>
 
       {returnOpen && rental && (
         <ReturnFlow rental={rental} onQuote={rentalsQuery.reload} initialStationId={returnStationId} stations={returnStationsQuery.data ?? []} />

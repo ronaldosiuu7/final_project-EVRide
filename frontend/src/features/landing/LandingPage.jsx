@@ -27,7 +27,7 @@ import { LandingClosingFooter } from './ClosingFooter.jsx';
 import { PricingSection } from './PricingSection.jsx';
 import { PromotionsSection } from './PromotionsSection.jsx';
 import { FaqSection } from './FaqSection.jsx';
-import { useLandingVehicles } from './useLandingVehicles.js';
+import { useLandingCatalog } from '../catalog/useCatalog.js';
 
 export default function LandingPage() {
   const [stationId, setStationId] = useState(null);
@@ -39,7 +39,7 @@ export default function LandingPage() {
     catalogStations,
     stationNames,
     reloadVehicles,
-  } = useLandingVehicles();
+  } = useLandingCatalog();
 
   useReveal();
 

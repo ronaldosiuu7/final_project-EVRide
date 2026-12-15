@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { setTransportForTests } from './api.js';
+import { installTransport, jsonResponse } from './test-utils.js';
 import { AuthProvider, useAuth } from './auth.jsx';
 import NoticeToast from './NoticeToast.jsx';
 
@@ -20,10 +20,7 @@ describe('NoticeToast (single global notice surface)', () => {
 
   beforeAll(() => {
     localStorage.clear();
-    restoreTransport = setTransportForTests(async () => new Response(
-      JSON.stringify({ data: null }),
-      { status: 200, headers: { 'content-type': 'application/json' } },
-    ));
+    restoreTransport = installTransport(async () => jsonResponse(200, { data: null })).restore;
   });
 
   afterAll(() => restoreTransport());

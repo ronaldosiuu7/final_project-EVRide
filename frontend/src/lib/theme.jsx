@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from './icons.jsx';
 
-export const THEME_STORAGE_KEY = 'evride-theme';
+const THEME_STORAGE_KEY = 'evride-theme';
 const THEMES = ['light', 'dark', 'system'];
 const NEXT_THEME = { light: 'dark', dark: 'system', system: 'light' };
 const NEXT_LABEL = { light: 'Chuyển sang giao diện tối', dark: 'Chuyển sang giao diện hệ thống', system: 'Chuyển sang giao diện sáng' };

@@ -87,28 +87,12 @@ export function resolveStatus(domain, status) {
   return { label: entry?.label ?? status, tone: entry?.tone || 'neutral' };
 }
 
-export function labelForRentalStatus(status) {
-  return RENTAL_STATUSES[status]?.label ?? status;
-}
-
-export function labelForWalletTransactionStatus(status) {
-  return WALLET_TRANSACTION_STATUSES[status]?.label ?? status;
-}
-
 export function labelForWalletTransactionType(type) {
   return WALLET_TRANSACTION_TYPE_LABELS[type] ?? type;
 }
 
 export function isCreditWalletTransactionType(type) {
   return WALLET_CREDIT_TYPES.has(type);
-}
-
-export function labelForTicketStatus(status) {
-  return TICKET_STATUSES[status]?.label ?? status;
-}
-
-export function labelForDocumentStatus(status) {
-  return DOCUMENT_STATUSES[status]?.label ?? status;
 }
 
 export function labelForDocumentType(type) {

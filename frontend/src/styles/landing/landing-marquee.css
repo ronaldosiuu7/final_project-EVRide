@@ -59,7 +59,7 @@
 .landing .vehicles-marquee-card .card-title,
 .landing .stations-marquee-card .card-title { font-size: 1rem; }
 .landing .vehicles-marquee-card .card-subline { font-size: .75rem; }
-.landing .vehicles-marquee-card .card-subline span {
+.landing .vehicles-marquee-card .card-subline span, .landing .nav-user span {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .landing .vehicles-marquee-card .card-footer,

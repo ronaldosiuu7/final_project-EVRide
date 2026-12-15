@@ -26,10 +26,6 @@ function writeMeta(patch) {
   try { localStorage.setItem(SESSION_KEY, JSON.stringify({ ...readMeta(), ...patch })); } catch { /* storage disabled */ }
 }
 
-function randomEpoch() {
-  return newRandomId('epoch');
-}
-
 export function getSnapshot() {
   return { status: state.status, user: state.user, sessionId: state.sessionId, epoch: state.epoch };
 }
@@ -130,7 +126,7 @@ export function applyGrant(grant, broadcast = true) {
   state.accessToken = grant.access_token;
   state.sessionId = grant.session_id || state.sessionId || null;
   state.user = grant.user || state.user || null;
-  state.epoch = state.epoch || readMeta().epoch || randomEpoch();
+  state.epoch = state.epoch || readMeta().epoch || newRandomId('epoch');
   state.status = 'authenticated';
   // Intents belong to the previous account: a different account signing in
   // (directly, or adopted here with no prior user) must never reuse them.

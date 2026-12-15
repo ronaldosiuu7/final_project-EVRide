@@ -9,7 +9,7 @@
 /* Shared buttons — same radii, shadow and tactile response everywhere. */
 .btn, .customer-save, .wal-primary, .wal-pagination button, .hist-primary,
 .rent-primary, .rent-secondary, .rent-direction, .customer-doc-actions button,
-.nav-account-toggle, .support-error-actions button, .support-sources button,
+.support-error-actions button, .support-sources button,
 .support-quick button, .support-chat-form button, .customer-logout {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   min-height: 44px; padding: 9px 16px; border-radius: var(--radius-sm);
@@ -25,17 +25,25 @@
   transform: scale(.98);
 }
 .btn:disabled, .customer-save:disabled, .wal-primary:disabled, .hist-primary:disabled,
-.rent-primary:disabled, .support-chat-form button:disabled { opacity: .55; cursor: not-allowed; }
+.rent-primary:disabled, .rent-secondary:disabled, .support-chat-form button:disabled { opacity: .55; cursor: not-allowed; }
 
-.btn-primary, .customer-save, .wal-primary, .hist-primary, .rent-primary {
+.btn-primary, .customer-save, .wal-primary, .hist-primary, .rent-primary, .btn-teal {
   background: var(--primary); color: var(--on-primary); border: 1px solid transparent;
 }
-.btn-teal { background: var(--primary); color: var(--on-primary); border: 1px solid transparent; }
 .btn-outline, .rent-secondary { background: var(--surface); color: var(--ink); border: 1px solid var(--line-btn); }
 .btn-ghost { background: transparent; color: var(--ink); border: 1px solid transparent; }
 .btn-icon { min-width: 44px; min-height: 44px; padding: 0; }
-.btn-block { width: 100%; }
 .btn-sm { min-height: 44px; padding: 8px 14px; font-size: .8125rem; }
+
+/* Shared link buttons (customer secondary + status page links). */
+.customer-secondary-link, .status-link-primary, .status-link-secondary {
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 44px; padding: 10px 16px; border-radius: 12px;
+  text-decoration: none; font-weight: 700; font-size: .875rem;
+  transition: transform 160ms var(--ease-out), background-color 180ms ease;
+}
+.status-link-primary { background: var(--primary); color: var(--on-primary); }
+.customer-secondary-link, .status-link-secondary { background: var(--surface-2); color: var(--ink); border: 1px solid var(--line-btn); }
 
 /* Shared badges. */
 .badge, .customer-status-badge {
@@ -54,18 +62,22 @@
 .form-field, .customer-form-field, .support-form label { display: grid; gap: 7px; }
 .form-label, .customer-form-field label { font-size: .8125rem; font-weight: 700; color: var(--ink-soft); }
 .form-input, .customer-form-field input, .customer-form-field select,
-.support-form input, .support-form select, .support-form textarea {
+.support-form input, .support-form select, .support-form textarea, .customer-app .wal-amount-field input {
   width: 100%; min-height: 46px; padding: 10px 12px;
   border: 1px solid var(--line-input); border-radius: var(--radius-sm);
   background: var(--surface); color: var(--ink); font: inherit;
   transition: border-color 180ms ease, box-shadow 180ms ease;
 }
-.form-input:focus, .customer-form-field input:focus, .support-form input:focus {
+.form-input:focus, .customer-form-field input:focus, .support-form input:focus, .customer-app .wal-amount-field input:focus, .customer-app .wal-search:focus, .customer-app .hist-month-select:focus {
   border-color: var(--primary-mid); box-shadow: 0 0 0 3px var(--focus-ring); outline: none;
 }
+/* Search inputs (public map + customer station map) share one treatment. */
+.ev-search-input input, .customer-app .station-map-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: .9375rem; }
+.ev-search-input:focus-within, .customer-app .station-map-search:focus-within { border-color: var(--primary-mid); box-shadow: 0 0 0 3px var(--focus-ring); }
+.rent-return-list span:first-child, .customer-app .rent-vehicle-copy, .customer-app .rent-nearest-main, .overlay .rent-return-station span, .ev-vehicle-info { display: grid; gap: 2px; min-width: 0; }
 .form-input[aria-invalid='true'], .customer-form-field input[aria-invalid='true'] { border-color: var(--danger); }
 .form-error, .customer-field-error { font-size: .75rem; color: var(--danger); }
-.form-alert, .wal-alert, .rent-alert, .customer-alert {
+.form-alert, .wal-alert, .rent-alert {
   padding: 12px 14px; border-radius: var(--radius-sm);
   background: var(--alert-bg); border: 1px solid var(--alert-line); color: var(--alert-ink); font-size: .875rem;
 }
@@ -81,7 +93,7 @@
 .state-icon-error { background: var(--alert-bg); color: var(--alert-ink); }
 .state-title { font-family: var(--font-display); font-weight: 800; font-size: 1.0625rem; }
 .state-text { color: var(--muted); font-size: .875rem; max-width: 46ch; }
-.skeleton-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.skeleton-grid, .price-grid, .landing .values-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
 .skeleton-card { padding: 18px; min-height: 300px; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--line-soft); }
 .skeleton-media, .skeleton-line { border-radius: 10px; background: var(--surface-3); }
 .skeleton-media { height: 170px; }
@@ -111,14 +123,16 @@
 .ev-stagger > *:nth-child(10) { animation-delay: 360ms; }
 
 @media (hover: hover) and (pointer: fine) {
-  .btn-primary:hover:not(:disabled), .customer-save:hover:not(:disabled), .wal-primary:hover:not(:disabled), .hist-primary:hover:not(:disabled), .rent-primary:hover:not(:disabled) { background: var(--primary-hover); color: var(--on-primary-hover); }
-  .btn-teal:hover:not(:disabled) { background: var(--primary-hover); color: var(--on-primary-hover); }
-  .customer-primary-link:hover,
+  .btn-primary:hover:not(:disabled), .customer-save:hover:not(:disabled), .wal-primary:hover:not(:disabled), .hist-primary:hover:not(:disabled), .rent-primary:hover:not(:disabled), .btn-teal:hover:not(:disabled) { background: var(--primary-hover); color: var(--on-primary-hover); }
   .rent-direction:hover,
   .ev-direction:hover,
   .ev-vehicle button:hover:not(:disabled) { background: var(--primary-hover); color: var(--on-primary-hover); }
   .btn-outline:hover:not(:disabled), .rent-secondary:hover:not(:disabled) { border-color: var(--primary-mid); color: var(--primary); }
   .btn-ghost:hover:not(:disabled) { background: var(--surface-3); }
+  .customer-secondary-link:hover, .status-link-primary:hover, .status-link-secondary:hover { transform: translateY(-2px); }
+}
+.customer-secondary-link:active, .status-link-primary:active, .status-link-secondary:active {
+  transform: scale(.98);
 }
 
 /* Photo primitive (shared by landing cards and customer vehicle photos). */

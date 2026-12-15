@@ -50,10 +50,7 @@
 [data-theme='dark'] .customer-app .dash-hero { color: #fff; }
 [data-theme='dark'] .customer-app .dash-hero h2 { color: #fff; }
 [data-theme='dark'] .customer-app .dash-hero-sub,
-[data-theme='dark'] .customer-app .dash-meter-label,
 [data-theme='dark'] .customer-app .dash-countdown span { color: var(--c-on-dark); }
-[data-theme='dark'] .customer-app .dash-hero .customer-secondary-link,
-[data-theme='dark'] .customer-app .dash-hero .btn-outline { background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.35); }
 [data-theme='dark'] .customer-app .dash-hero-side { color: rgba(255,255,255,.35); opacity: .85; }
 [data-theme='dark'] .customer-app .dash-countdown { background: rgba(255,255,255,.14); }
 [data-theme='dark'] .customer-app .dash-countdown.is-urgent strong { color: #FDBA74; }
@@ -183,22 +180,6 @@
 }
 .customer-card h2 { font-size: 1.125rem; font-weight: 800; }
 .customer-card p { color: var(--muted); font-size: .9375rem; }
-.customer-card-icon {
-  display: grid; place-items: center; width: 52px; height: 52px;
-  border-radius: 16px; background: var(--primary-soft); color: var(--primary);
-}
-.customer-primary-link, .customer-secondary-link {
-  display: inline-flex; align-items: center; gap: 8px;
-  min-height: 44px; padding: 10px 16px; border-radius: 12px;
-  text-decoration: none; font-weight: 700; font-size: .875rem;
-  transition: transform 160ms var(--ease-out), background-color 180ms ease;
-}
-.customer-primary-link { background: var(--primary); color: var(--on-primary); }
-.customer-secondary-link { background: var(--surface-2); color: var(--ink); border: 1px solid var(--line-btn); }
-@media (hover: hover) and (pointer: fine) {
-  .customer-primary-link:hover, .customer-secondary-link:hover { transform: translateY(-2px); }
-}
-.customer-primary-link:active, .customer-secondary-link:active { transform: scale(.98); }
 /* Session restore loading moved to status.css (.route-loading). */
 .customer-skel-nav { display: grid; gap: 4px; }
 .customer-skel-bar { display: block; height: 44px; border-radius: 12px; background: rgba(255, 255, 255, .07); }

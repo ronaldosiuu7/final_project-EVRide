@@ -1,14 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { api } from '../../lib/api.js';
-import { useAsync } from '../../lib/useAsync.js';
-import { formatMoney } from '../../lib/format.js';
+import React from 'react';
 import { Icon } from '../../lib/icons.jsx';
-import { useAuth } from '../../lib/auth.jsx';
-import { AsyncSection, BatteryMeter, EmptyState, ErrorState, LOW_BATTERY_PERCENT, Skeleton } from '../../lib/primitives.jsx';
-import { FaqSourcePanel, faqSourceIdFromUrl } from '../../lib/faqSource.jsx';
-import { RollingText, SectionHeading } from './ui.jsx';
-import { deriveFareEstimate } from '../../lib/billing.js';
+import { LOW_BATTERY_PERCENT } from '../../lib/primitives.jsx';
 
 const VALUES = [
   { icon: 'battery', title: 'Không lo sạc pin', text: `Phần trăm pin hiện trên từng xe trước khi giữ. Xe pin dưới ${LOW_BATTERY_PERCENT}% được đánh dấu cảnh báo rõ ràng.` },

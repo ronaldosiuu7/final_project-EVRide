@@ -4,11 +4,11 @@
 .customer-app .dash-hero.is-incident { background: #7F1D1D; }
 .customer-app .dash-hero.is-incident h2 { color: #fff; }
 .customer-app .dash-hero.is-incident .dash-hero-sub,
-.customer-app .dash-hero.is-incident .dash-meter-label,
 .customer-app .dash-hero.is-incident .dash-countdown span { color: rgba(255,255,255,.82); }
 .customer-app .dash-hero.is-incident .dash-countdown { background: rgba(255,255,255,.14); }
 .customer-app .dash-hero.is-incident .customer-secondary-link,
-.customer-app .dash-hero.is-incident .btn-outline { background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.35); }
+.customer-app .dash-hero.is-incident .btn-outline, [data-theme='dark'] .customer-app .dash-hero .customer-secondary-link,
+[data-theme='dark'] .customer-app .dash-hero .btn-outline { background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.35); }
 .customer-app .rent-incident-card { border-color: var(--alert-line); background: var(--alert-bg); }
 .customer-app .rent-incident-card .customer-status-badge { justify-self: start; }
 .customer-app .customer-doc-rejected {

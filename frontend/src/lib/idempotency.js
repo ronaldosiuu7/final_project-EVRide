@@ -5,14 +5,11 @@
 // account change / sign-out / superseded refresh, so a previous account's
 // keys can never be replayed by the next account in this tab.
 
-import { newIdempotencyKey } from './id.js';
+import { newRandomId } from './id.js';
 import { stableStringify } from './fetchHelpers.js';
 import { onSessionReset } from './session.js';
 import { request } from './transport.js';
 
-// Idempotency ownership: the module holds intent -> {key, fingerprint}.
-// Same scope + same payload reuses the key (safe retry); a changed payload rotates it;
-// success clears the intent so the next action starts fresh.
 const IDEM_PREFIX = 'evride:idem:';
 const intentMemory = new Map();
 
@@ -46,7 +43,7 @@ function keyForIntent(scope, payload) {
   const fingerprint = stableStringify(payload ?? {});
   const existing = intentGet(scope);
   if (existing?.key && existing.fingerprint === fingerprint) return existing.key;
-  const key = newIdempotencyKey();
+  const key = newRandomId('idem');
   intentSet(scope, { key, fingerprint });
   return key;
 }

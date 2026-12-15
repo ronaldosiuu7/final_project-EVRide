@@ -8,7 +8,7 @@
   .landing .hero-inner { grid-template-columns: 1fr; }
   /* Tablet crop centers the cloud bank behind the copy column, so the
      scrim plateau extends further right before tapering over the station. */
-  .landing .grid-cards, .landing .skeleton-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .landing .skeleton-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .landing .vehicles-marquee-card.card,
   .landing .stations-marquee-card.card { width: 256px; }
   .landing .promo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -19,7 +19,7 @@
   /* Narrow crop: keep the solar station (right half of the artwork) in frame. */
   .landing .hero-bg-photo img { object-position: 72% center; }
   .landing .hero-title { font-size: clamp(2.25rem, 9vw, 3.25rem); }
-  .landing .grid-cards, .landing .skeleton-grid, .landing .price-grid, .landing .promo-grid { grid-template-columns: 1fr; }
+  .landing .skeleton-grid, .landing .price-grid, .landing .promo-grid { grid-template-columns: 1fr; }
   .landing .vehicles-marquee-card.card,
   .landing .stations-marquee-card.card { width: min(78vw, 288px); }
   .landing .faq-layout { grid-template-columns: 1fr; }
@@ -54,8 +54,6 @@
   .landing .shimmer::after { animation: none; }
   .landing .card::after { opacity: 0 !important; }
   .landing .card:hover .photo img { transform: none !important; }
-  .landing .grid-cards > .is-expanding-item,
-  .landing .grid-cards > .is-collapsing-item,
   .landing .faq-list > .is-expanding-item,
   .landing .faq-list > .is-collapsing-item { animation: none !important; opacity: 1 !important; transform: none !important; }
   .landing .section-more-btn svg { transition: none !important; }

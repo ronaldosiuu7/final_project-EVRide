@@ -2,13 +2,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { useAsync } from './useAsync.js';
-
-function deferred() {
-  let resolve;
-  let reject;
-  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
-  return { promise, resolve, reject };
-}
+import { createDeferred } from './test-utils.js';
 
 describe('useAsync', () => {
   it('runs on mount and unwraps an envelope payload into data and meta', async () => {
@@ -46,7 +40,7 @@ describe('useAsync', () => {
   });
 
   it('keeps previous data while reloading and after a failed reload', async () => {
-    const runs = [deferred(), deferred()];
+    const runs = [createDeferred(), createDeferred()];
     let call = 0;
     const { result } = renderHook(() => useAsync(() => runs[call++].promise, []));
     await act(async () => { runs[0].resolve('first'); });
@@ -64,7 +58,7 @@ describe('useAsync', () => {
   });
 
   it('aborts the previous run on reload and drops its late resolution', async () => {
-    const runs = [deferred(), deferred()];
+    const runs = [createDeferred(), createDeferred()];
     const signals = [];
     let call = 0;
     const { result } = renderHook(() => useAsync(({ signal }) => {
@@ -83,7 +77,7 @@ describe('useAsync', () => {
   });
 
   it('does not surface AbortError from a superseded run', async () => {
-    const runs = [deferred(), deferred()];
+    const runs = [createDeferred(), createDeferred()];
     let call = 0;
     const { result } = renderHook(() => useAsync(() => runs[call++].promise, []));
     act(() => { result.current.reload(); });
@@ -98,7 +92,7 @@ describe('useAsync', () => {
   });
 
   it('runs only the latest loader when deps change', async () => {
-    const runs = [deferred(), deferred()];
+    const runs = [createDeferred(), createDeferred()];
     const seenDeps = [];
     let call = 0;
     const { result, rerender } = renderHook(
@@ -117,7 +111,7 @@ describe('useAsync', () => {
   });
 
   it('does not run while disabled, runs when enabled, and aborts when disabled mid-flight', async () => {
-    const runs = [deferred(), deferred()];
+    const runs = [createDeferred(), createDeferred()];
     const signals = [];
     let call = 0;
     const loader = vi.fn(({ signal }) => {
@@ -149,7 +143,7 @@ describe('useAsync', () => {
   });
 
   it('reload() promise never rejects and resolves immediately when superseded', async () => {
-    const runs = [deferred(), deferred(), deferred()];
+    const runs = [createDeferred(), createDeferred(), createDeferred()];
     let call = 0;
     const { result } = renderHook(() => useAsync(() => runs[call++].promise, []));
 
@@ -165,7 +159,7 @@ describe('useAsync', () => {
   });
 
   it('aborts on unmount without further state updates', async () => {
-    const run = deferred();
+    const run = createDeferred();
     let signal;
     const { result, unmount } = renderHook(() => useAsync(({ signal: s }) => {
       signal = s;
@@ -179,7 +173,7 @@ describe('useAsync', () => {
   });
 
   it('keeps data and meta on refetch, including after a failed reload', async () => {
-    const runs = [deferred(), deferred()];
+    const runs = [createDeferred(), createDeferred()];
     let call = 0;
     const loader = () => runs[call++].promise;
     const { result, rerender } = renderHook(() => useAsync(loader, []));
@@ -205,7 +199,7 @@ describe('useAsync', () => {
   });
 
   it('keeps retained data across a dep change until the new run settles', async () => {
-    const runs = [deferred(), deferred()];
+    const runs = [createDeferred(), createDeferred()];
     let call = 0;
     const { result, rerender } = renderHook(
       ({ dep }) => useAsync(() => runs[call++].promise, [dep]),

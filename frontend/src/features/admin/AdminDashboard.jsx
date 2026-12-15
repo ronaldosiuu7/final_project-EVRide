@@ -5,6 +5,8 @@ import { useAsync } from '../../lib/useAsync.js';
 import { ToneBadge } from '../../lib/primitives.jsx';
 import { labelForVehicleStatus, resolveStatus } from '../../lib/statusVocabulary.js';
 import { adminData, deriveAdminOverview } from './adminData.js';
+import AdminTable from './AdminTable.jsx';
+import { useAllStations, useAllVehicles } from '../catalog/useCatalog.js';
 
 // Per-section async state: one failing source shows its own error + retry
 // in its section instead of blanking the whole dashboard (the former
@@ -30,8 +32,8 @@ function SectionState({ query, label, children }) {
 }
 
 const AdminDashboard = () => {
-  const stationsState = useAsync(({ signal }) => adminData.listStations({ signal }), []);
-  const vehiclesState = useAsync(({ signal }) => adminData.listVehicles({ signal }), []);
+  const stationsState = useAllStations();
+  const vehiclesState = useAllVehicles();
   const revenueState = useAsync(({ signal }) => adminData.revenue({ signal }), []);
   const ticketsState = useAsync(({ signal }) => adminData.recentTickets({ signal }), []);
 
@@ -86,67 +88,42 @@ const AdminDashboard = () => {
 
       <h3 className="admin-section-title">Trạm sắp đầy chỗ đỗ</h3>
       <SectionState query={stationsState} label="Đang tải trạm sắp đầy">
-        <div className="data-table-wrapper">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>ID Trạm</th>
-                <th>Tên trạm</th>
-                <th>Sức chứa</th>
-                <th>Chỗ trống</th>
-              </tr>
-            </thead>
-            <tbody>
-              {overview.nearFullStations.map((station) => (
-                <tr key={station.id}>
-                  <td>#{station.id}</td>
-                  <td>{station.name}</td>
-                  <td>{station.capacity}</td>
-                  <td>
-                    <span className="badge badge-warning">{station.available_spaces} chỗ</span>
-                  </td>
-                </tr>
-              ))}
-              {overview.nearFullStations.length === 0 && (
-                <tr><td colSpan="4">Không có trạm nào sắp đầy.</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <AdminTable headers={['ID Trạm', 'Tên trạm', 'Sức chứa', 'Chỗ trống']}>
+          {overview.nearFullStations.map((station) => (
+            <tr key={station.id}>
+              <td>#{station.id}</td>
+              <td>{station.name}</td>
+              <td>{station.capacity}</td>
+              <td>
+                <span className="badge badge-warning">{station.available_spaces} chỗ</span>
+              </td>
+            </tr>
+          ))}
+          {overview.nearFullStations.length === 0 && (
+            <tr><td colSpan="4">Không có trạm nào sắp đầy.</td></tr>
+          )}
+        </AdminTable>
       </SectionState>
 
       <h3 className="admin-section-title">Sự cố gần đây</h3>
       <SectionState query={ticketsState} label="Đang tải sự cố gần đây">
-        <div className="data-table-wrapper">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Mã phiếu</th>
-                <th>Mã chuyến thuê</th>
-                <th>Tiêu đề</th>
-                <th>Trạng thái</th>
-                <th>Thời gian tạo</th>
+        <AdminTable headers={['Mã phiếu', 'Mã chuyến thuê', 'Tiêu đề', 'Trạng thái', 'Thời gian tạo']}>
+          {(ticketsState.data ?? []).map((ticket) => {
+            const { label, tone } = resolveStatus('ticket', ticket.status);
+            return (
+              <tr key={ticket.id}>
+                <td>#{ticket.id}</td>
+                <td>#{ticket.rental_id}</td>
+                <td>{ticket.title}</td>
+                <td><ToneBadge tone={tone}>{label}</ToneBadge></td>
+                <td>{formatDateTime(ticket.created_at)}</td>
               </tr>
-            </thead>
-            <tbody>
-              {(ticketsState.data ?? []).map((ticket) => {
-                const { label, tone } = resolveStatus('ticket', ticket.status);
-                return (
-                  <tr key={ticket.id}>
-                    <td>#{ticket.id}</td>
-                    <td>#{ticket.rental_id}</td>
-                    <td>{ticket.title}</td>
-                    <td><ToneBadge tone={tone}>{label}</ToneBadge></td>
-                    <td>{formatDateTime(ticket.created_at)}</td>
-                  </tr>
-                );
-              })}
-              {(ticketsState.data ?? []).length === 0 && (
-                <tr><td colSpan="5">Chưa có sự cố nào.</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+            );
+          })}
+          {(ticketsState.data ?? []).length === 0 && (
+            <tr><td colSpan="5">Chưa có sự cố nào.</td></tr>
+          )}
+        </AdminTable>
       </SectionState>
     </div>
   );

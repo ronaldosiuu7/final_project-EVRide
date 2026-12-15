@@ -13,8 +13,8 @@ import { formatMoney } from './format.js';
 // pass an already-whole minute count. The fare formula itself lives once,
 // in deriveFare.
 
-export const FIRST_BLOCK_MINUTES = 30;
-export const FIRST_BLOCK_SECONDS = FIRST_BLOCK_MINUTES * 60;
+const FIRST_BLOCK_MINUTES = 30;
+const FIRST_BLOCK_SECONDS = FIRST_BLOCK_MINUTES * 60;
 
 function money(value) {
   const num = Number(value);

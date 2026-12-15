@@ -2,6 +2,8 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { cardPointerFx } from '../../lib/pointerFx.js';
+import { Icon } from '../../lib/icons.jsx';
+import { Overlay } from '../../lib/overlay.jsx';
 import { useHoldCountdown } from './rentalLifecycle.js';
 import { resolveStatus } from '../../lib/statusVocabulary.js';
 
@@ -25,6 +27,23 @@ export function kycStage(documents) {
   const verified = documents.some((doc) => doc?.verified_status === 'VERIFIED');
   const pending = !verified && documents.some((doc) => doc?.verified_status === 'PENDING');
   return { state: verified ? 'verified' : pending ? 'pending' : 'none', verified, pending };
+}
+
+// Display-name fallbacks shared by the history/overview surfaces: snapshot
+// name first, then the catalog name map, then the raw id (station form keeps
+// the `#id` / dash conventions those pages already rendered).
+export function vehicleLabel(item, vehicleNames) {
+  return item?.vehicle_name || vehicleNames?.[String(item?.vehicle_id)] || item?.vehicle_id;
+}
+
+export function stationLabel(id, stationNames) {
+  return id ? stationNames?.[String(id)] || `#${id}` : '—';
+}
+
+export function clampedBatteryPercent(value) {
+  if (value == null) return null;
+  const pct = Number(value);
+  return Number.isFinite(pct) ? Math.min(100, Math.max(0, Math.round(pct))) : null;
 }
 
 // Per-list page sizes (all 10 today, kept per list so one list can change
@@ -144,6 +163,65 @@ export function HoldCountdown({ expiresAt, onExpired, variant = 'card' }) {
       <strong role="timer" aria-live="polite">{label}</strong>
     </div>
   );
+}
+
+// Frame-only shells (Wave 3): presentation wrappers shared by the customer
+// pages. They own no state, no submit handler and no fetch — form values,
+// busy/fieldErrors and every mutation stay in the page that calls them, and
+// the rendered DOM/class output matches the hand-written markup they replace.
+export function ModalHead({ title, sub = null, onClose, closeLabel = 'Đóng', iconSize = 19, className = 'modal-head', closeClassName = 'btn btn-icon btn-ghost' }) {
+  const heading = (
+    <>
+      <h2>{title}</h2>
+      {sub}
+    </>
+  );
+  return (
+    <div className={className}>
+      {sub ? <div>{heading}</div> : heading}
+      <button type="button" className={closeClassName} onClick={onClose} aria-label={closeLabel}>
+        <Icon name="close" size={iconSize} />
+      </button>
+    </div>
+  );
+}
+
+export function ConfirmShell({ open, onClose, label, title, className = '', children, actions }) {
+  return (
+    <Overlay open={open} onClose={onClose} label={label}>
+      <div className={`rent-confirm${className ? ` ${className}` : ''}`}>
+        <h2>{title}</h2>
+        {children}
+        <div className="rent-inline-actions">{actions}</div>
+      </div>
+    </Overlay>
+  );
+}
+
+export function PageHead({ title, sub = null, className = 'customer-page-head', copyClassName = undefined, bare = false, actions = null }) {
+  const heading = (
+    <>
+      <h1>{title}</h1>
+      {sub && <p>{sub}</p>}
+    </>
+  );
+  return (
+    <header className={className}>
+      {bare ? heading : <div className={copyClassName}>{heading}</div>}
+      {actions}
+    </header>
+  );
+}
+
+export function paginationFor(meta, pageSize, page, setPage, label) {
+  return {
+    page,
+    totalPages: Math.max(1, Math.ceil(Number(meta?.total || 0) / pageSize)),
+    total: meta?.total,
+    label,
+    onPrev: () => setPage((n) => n - 1),
+    onNext: () => setPage((n) => n + 1),
+  };
 }
 
 // Completed-rental invoice panel. The rentals surface shows line-by-line

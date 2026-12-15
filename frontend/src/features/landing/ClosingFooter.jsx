@@ -1,14 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../../lib/api.js';
-import { useAsync } from '../../lib/useAsync.js';
-import { formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { useAuth } from '../../lib/auth.jsx';
-import { AsyncSection, BatteryMeter, EmptyState, ErrorState, LOW_BATTERY_PERCENT, Skeleton } from '../../lib/primitives.jsx';
-import { FaqSourcePanel, faqSourceIdFromUrl } from '../../lib/faqSource.jsx';
-import { RollingText, SectionHeading } from './ui.jsx';
-import { deriveFareEstimate } from '../../lib/billing.js';
+import { RollingText } from './ui.jsx';
 
 // Unified closing CTA + footer over one shared halftone backdrop
 // (.landing-closing-shell). Interface: no props — it reads auth state via
