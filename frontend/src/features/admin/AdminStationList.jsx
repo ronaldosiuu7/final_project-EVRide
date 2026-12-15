@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, FilterBar, Pagination, SelectField, TextField } from '../../components/ui';
-import StationMap from '../../components/maps/StationMap.jsx';
+import StationMap from '../map/StationMap.jsx';
 import { useAuth } from '../../lib/auth.jsx';
 import { useDebouncedValue } from '../../lib/hooks.js';
 import { AsyncSection, ToneBadge, formatStationOperatingHours } from '../../lib/primitives.jsx';

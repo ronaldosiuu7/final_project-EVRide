@@ -69,6 +69,13 @@ const VEHICLE_STATUSES = {
   INCIDENT_PENDING: { label: 'Sự cố chờ xử lý', tone: 'danger' },
 };
 
+// Station (develop stationStatus config, admin-identical labels/tones;
+// previously a local map in AdminStationList pending this lib domain).
+const STATION_STATUSES = {
+  ACTIVE: { label: 'Đang hoạt động', tone: 'success' },
+  INACTIVE: { label: 'Ngừng hoạt động', tone: 'danger' },
+};
+
 const DOCUMENT_TYPE_LABELS = Object.fromEntries(DOCUMENT_TYPES.map((type) => [type.value, type.label]));
 
 const STATUS_TABLES = {
@@ -77,6 +84,8 @@ const STATUS_TABLES = {
   ticket: TICKET_STATUSES,
   document: DOCUMENT_STATUSES,
   vehicle: VEHICLE_STATUSES,
+  station: STATION_STATUSES,
+  stationStatus: STATION_STATUSES,
 };
 
 // Generic seam behind StatusBadge: unknown domain/status keeps the raw
@@ -102,4 +111,8 @@ export function labelForDocumentType(type) {
 // Preserves stationCatalog's original fallback chain exactly.
 export function labelForVehicleStatus(status) {
   return VEHICLE_STATUSES[status]?.label || status || '';
+}
+
+export function labelForStationStatus(status) {
+  return STATION_STATUSES[status]?.label || status || '';
 }

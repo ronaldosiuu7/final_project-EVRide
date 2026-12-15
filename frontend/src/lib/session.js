@@ -30,6 +30,23 @@ export function getSnapshot() {
   return { status: state.status, user: state.user, sessionId: state.sessionId, epoch: state.epoch };
 }
 
+// Token/session read access for transport adapters (integrations/apiClient):
+// memory-only token, epoch snapshot for request-time identity checks, and
+// the logged-out flag so a stale tab never sends another tab's grant.
+export function getAccessToken() {
+  return readMeta().logged_out ? null : state.accessToken;
+}
+
+export function getSessionContext() {
+  const meta = readMeta();
+  return {
+    accessToken: meta.logged_out ? null : state.accessToken,
+    sessionId: state.sessionId || meta.session_id || null,
+    epoch: state.epoch || meta.epoch || null,
+    isLoggingOut: Boolean(meta.logged_out),
+  };
+}
+
 export function subscribe(listener) {
   listeners.add(listener);
   return () => listeners.delete(listener);

@@ -58,6 +58,7 @@ describe('AuthProvider + useAuth', () => {
 
   it('exposes only the fields callers use', () => {
     expect(Object.keys(hook.result.current).sort()).toEqual([
+      'changePassword',
       'clearNotice',
       'closeAuth',
       'modal',

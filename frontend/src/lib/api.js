@@ -7,6 +7,7 @@ export { ApiError, setTransportForTests } from './transport.js';
 export {
   applyUser,
   captureIdentity,
+  clearSession,
   getSnapshot,
   isSameIdentity,
   subscribe,

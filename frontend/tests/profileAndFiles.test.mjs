@@ -9,9 +9,9 @@ import {
 } from '../src/integrations/fileBridge.js';
 import {
   ApiError,
-  configurePlatformApi,
   resetPlatformApi,
 } from '../src/integrations/apiClient.js';
+import { applyGrant } from '../src/lib/session.js';
 import {
   createMyDocument,
   getDocumentSensitive,
@@ -34,7 +34,7 @@ function makeJsonResponse(payload, status = 200) {
 test('validateEvidenceFile and uploadEvidenceFile enforce MIME/size rules, omit manual Content-Type, and propagate upload failures', async () => {
   const originalFetch = globalThis.fetch;
   resetPlatformApi();
-  configurePlatformApi({ getAccessToken: () => 'demo-access-token-123' });
+  applyGrant({ access_token: 'demo-access-token-123', session_id: 'test-session', user: { id: '1', role: 'CUSTOMER' } }, false);
 
   let fetchCalls = 0;
   let capturedHeaders = null;
@@ -110,7 +110,7 @@ test('downloadPrivateFileBlob sends Bearer header (never in URL), revokes Blob U
   const originalCreateObjectURL = URL.createObjectURL;
   const originalRevokeObjectURL = URL.revokeObjectURL;
   resetPlatformApi();
-  configurePlatformApi({ getAccessToken: () => 'secret-download-token' });
+  applyGrant({ access_token: 'secret-download-token', session_id: 'test-session', user: { id: '1', role: 'CUSTOMER' } }, false);
 
   const revokedUrls = [];
   let createdSeq = 0;
@@ -257,7 +257,7 @@ test('document submission requires both front and back file_id, supports retry a
   // 3. Simulate: upload front+back succeeds -> createMyDocument fails -> retry with same file_ids succeeds
   const originalFetch = globalThis.fetch;
   resetPlatformApi();
-  configurePlatformApi({ getAccessToken: () => 'customer-token' });
+  applyGrant({ access_token: 'customer-token', session_id: 'test-session', user: { id: '1', role: 'CUSTOMER' } }, false);
 
   let docPostAttempt = 0;
   const sentPayloads = [];

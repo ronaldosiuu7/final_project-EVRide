@@ -1,5 +1,5 @@
 import { apiRequest, encodeEntityId } from '../integrations/apiClient.js';
-import { registerPrivateCacheCleaner } from '../integrations/authSession.js';
+import { onSessionReset } from '../lib/session.js';
 
 export function getMyProfile({ signal } = {}) {
   return apiRequest('/users/me', { signal });
@@ -32,7 +32,7 @@ export function invalidateActiveEmployeesCache() {
 }
 
 // Tự động dọn cache danh sách nhân sự nội bộ khi người dùng đăng xuất hoặc chuyển tài khoản.
-registerPrivateCacheCleaner(invalidateActiveEmployeesCache);
+onSessionReset(invalidateActiveEmployeesCache);
 
 export function listUsers(params = {}, { signal } = {}) {
   return apiRequest('/users', { query: params, signal });

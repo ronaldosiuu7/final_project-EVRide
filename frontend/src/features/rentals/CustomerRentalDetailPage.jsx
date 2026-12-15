@@ -18,11 +18,7 @@ import {
   StatusBadge,
   useToast,
 } from '../../components/ui/index.js';
-import {
-  ClockIcon,
-  LifebuoyIcon,
-  RefreshIcon,
-} from '../../components/customer/CustomerIcons.jsx';
+import { Icon, LifebuoyIcon } from '../../lib/icons.jsx';
 import { formatDateTimeVN, formatDurationSeconds } from '../../utils/format.js';
 import { getCustomerStatusMeta } from '../../utils/statusConfig.js';
 import { getApiErrorMessage } from '../../utils/errorMessages.js';
@@ -272,7 +268,7 @@ export default function CustomerRentalDetailPage() {
               {rental.vehicle_name || 'Chuyến thuê xe máy điện'}
             </h1>
             <p className="station-card-hours-line">
-              <ClockIcon size={15} className="station-meta-icon" />
+              <Icon name="clock" size={15} className="station-meta-icon" />
               <span>
                 Tạo lúc <strong>{formatDateTimeVN(rental.created_at)}</strong>
               </span>
@@ -298,7 +294,7 @@ export default function CustomerRentalDetailPage() {
                 handoversQuery.reload();
               }}
             >
-              <RefreshIcon size={15} />
+              <Icon name="refresh" size={15} />
               <span>Đồng bộ trạng thái</span>
             </Button>
           </div>
@@ -560,7 +556,7 @@ export default function CustomerRentalDetailPage() {
                     <div>
                       <h3 className="customer-card-title">{getHandoverKindLabel(ho.kind)}</h3>
                       <p className="station-card-hours-line" style={{ marginTop: 4 }}>
-                        <ClockIcon size={15} className="station-meta-icon" />
+                        <Icon name="clock" size={15} className="station-meta-icon" />
                         <span>
                           Thời điểm ghi nhận:{' '}
                           <strong>{formatDateTimeVN(ho.time, { withSeconds: true })}</strong>

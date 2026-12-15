@@ -1,4 +1,5 @@
 import globals from 'globals';
+import reactHooks from 'eslint-plugin-react-hooks';
 
 // Minimal flat config: the point is `no-undef` as an error (the automated
 // guard that would have caught the undefined `allVehicles` reference that
@@ -6,6 +7,9 @@ import globals from 'globals';
 export default [
   {
     files: ['src/**/*.{js,jsx}'],
+    plugins: {
+      'react-hooks': reactHooks,
+    },
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',
@@ -17,6 +21,8 @@ export default [
     },
     rules: {
       'no-undef': 'error',
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'warn',
     },
   },
 ];

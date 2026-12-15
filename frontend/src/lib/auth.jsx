@@ -1,5 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { api, applyUser, getSnapshot, subscribe } from './api.js';
+import {
+  api,
+  applyUser,
+  captureIdentity,
+  clearSession,
+  getSnapshot,
+  isSameIdentity,
+  subscribe,
+} from './api.js';
 
 // Two contexts: session identity (changes rarely) vs UI state (modal,
 // notice, returnTo — changes on every toast/modal interaction). Consumers
@@ -14,6 +22,30 @@ export function isCustomer(user) {
 
 export function isStaffOrManager(user) {
   return user?.role === 'STAFF' || user?.role === 'MANAGER';
+}
+
+// CustomerLayout calls changePassword({ currentPassword, newPassword }); the
+// backend ChangePasswordRequest expects current_password/new_password. Delegate
+// to the lib transport seam (POST + CSRF + credentials, never blind-retried)
+// and mirror the old authBridge session revocation only for the same identity
+// so a late response cannot sign out an account that replaced ours mid-flight.
+async function changePassword({ currentPassword, newPassword } = {}) {
+  const identity = captureIdentity();
+  try {
+    const result = await api.changePassword({
+      current_password: String(currentPassword ?? ''),
+      new_password: String(newPassword ?? ''),
+    });
+    if (isSameIdentity(identity)) {
+      try { await api.logout(); } catch { /* backend already revoked the session */ }
+    }
+    return result?.data ?? { changed: true, reauthenticate: true };
+  } catch (error) {
+    if (isSameIdentity(identity) && error?.status === 401 && error?.code === 'TOKEN_EXPIRED') {
+      clearSession();
+    }
+    throw error;
+  }
 }
 
 export function AuthProvider({ children }) {
@@ -50,6 +82,7 @@ export function AuthProvider({ children }) {
     signIn: api.login,
     signUp: api.register,
     signOut: api.logout,
+    changePassword,
     setUser: applyUser,
   }), [snapshot.status, snapshot.user]);
 

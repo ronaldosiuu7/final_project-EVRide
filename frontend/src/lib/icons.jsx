@@ -41,9 +41,11 @@ const paths = {
   moon: <path d="M20 13.5A8.5 8.5 0 1 1 10.5 4a6.8 6.8 0 0 0 9.5 9.5Z" />,
   sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>,
   monitor: <><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></>,
+  lifebuoy: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="3.5" /><path d="M5.6 5.6l3.9 3.9M14.5 14.5l3.9 3.9M18.4 5.6l-3.9 3.9M9.5 14.5l-3.9 3.9" /></>,
+  tag: <><path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V4h9l8.6 8.6a1.1 1.1 0 0 1 0 1.6Z" /><circle cx="8" cy="8.5" r="1.2" /></>,
 };
 
-export function Icon({ name, size = 20, className = '', title }) {
+export function Icon({ name, size = 20, className = '', title, style }) {
   const content = paths[name];
   if (!content) {
     if (import.meta.env?.DEV) console.warn(`Icon: unknown name "${name}"`);
@@ -52,6 +54,7 @@ export function Icon({ name, size = 20, className = '', title }) {
   return (
     <svg
       className={`icon ${className}`}
+      style={style}
       width={size}
       height={size}
       viewBox="0 0 24 24"
@@ -68,4 +71,12 @@ export function Icon({ name, size = 20, className = '', title }) {
       {content}
     </svg>
   );
+}
+
+export function LifebuoyIcon(props) {
+  return <Icon {...props} name="lifebuoy" />;
+}
+
+export function TagIcon(props) {
+  return <Icon {...props} name="tag" />;
 }

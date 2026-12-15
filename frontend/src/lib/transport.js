@@ -5,10 +5,10 @@
 // state and the dependency graph stays acyclic:
 //   transport <- session <- idempotency <- endpoints <- api (facade)
 
-const BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/+$/, '');
+const BASE = (import.meta.env?.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/+$/, '');
 // Fail closed: production builds must never send session credentials over
 // cleartext http (localhost is exempt for local development).
-if (import.meta.env.PROD && !/^https:\/\//i.test(BASE) && !/^http:\/\/(localhost|127\.0\.0\.1)([:/]|$)/i.test(BASE)) {
+if (import.meta.env?.PROD && !/^https:\/\//i.test(BASE) && !/^http:\/\/(localhost|127\.0\.0\.1)([:/]|$)/i.test(BASE)) {
   throw new Error(`VITE_API_BASE_URL must use https in production (got ${BASE}).`);
 }
 export class ApiError extends Error {

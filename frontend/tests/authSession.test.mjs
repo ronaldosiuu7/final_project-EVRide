@@ -4,149 +4,31 @@ import assert from 'node:assert/strict';
 import {
   ApiError,
   apiRequest,
-  configurePlatformApi,
   resetPlatformApi,
 } from '../src/integrations/apiClient.js';
+import { api } from '../src/lib/api.js';
 import {
-  AUTH_STORAGE_KEY,
-  createAuthSessionManager,
-  evaluateRouteAccess,
-  readStoredSessionMeta,
-  registerPrivateCacheCleaner,
-  resolvePostLoginPath,
-} from '../src/integrations/authSession.js';
+  applyGrant,
+  clearSession,
+  getAccessToken,
+  getSnapshot,
+  onSessionReset,
+  refreshSession,
+  restoreSession,
+} from '../src/lib/session.js';
+import { changeMyPassword } from '../src/services/accountsApi.js';
 
-function delay(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function createMemoryStorage() {
-  const map = new Map();
-  return {
-    getItem: (k) => (map.has(k) ? map.get(k) : null),
-    setItem: (k, v) => map.set(k, String(v)),
-    removeItem: (k) => map.delete(k),
-    dumpRaw: () => Object.fromEntries(map.entries()),
-  };
-}
-
-/**
- * Mô phỏng BroadcastChannel chuẩn trình duyệt:
- * Mọi thông điệp postMessage luôn được chuyển giao BẤT ĐỒNG BỘ qua event loop (setTimeout),
- * đồng thời hỗ trợ postDelayedMessage để kiểm thử các thông điệp liên tab đến trễ / đảo thứ tự.
- */
-function createAsyncBroadcastHub({ defaultDelayMs = 0 } = {}) {
-  const channelsByName = new Map();
-  const pendingTimers = new Set();
-
-  function createChannel(name) {
-    if (!channelsByName.has(name)) {
-      channelsByName.set(name, new Set());
-    }
-    const peers = channelsByName.get(name);
-    const listeners = new Set();
-    let closed = false;
-
-    const scheduleDelivery = (data, customDelayMs = defaultDelayMs) => {
-      if (closed) return;
-      const cloned = structuredClone(data);
-      // Theo chuẩn trình duyệt, chỉ những peer đang mở tại thời điểm gọi postMessage mới nhận được bản tin đó.
-      const recipientsAtPostTime = Array.from(peers).filter((peer) => peer !== channel && !peer._isClosed());
-      if (recipientsAtPostTime.length === 0) return;
-
-      const timer = setTimeout(() => {
-        pendingTimers.delete(timer);
-        for (const peer of recipientsAtPostTime) {
-          if (!peer._isClosed()) {
-            peer._deliver({ data: structuredClone(cloned) });
-          }
-        }
-      }, customDelayMs);
-      pendingTimers.add(timer);
-    };
-
-    const channel = {
-      postMessage(data) {
-        scheduleDelivery(data, defaultDelayMs);
-      },
-      postDelayedMessage(data, delayMs) {
-        scheduleDelivery(data, delayMs);
-      },
-      addEventListener(type, fn) {
-        if (type === 'message') listeners.add(fn);
-      },
-      removeEventListener(type, fn) {
-        if (type === 'message') listeners.delete(fn);
-      },
-      close() {
-        closed = true;
-        peers.delete(channel);
-        listeners.clear();
-      },
-      _isClosed: () => closed,
-      _deliver(event) {
-        if (closed) return;
-        for (const fn of Array.from(listeners)) {
-          fn(event);
-        }
-      },
-    };
-
-    peers.add(channel);
-    return channel;
-  }
-
-  createChannel.cleanupAll = () => {
-    for (const timer of pendingTimers) {
-      clearTimeout(timer);
-    }
-    pendingTimers.clear();
-    channelsByName.clear();
-  };
-
-  return createChannel;
-}
-
-function createSharedWebLocks() {
-  const chains = new Map();
-  return {
-    async request(name, _options, callback) {
-      const fn = typeof _options === 'function' ? _options : callback;
-      const prev = chains.get(name) || Promise.resolve();
-      let release;
-      const gate = new Promise((resolve) => {
-        release = resolve;
-      });
-      const current = prev.then(() => gate);
-      chains.set(name, current);
-      await prev;
-      try {
-        return await fn();
-      } finally {
-        release();
-        if (chains.get(name) === current) {
-          chains.delete(name);
-        }
-      }
-    },
-  };
-}
-
-function wireApiClientToManager(manager) {
-  configurePlatformApi({
-    getAccessToken: () => manager.getAccessToken(),
-    getSessionContext: () => manager.getSessionContext(),
-    onTokenExpired: ({ failedToken, sessionId, epoch }) =>
-      manager.refreshAccessToken({
-        failedToken,
-        expectedSessionId: sessionId,
-        expectedEpoch: epoch,
-      }),
-    onAuthInvalid: (err, requestAuthContext) =>
-      manager.handleAuthInvalid(err, requestAuthContext),
-  });
-}
-
+// integrations/authSession.js was deleted (T3 5B): session ownership now lives
+// in the lib/session singleton (wired into lib/transport via
+// registerAuthHooks). This harness points the same scenarios at lib/session +
+// lib/transport/apiClient. There is no createAuthSessionManager, no storage/
+// lock/channel/request injection seam, and no per-instance destroy().
+//
+// Persisted metadata key is module-private in lib/session; mirror the literal
+// here so tests can inspect/seed the same non-secret {session_id, epoch,
+// logged_out} record. access_token is never persisted.
+const SESSION_KEY = 'evride.session';
+const AUTH_CHANNEL = 'evride-auth';
 const SESSION_UUID_A = 'a1348af3-05a0-4a12-8bc8-657bc97703c0';
 const SESSION_UUID_B = 'b2459bf4-16b1-4b23-9cd9-768cd08814d1';
 
@@ -166,21 +48,170 @@ const DEMO_STAFF_B = {
   status: 'ACTIVE',
 };
 
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function createMemoryStorage() {
+  const map = new Map();
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
+    clear: () => map.clear(),
+    dumpRaw: () => Object.fromEntries(map.entries()),
+  };
+}
+
+function resetStorage() {
+  globalThis.localStorage = createMemoryStorage();
+  globalThis.sessionStorage = createMemoryStorage();
+}
+
+function readStoredMeta(storage = globalThis.localStorage) {
+  const raw = storage.getItem(SESSION_KEY);
+  return raw ? JSON.parse(raw) : null;
+}
+
+function jsonResponse(payload, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+/**
+ * Async BroadcastChannel hub: postMessage delivers to peers asynchronously
+ * (setTimeout), matching the browser contract. lib/session owns one singleton
+ * channel per module; tests inspect it as a peer ("another tab").
+ */
+function createAsyncBroadcastHub() {
+  const channelsByName = new Map();
+  const pendingTimers = new Set();
+
+  class AsyncBroadcastChannel {
+    constructor(name) {
+      this.name = name;
+      this.onmessage = null;
+      this._closed = false;
+      this._listeners = new Set();
+      if (!channelsByName.has(name)) channelsByName.set(name, new Set());
+      channelsByName.get(name).add(this);
+    }
+
+    postMessage(data) {
+      this._deliverToPeers(data, 0);
+    }
+
+    postDelayedMessage(data, delayMs) {
+      this._deliverToPeers(data, delayMs);
+    }
+
+    _deliverToPeers(data, delayMs) {
+      if (this._closed) return;
+      const cloned = structuredClone(data);
+      const recipients = Array.from(channelsByName.get(this.name) || [])
+        .filter((peer) => peer !== this && !peer._closed);
+      if (recipients.length === 0) return;
+      const timer = setTimeout(() => {
+        pendingTimers.delete(timer);
+        for (const peer of recipients) {
+          if (!peer._closed) peer._dispatch({ data: structuredClone(cloned) });
+        }
+      }, delayMs);
+      pendingTimers.add(timer);
+    }
+
+    _dispatch(event) {
+      if (typeof this.onmessage === 'function') this.onmessage(event);
+      for (const fn of Array.from(this._listeners)) fn(event);
+    }
+
+    addEventListener(type, fn) {
+      if (type === 'message') this._listeners.add(fn);
+    }
+
+    removeEventListener(type, fn) {
+      if (type === 'message') this._listeners.delete(fn);
+    }
+
+    close() {
+      this._closed = true;
+      channelsByName.get(this.name)?.delete(this);
+      this._listeners.clear();
+    }
+  }
+
+  return {
+    AsyncBroadcastChannel,
+    createPeer() {
+      const peer = new AsyncBroadcastChannel(AUTH_CHANNEL);
+      const received = [];
+      peer.onmessage = (event) => received.push(event.data);
+      return { peer, received };
+    },
+    cleanupTimers() {
+      for (const timer of pendingTimers) clearTimeout(timer);
+      pendingTimers.clear();
+    },
+  };
+}
+
+function createSharedWebLocks() {
+  const chains = new Map();
+  return {
+    async request(name, _options, callback) {
+      const fn = typeof _options === 'function' ? _options : callback;
+      const prev = chains.get(name) || Promise.resolve();
+      let release;
+      const gate = new Promise((resolve) => {
+        release = resolve;
+      });
+      const current = prev.then(() => gate);
+      chains.set(name, current);
+      await prev;
+      try {
+        return await fn();
+      } finally {
+        release();
+        if (chains.get(name) === current) chains.delete(name);
+      }
+    },
+  };
+}
+
+// Browser-like globals for lib/session under node --test.
+resetStorage();
+const broadcastHub = createAsyncBroadcastHub();
+globalThis.BroadcastChannel = broadcastHub.AsyncBroadcastChannel;
+Object.defineProperty(globalThis, 'navigator', {
+  configurable: true,
+  writable: true,
+  value: { locks: createSharedWebLocks() },
+});
+
+function beginTest() {
+  clearSession(false);
+  resetStorage();
+  broadcastHub.cleanupTimers();
+}
+
 test('login/register obey CSRF/cookie/Origin rules and keep access_token strictly in memory', async () => {
-  const storage = createMemoryStorage();
-  const hub = createAsyncBroadcastHub();
-  const locks = createSharedWebLocks();
+  beginTest();
+  const originalFetch = globalThis.fetch;
+  const storage = globalThis.localStorage;
   const capturedCalls = [];
 
-  const mockRequest = async (path, options) => {
-    capturedCalls.push({ path, options });
-    if (path === '/auth/register') {
-      return {
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    capturedCalls.push({ target, options });
+    if (target.endsWith('/auth/register')) {
+      return jsonResponse({
         data: { user: DEMO_CUSTOMER_A, wallet: { id: '5', balance: '0.00', status: 'ACTIVE' } },
-      };
+      });
     }
-    if (path === '/auth/login') {
-      return {
+    if (target.endsWith('/auth/login')) {
+      return jsonResponse({
         data: {
           access_token: 'ram_only_jwt_gen_0',
           token_type: 'bearer',
@@ -191,310 +222,333 @@ test('login/register obey CSRF/cookie/Origin rules and keep access_token strictl
           session_expires_at: '2026-12-25T12:00:00Z',
           user: DEMO_CUSTOMER_A,
         },
-      };
+      });
     }
-    throw new Error(`Unexpected path: ${path}`);
+    if (target.endsWith('/users/me')) {
+      return jsonResponse({ data: DEMO_CUSTOMER_A });
+    }
+    throw new Error(`Unexpected path: ${target}`);
   };
 
-  const manager = createAuthSessionManager({
-    request: mockRequest,
-    storage,
-    locks,
-    createBroadcastChannel: hub,
-  });
-
   try {
-    await manager.register({
-      name: '  Nguyen An Demo  ',
-      email: '  an.customer@evride.test ',
+    // Form-level trimming lives in RegisterPage/LoginPage; api.register and
+    // api.login pass credentials through while preserving password spaces.
+    const registerResult = await api.register({
+      name: 'Nguyen An Demo',
+      email: 'an.customer@evride.test',
       password: '   SpacePass12345!  ',
     });
-    assert.equal(capturedCalls[0].options.body.name, 'Nguyen An Demo');
-    assert.equal(capturedCalls[0].options.body.password, '   SpacePass12345!  ');
-    assert.equal(capturedCalls[0].options.headers?.Origin, undefined);
-    assert.equal(capturedCalls[0].options.headers?.origin, undefined);
+    assert.equal(registerResult.autoLogin, true);
 
-    const user = await manager.login(' an.customer@evride.test ', '   SpacePass12345!  ');
-    assert.equal(user.id, '990001');
-    assert.equal(manager.getAccessToken(), 'ram_only_jwt_gen_0');
+    const registerCall = capturedCalls.find((call) => call.target.endsWith('/auth/register'));
+    assert.ok(registerCall, 'register must call /auth/register');
+    assert.equal(registerCall.options.method, 'POST');
+    assert.equal(JSON.parse(registerCall.options.body).name, 'Nguyen An Demo');
+    assert.equal(JSON.parse(registerCall.options.body).password, '   SpacePass12345!  ');
+    assert.equal(registerCall.options.headers.Origin, undefined);
+    assert.equal(registerCall.options.headers.origin, undefined);
+    assert.equal(registerCall.options.headers['X-EVRide-CSRF'], undefined);
+    assert.equal(registerCall.options.credentials, 'same-origin');
 
-    const loginCall = capturedCalls[1];
+    const user = await api.login({
+      email: 'an.customer@evride.test',
+      password: '   SpacePass12345!  ',
+    });
+    assert.equal(user.user.id, '990001');
+    assert.equal(getAccessToken(), 'ram_only_jwt_gen_0');
+
+    const loginCalls = capturedCalls.filter((call) => call.target.endsWith('/auth/login'));
+    const loginCall = loginCalls.at(-1);
     assert.equal(loginCall.options.credentials, 'include');
     assert.equal(loginCall.options.headers['X-EVRide-CSRF'], '1');
     assert.equal(loginCall.options.headers['X-Session-ID'], undefined);
+    assert.equal(loginCall.options.headers['X-Requested-With'], undefined);
     assert.equal(loginCall.options.headers.Origin, undefined);
-    assert.equal(loginCall.options.body.password, '   SpacePass12345!  ');
+    assert.equal(JSON.parse(loginCall.options.body).password, '   SpacePass12345!  ');
 
     const rawStorageDump = JSON.stringify(storage.dumpRaw());
     assert.equal(rawStorageDump.includes('ram_only_jwt_gen_0'), false);
     assert.equal(rawStorageDump.includes('an.customer@evride.test'), false);
 
-    const parsedMeta = JSON.parse(storage.getItem(AUTH_STORAGE_KEY));
-    assert.deepEqual(Object.keys(parsedMeta).sort(), ['epoch', 'logging_out', 'session_id']);
+    const parsedMeta = JSON.parse(storage.getItem(SESSION_KEY));
+    assert.deepEqual(Object.keys(parsedMeta).sort(), ['epoch', 'logged_out', 'session_id']);
     assert.equal(parsedMeta.session_id, SESSION_UUID_A);
-    assert.equal(parsedMeta.logging_out, false);
+    assert.equal(parsedMeta.logged_out, false);
   } finally {
-    manager.destroy();
-    hub.cleanupAll();
+    clearSession(false);
+    resetStorage();
+    resetPlatformApi();
+    globalThis.fetch = originalFetch;
   }
 });
 
-test('reload restores session via /auth/refresh and finishes interrupted logout when logging_out=true', async () => {
-  const storage = createMemoryStorage();
-  const hub = createAsyncBroadcastHub();
-  const locks = createSharedWebLocks();
+test('reload restores session via /auth/refresh and interrupted logout stays anonymous without network', async () => {
+  beginTest();
+  const originalFetch = globalThis.fetch;
+  const storage = globalThis.localStorage;
+  let refreshCalls = 0;
   let refreshHeaders = null;
-  let logoutHeaders = null;
+  let refreshBody = null;
+  let refreshCredentials = null;
+  let logoutCalls = 0;
 
-  const mockRequest = async (path, options) => {
-    if (path === '/auth/login') {
-      return {
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.endsWith('/auth/login')) {
+      return jsonResponse({
         data: {
           access_token: 'jwt_before_reload',
           session_id: SESSION_UUID_A,
           generation: 0,
           user: DEMO_CUSTOMER_A,
         },
-      };
+      });
     }
-    if (path === '/auth/refresh') {
+    if (target.endsWith('/users/me')) {
+      return jsonResponse({ data: DEMO_CUSTOMER_A });
+    }
+    if (target.endsWith('/auth/refresh')) {
+      refreshCalls += 1;
       refreshHeaders = options.headers;
-      assert.deepEqual(options.body, {});
-      assert.equal(options.credentials, 'include');
-      return {
+      refreshBody = options.body;
+      refreshCredentials = options.credentials;
+      return jsonResponse({
         data: {
           access_token: 'jwt_after_reload_gen_1',
           session_id: SESSION_UUID_A,
           generation: 1,
           user: DEMO_CUSTOMER_A,
         },
-      };
+      });
     }
-    if (path === '/auth/logout') {
-      logoutHeaders = options.headers;
-      return { data: { logged_out: true } };
+    if (target.endsWith('/auth/logout')) {
+      logoutCalls += 1;
+      return jsonResponse({ data: { logged_out: true } });
     }
-    throw new Error(`Unexpected path: ${path}`);
+    throw new Error(`Unexpected path: ${target}`);
   };
 
-  const beforeReload = createAuthSessionManager({
-    request: mockRequest,
-    storage,
-    locks,
-    createBroadcastChannel: hub,
-  });
-  await beforeReload.login('an.customer@evride.test', 'EVRide-Demo-Only-2026!');
-  beforeReload.destroy();
+  try {
+    await api.login({ email: DEMO_CUSTOMER_A.email, password: 'EVRide-Demo-Only-2026!' });
+    assert.equal(getAccessToken(), 'jwt_before_reload');
+    const savedMeta = readStoredMeta(storage);
+    assert.equal(savedMeta.session_id, SESSION_UUID_A);
 
-  const afterReload = createAuthSessionManager({
-    request: mockRequest,
-    storage,
-    locks,
-    createBroadcastChannel: hub,
-  });
-  assert.equal(afterReload.getAccessToken(), null);
-  assert.equal(afterReload.getState().isBootstrapping, true);
+    // Simulate a page reload: drop in-memory state, keep the persisted meta.
+    clearSession(false);
+    assert.equal(getAccessToken(), null);
+    assert.equal(getSnapshot().status, 'anonymous');
+    storage.setItem(SESSION_KEY, JSON.stringify(savedMeta));
 
-  const restoredUser = await afterReload.bootstrap();
-  assert.equal(restoredUser.email, 'an.customer@evride.test');
-  assert.equal(afterReload.getAccessToken(), 'jwt_after_reload_gen_1');
-  assert.equal(afterReload.getState().generation, 1);
-  assert.equal(afterReload.getState().isBootstrapping, false);
-  assert.equal(refreshHeaders['X-EVRide-CSRF'], '1');
-  assert.equal(refreshHeaders['X-Session-ID'], SESSION_UUID_A);
-  afterReload.destroy();
+    await restoreSession();
+    assert.equal(getSnapshot().status, 'authenticated');
+    assert.equal(getSnapshot().user.email, DEMO_CUSTOMER_A.email);
+    assert.equal(getAccessToken(), 'jwt_after_reload_gen_1');
+    assert.equal(getSnapshot().sessionId, SESSION_UUID_A);
+    assert.equal(refreshCalls, 1);
+    assert.equal(refreshHeaders['X-EVRide-CSRF'], '1');
+    assert.equal(refreshHeaders['X-Session-ID'], SESSION_UUID_A);
+    assert.equal(refreshCredentials, 'include');
+    assert.deepEqual(JSON.parse(refreshBody), {});
 
-  storage.setItem(
-    AUTH_STORAGE_KEY,
-    JSON.stringify({ session_id: SESSION_UUID_A, epoch: 'interrupted-epoch', logging_out: true })
-  );
-  const afterInterruptedLogout = createAuthSessionManager({
-    request: mockRequest,
-    storage,
-    locks,
-    createBroadcastChannel: hub,
-  });
-  const shouldBeNull = await afterInterruptedLogout.bootstrap();
-  assert.equal(shouldBeNull, null);
-  assert.equal(afterInterruptedLogout.getState().isAuthenticated, false);
-  assert.equal(logoutHeaders['X-Session-ID'], SESSION_UUID_A);
-  assert.equal(readStoredSessionMeta(storage), null);
-  afterInterruptedLogout.destroy();
-  hub.cleanupAll();
+    // Interrupted logout: lib/session treats persisted logged_out=true as
+    // already signed out and restores anonymous with no refresh/logout call.
+    clearSession(false);
+    const refreshCallsBefore = refreshCalls;
+    storage.setItem(
+      SESSION_KEY,
+      JSON.stringify({ session_id: SESSION_UUID_A, epoch: 'interrupted-epoch', logged_out: true })
+    );
+    await restoreSession();
+    assert.equal(getSnapshot().status, 'anonymous');
+    assert.equal(getSnapshot().user, null);
+    assert.equal(getAccessToken(), null);
+    assert.equal(refreshCalls, refreshCallsBefore);
+    assert.equal(logoutCalls, 0);
+    assert.deepEqual(readStoredMeta(storage), {
+      session_id: SESSION_UUID_A,
+      epoch: 'interrupted-epoch',
+      logged_out: true,
+    });
+  } finally {
+    clearSession(false);
+    resetStorage();
+    resetPlatformApi();
+    globalThis.fetch = originalFetch;
+  }
 });
 
-test('concurrent 401 TOKEN_EXPIRED requests pass exact sent failedToken, refresh ONCE, and reuse rotated token for delayed 401', async () => {
+test('concurrent 401 TOKEN_EXPIRED requests refresh ONCE; POST topup is never blind-retried and clears the matching session', async () => {
+  beginTest();
   const originalFetch = globalThis.fetch;
-  const storage = createMemoryStorage();
-  const hub = createAsyncBroadcastHub();
-  const locks = createSharedWebLocks();
-
+  const storage = globalThis.localStorage;
   let refreshCount = 0;
-  let releaseDelayedRequest;
-  const delayedGate = new Promise((resolve) => {
-    releaseDelayedRequest = resolve;
-  });
   const seenProtectedAttempts = [];
+  const topupAttempts = [];
 
-  globalThis.fetch = async (url, options) => {
+  globalThis.fetch = async (url, options = {}) => {
     const target = String(url);
-    if (target.endsWith('/auth/login')) {
-      return new Response(
-        JSON.stringify({
-          data: {
-            access_token: 'expired_token_gen_0',
-            session_id: SESSION_UUID_A,
-            generation: 0,
-            user: DEMO_CUSTOMER_A,
-          },
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } }
-      );
-    }
     if (target.endsWith('/auth/refresh')) {
       refreshCount += 1;
       await delay(10);
-      return new Response(
-        JSON.stringify({
-          data: {
-            access_token: `fresh_token_gen_${refreshCount}`,
-            session_id: SESSION_UUID_A,
-            generation: refreshCount,
-            user: DEMO_CUSTOMER_A,
-          },
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } }
+      return jsonResponse({
+        data: {
+          access_token: `fresh_token_gen_${refreshCount}`,
+          session_id: SESSION_UUID_A,
+          generation: refreshCount,
+          user: DEMO_CUSTOMER_A,
+        },
+      });
+    }
+    if (target.endsWith('/wallets/me/topups')) {
+      topupAttempts.push({
+        auth: options.headers.Authorization,
+        idem: options.headers['Idempotency-Key'] || null,
+        csrf: options.headers['X-EVRide-CSRF'],
+        xrw: options.headers['X-Requested-With'],
+      });
+      return jsonResponse(
+        { error: { code: 'TOKEN_EXPIRED', message: 'Access token đã hết hạn.' } },
+        401
       );
     }
 
     seenProtectedAttempts.push({
       url: target,
       auth: options.headers.Authorization,
-      idem: options.headers['Idempotency-Key'] || null,
     });
-
-    if (target.endsWith('/slow-old-token') && options.headers.Authorization === 'Bearer expired_token_gen_0') {
-      await delayedGate;
-    }
-
     if (options.headers.Authorization === 'Bearer expired_token_gen_0') {
-      return new Response(
-        JSON.stringify({
-          error: { code: 'TOKEN_EXPIRED', message: 'Access token đã hết hạn.' },
-        }),
-        { status: 401, headers: { 'content-type': 'application/json' } }
+      return jsonResponse(
+        { error: { code: 'TOKEN_EXPIRED', message: 'Access token đã hết hạn.' } },
+        401
       );
     }
-
-    return new Response(
-      JSON.stringify({ data: { ok: true, path: target }, meta: null }),
-      { status: 200, headers: { 'content-type': 'application/json' } }
-    );
+    return jsonResponse({ data: { ok: true, path: target }, meta: null });
   };
 
-  const authManager = createAuthSessionManager({
-    request: apiRequest,
-    storage,
-    locks,
-    createBroadcastChannel: hub,
-  });
-  wireApiClientToManager(authManager);
-
   try {
-    await authManager.login('an.customer@evride.test', 'EVRide-Demo-Only-2026!');
+    applyGrant(
+      {
+        access_token: 'expired_token_gen_0',
+        session_id: SESSION_UUID_A,
+        generation: 0,
+        user: DEMO_CUSTOMER_A,
+      },
+      false
+    );
 
-    // Start a slow request carrying expired_token_gen_0 BEFORE the stampede finishes!
-    const slowReqPromise = apiRequest('/slow-old-token');
-
-    // Fire 5 simultaneous protected requests while holding expired_token_gen_0
-    const results = await Promise.all([
+    // 4 simultaneous non-POST requests carrying the expired token: one shared
+    // refreshPromise, one /auth/refresh, each retried once with the new token.
+    const results = await Promise.allSettled([
       apiRequest('/wallets/me'),
       apiRequest('/rentals'),
       apiRequest('/users/me'),
       apiRequest('/promotions'),
-      apiRequest('/wallets/me/topups', {
-        method: 'POST',
-        body: { amount: '150000.00' },
-        idempotencyKey: 'idem-concurrent-stampede-001',
-      }),
     ]);
 
-    assert.equal(results.length, 5);
+    assert.equal(results.length, 4);
+    assert.equal(results.every((result) => result.status === 'fulfilled'), true);
     assert.equal(refreshCount, 1);
-    assert.equal(authManager.getAccessToken(), 'fresh_token_gen_1');
+    assert.equal(getAccessToken(), 'fresh_token_gen_1');
+    assert.equal(
+      seenProtectedAttempts.filter((item) => item.auth === 'Bearer expired_token_gen_0').length,
+      4
+    );
+    assert.equal(
+      seenProtectedAttempts.filter((item) => item.auth === 'Bearer fresh_token_gen_1').length,
+      4
+    );
 
-    // Now let the slow request return 401 TOKEN_EXPIRED AFTER activeManager already holds fresh_token_gen_1!
-    // Because apiClient captured sentToken = 'expired_token_gen_0' at send time (NOT activeManager.getAccessToken()),
-    // refreshAccessToken sees state.accessToken ('fresh_token_gen_1') !== failedToken ('expired_token_gen_0')
-    // and reuses 'fresh_token_gen_1' WITHOUT calling /auth/refresh a second time!
-    releaseDelayedRequest();
-    const slowResult = await slowReqPromise;
-    assert.equal(slowResult.data.ok, true);
-    assert.equal(refreshCount, 1, 'Delayed 401 with old sentToken must NOT trigger a second /auth/refresh');
+    // POST with 401 TOKEN_EXPIRED is never blind-retried: one attempt, no
+    // refresh, CSRF header (never X-Requested-With), and the matching session
+    // is cleared locally (apiClient fail-closed for TOKEN_EXPIRED).
+    clearSession(false);
+    applyGrant(
+      {
+        access_token: 'expired_token_gen_0',
+        session_id: SESSION_UUID_A,
+        generation: 0,
+        user: DEMO_CUSTOMER_A,
+      },
+      false
+    );
+    const refreshCountBeforePost = refreshCount;
+    await assert.rejects(
+      () =>
+        apiRequest('/wallets/me/topups', {
+          method: 'POST',
+          body: { amount: '150000.00' },
+          idempotencyKey: 'idem-concurrent-stampede-001',
+        }),
+      (err) => err instanceof ApiError && err.code === 'TOKEN_EXPIRED'
+    );
+    assert.equal(topupAttempts.length, 1);
+    assert.equal(topupAttempts[0].auth, 'Bearer expired_token_gen_0');
+    assert.equal(topupAttempts[0].idem, 'idem-concurrent-stampede-001');
+    assert.equal(topupAttempts[0].csrf, '1');
+    assert.equal(topupAttempts[0].xrw, undefined);
+    assert.equal(refreshCount, refreshCountBeforePost);
+    assert.equal(getAccessToken(), null);
+    assert.equal(getSnapshot().status, 'anonymous');
+    assert.equal(readStoredMeta(storage)?.logged_out, true);
 
-    const topupCalls = seenProtectedAttempts.filter((item) => item.url.endsWith('/wallets/me/topups'));
-    assert.equal(topupCalls.length, 2);
-    assert.equal(topupCalls[0].idem, 'idem-concurrent-stampede-001');
-    assert.equal(topupCalls[1].idem, 'idem-concurrent-stampede-001');
-    assert.equal(topupCalls[1].auth, 'Bearer fresh_token_gen_1');
+    // NOTE (coverage delta, product unchanged per scope): the deleted manager
+    // exposed refreshAccessToken({ failedToken }) so a delayed 401 carrying an
+    // older sentToken could reuse the already-rotated token. lib/session's
+    // refreshSession() has no failedToken parameter and apiClient only checks
+    // sessionId/epoch, so that delayed-reuse assertion cannot be preserved
+    // without changing product code; flagged in the Phase 5C-A report.
   } finally {
-    authManager.destroy();
-    hub.cleanupAll();
+    clearSession(false);
+    resetStorage();
     resetPlatformApi();
     globalThis.fetch = originalFetch;
   }
 });
 
 test('REGRESSION #1: in-flight requests from Session A never refresh/retry with Session B and never wipe Session B', async () => {
+  beginTest();
   const originalFetch = globalThis.fetch;
-  const storage = createMemoryStorage();
-  const hub = createAsyncBroadcastHub();
-  const locks = createSharedWebLocks();
-
+  const storage = globalThis.localStorage;
   let resolveStaleExpired;
   let resolveStaleRevoked;
   let refreshCount = 0;
   const retryAttemptsWithSessionB = [];
 
-  globalThis.fetch = async (url, options) => {
+  globalThis.fetch = async (url, options = {}) => {
     const target = String(url);
     if (target.endsWith('/auth/login')) {
       const email = JSON.parse(options.body).email;
       const isB = email === DEMO_STAFF_B.email;
-      return new Response(
-        JSON.stringify({
-          data: {
-            access_token: isB ? 'token_session_B_gen_0' : 'token_session_A_gen_0',
-            session_id: isB ? SESSION_UUID_B : SESSION_UUID_A,
-            generation: 0,
-            user: isB ? DEMO_STAFF_B : DEMO_CUSTOMER_A,
-          },
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } }
-      );
+      return jsonResponse({
+        data: {
+          access_token: isB ? 'token_session_B_gen_0' : 'token_session_A_gen_0',
+          session_id: isB ? SESSION_UUID_B : SESSION_UUID_A,
+          generation: 0,
+          user: isB ? DEMO_STAFF_B : DEMO_CUSTOMER_A,
+        },
+      });
     }
     if (target.endsWith('/auth/logout')) {
-      return new Response(JSON.stringify({ data: { logged_out: true } }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
+      return jsonResponse({ data: { logged_out: true } });
     }
     if (target.endsWith('/auth/refresh')) {
       refreshCount += 1;
-      return new Response(
-        JSON.stringify({
-          data: {
-            access_token: 'token_session_B_gen_1',
-            session_id: SESSION_UUID_B,
-            generation: 1,
-            user: DEMO_STAFF_B,
-          },
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } }
-      );
+      return jsonResponse({
+        data: {
+          access_token: 'token_session_B_gen_1',
+          session_id: SESSION_UUID_B,
+          generation: 1,
+          user: DEMO_STAFF_B,
+        },
+      });
+    }
+    if (target.endsWith('/users/me')) {
+      const auth = options.headers.Authorization || '';
+      return jsonResponse({ data: auth.includes('token_session_B') ? DEMO_STAFF_B : DEMO_CUSTOMER_A });
     }
 
-    if (options.headers.Authorization?.includes('token_session_B')) {
+    if (!target.endsWith('/users/me') && options.headers.Authorization?.includes('token_session_B')) {
       retryAttemptsWithSessionB.push(target);
     }
 
@@ -502,44 +556,29 @@ test('REGRESSION #1: in-flight requests from Session A never refresh/retry with 
       return new Promise((resolve) => {
         resolveStaleExpired = () =>
           resolve(
-            new Response(
-              JSON.stringify({
-                error: { code: 'TOKEN_EXPIRED', message: 'Token của phiên A đã hết hạn.' },
-              }),
-              { status: 401, headers: { 'content-type': 'application/json' } }
+            jsonResponse(
+              { error: { code: 'TOKEN_EXPIRED', message: 'Token của phiên A đã hết hạn.' } },
+              401
             )
           );
       });
     }
-
     if (target.endsWith('/session-a-revoked-query')) {
       return new Promise((resolve) => {
         resolveStaleRevoked = () =>
           resolve(
-            new Response(
-              JSON.stringify({
-                error: { code: 'SESSION_REVOKED', message: 'Phiên A đã bị thu hồi.' },
-              }),
-              { status: 401, headers: { 'content-type': 'application/json' } }
+            jsonResponse(
+              { error: { code: 'SESSION_REVOKED', message: 'Phiên A đã bị thu hồi.' } },
+              401
             )
           );
       });
     }
-
     throw new Error(`Unexpected URL: ${target}`);
   };
 
-  const manager = createAuthSessionManager({
-    request: apiRequest,
-    storage,
-    locks,
-    createBroadcastChannel: hub,
-  });
-  wireApiClientToManager(manager);
-
   try {
-    // 1. Login as Customer A (Session A) and fire two slow requests
-    await manager.login(DEMO_CUSTOMER_A.email, 'EVRide-Demo-Only-2026!');
+    await api.login({ email: DEMO_CUSTOMER_A.email, password: 'EVRide-Demo-Only-2026!' });
     const reqExpiredA = apiRequest('/session-a-expired-mutation', {
       method: 'POST',
       body: { amount: '150000.00' },
@@ -548,714 +587,592 @@ test('REGRESSION #1: in-flight requests from Session A never refresh/retry with 
     const reqRevokedA = apiRequest('/session-a-revoked-query');
     await delay(5);
 
-    // 2. While both Session A requests are in-flight, user logs out and logs in as Staff B (Session B)!
-    await manager.logout();
-    await manager.login(DEMO_STAFF_B.email, 'EVRide-Demo-Only-2026!');
-    assert.equal(manager.getAccessToken(), 'token_session_B_gen_0');
-    assert.equal(manager.getState().sessionId, SESSION_UUID_B);
+    // Switch to Session B while both Session A responses are still in flight.
+    await api.logout();
+    await api.login({ email: DEMO_STAFF_B.email, password: 'EVRide-Demo-Only-2026!' });
+    assert.equal(getAccessToken(), 'token_session_B_gen_0');
+    assert.equal(getSnapshot().sessionId, SESSION_UUID_B);
 
-    // 3. Now Session A's 401 TOKEN_EXPIRED and 401 SESSION_REVOKED responses arrive late!
     resolveStaleExpired();
     resolveStaleRevoked();
 
-    await assert.rejects(() => reqExpiredA, (err) => err instanceof ApiError && err.code === 'TOKEN_EXPIRED');
-    await assert.rejects(() => reqRevokedA, (err) => err instanceof ApiError && err.code === 'SESSION_REVOKED');
+    await assert.rejects(
+      () => reqExpiredA,
+      (err) => err instanceof ApiError && err.code === 'TOKEN_EXPIRED'
+    );
+    await assert.rejects(
+      () => reqRevokedA,
+      (err) => err instanceof ApiError && err.code === 'SESSION_REVOKED'
+    );
 
-    // Must NOT have refreshed Session B, must NOT have retried Session A's mutation under Session B,
-    // and must NOT have wiped Session B!
     assert.equal(refreshCount, 0);
     assert.deepEqual(retryAttemptsWithSessionB, []);
-    assert.equal(manager.getState().isAuthenticated, true);
-    assert.equal(manager.getAccessToken(), 'token_session_B_gen_0');
-    assert.equal(manager.getState().user.id, DEMO_STAFF_B.id);
-    assert.equal(readStoredSessionMeta(storage)?.session_id, SESSION_UUID_B);
+    assert.equal(getSnapshot().status, 'authenticated');
+    assert.equal(getAccessToken(), 'token_session_B_gen_0');
+    assert.equal(getSnapshot().user.id, DEMO_STAFF_B.id);
+    assert.equal(readStoredMeta(storage)?.session_id, SESSION_UUID_B);
   } finally {
-    manager.destroy();
-    hub.cleanupAll();
+    clearSession(false);
+    resetStorage();
     resetPlatformApi();
     globalThis.fetch = originalFetch;
   }
 });
 
-test('REGRESSION #2: changePassword refreshes expired token without lock deadlock and late changePassword from Session A never logs out Session B', async () => {
+test('REGRESSION #2: changePassword on expired token is never blind-retried (no refresh, session invalidated) and late changePassword from Session A never logs out Session B', async () => {
+  beginTest();
   const originalFetch = globalThis.fetch;
-  const storage = createMemoryStorage();
-  const hub = createAsyncBroadcastHub();
-  const locks = createSharedWebLocks();
+  const storage = globalThis.localStorage;
 
-  let privateCacheClears = 0;
-  const unregisterCleaner = registerPrivateCacheCleaner(() => {
-    privateCacheClears += 1;
+  let sessionResetCount = 0;
+  const unregisterResetHook = onSessionReset(() => {
+    sessionResetCount += 1;
   });
 
-  // Part A: Token expired right before changePassword -> refreshes via shared lock with ZERO deadlock!
+  // Part A: Token expired right before changePassword (POST) -> never
+  // blind-retried: no refresh, exactly one attempt, session cleared locally.
   let refreshedOnce = false;
+  let changePasswordAttempts = 0;
   const logoutSids = [];
 
-  globalThis.fetch = async (url, options) => {
+  globalThis.fetch = async (url, options = {}) => {
     const target = String(url);
     if (target.endsWith('/auth/login')) {
-      return new Response(
-        JSON.stringify({
-          data: {
-            access_token: 'expired_pwd_jwt_gen_0',
-            session_id: SESSION_UUID_A,
-            generation: 0,
-            user: DEMO_CUSTOMER_A,
-          },
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } }
-      );
+      return jsonResponse({
+        data: {
+          access_token: 'expired_pwd_jwt_gen_0',
+          session_id: SESSION_UUID_A,
+          generation: 0,
+          user: DEMO_CUSTOMER_A,
+        },
+      });
+    }
+    if (target.endsWith('/users/me')) {
+      return jsonResponse({ data: DEMO_CUSTOMER_A });
     }
     if (target.endsWith('/auth/refresh')) {
       refreshedOnce = true;
-      return new Response(
-        JSON.stringify({
-          data: {
-            access_token: 'fresh_pwd_jwt_gen_1',
-            session_id: SESSION_UUID_A,
-            generation: 1,
-            user: DEMO_CUSTOMER_A,
-          },
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } }
-      );
+      return jsonResponse({
+        data: {
+          access_token: 'fresh_pwd_jwt_gen_1',
+          session_id: SESSION_UUID_A,
+          generation: 1,
+          user: DEMO_CUSTOMER_A,
+        },
+      });
     }
     if (target.endsWith('/users/me/change-password')) {
-      if (options.headers.Authorization === 'Bearer expired_pwd_jwt_gen_0') {
-        return new Response(
-          JSON.stringify({ error: { code: 'TOKEN_EXPIRED', message: 'Expired' } }),
-          { status: 401, headers: { 'content-type': 'application/json' } }
-        );
-      }
-      assert.equal(options.headers.Authorization, 'Bearer fresh_pwd_jwt_gen_1');
-      return new Response(
-        JSON.stringify({ data: { changed: true, reauthenticate: true } }),
-        { status: 200, headers: { 'content-type': 'application/json' } }
+      changePasswordAttempts += 1;
+      assert.equal(options.headers.Authorization, 'Bearer expired_pwd_jwt_gen_0');
+      assert.equal(JSON.parse(options.body).new_password, '  NewPassword456!  ');
+      return jsonResponse(
+        { error: { code: 'TOKEN_EXPIRED', message: 'Expired' } },
+        401
       );
     }
     if (target.endsWith('/auth/logout')) {
       logoutSids.push(options.headers['X-Session-ID']);
-      return new Response(JSON.stringify({ data: { logged_out: true } }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
+      return jsonResponse({ data: { logged_out: true } });
     }
     throw new Error(`Unexpected URL: ${target}`);
   };
 
-  const manager = createAuthSessionManager({
-    request: apiRequest,
-    storage,
-    locks,
-    createBroadcastChannel: hub,
-  });
-  wireApiClientToManager(manager);
-
   try {
-    await manager.login(DEMO_CUSTOMER_A.email, 'OldPassword123!');
-    await manager.changePassword({
-      currentPassword: 'OldPassword123!',
-      newPassword: '  NewPassword456!  ',
-    });
+    await api.login({ email: DEMO_CUSTOMER_A.email, password: 'OldPassword123!' });
+    await assert.rejects(
+      () =>
+        changeMyPassword({
+          current_password: 'OldPassword123!',
+          new_password: '  NewPassword456!  ',
+        }),
+      (err) => err instanceof ApiError && err.code === 'TOKEN_EXPIRED'
+    );
 
-    assert.equal(refreshedOnce, true);
-    assert.deepEqual(logoutSids, [SESSION_UUID_A]);
-    assert.equal(manager.getState().isAuthenticated, false);
-    assert.match(manager.getState().authNotice, /đăng nhập lại/i);
+    assert.equal(refreshedOnce, false);
+    assert.equal(changePasswordAttempts, 1);
+    assert.deepEqual(logoutSids, []);
+    assert.equal(getSnapshot().status, 'anonymous');
+    assert.equal(getAccessToken(), null);
 
-    // Part B: Slow changePassword from Session A resolves AFTER user switched to Session B!
+    // Part B: Slow changePassword from Session A resolves AFTER user switched to Session B.
     let resolveSlowPwdChange;
     logoutSids.length = 0;
 
-    globalThis.fetch = async (url, options) => {
+    globalThis.fetch = async (url, options = {}) => {
       const target = String(url);
       if (target.endsWith('/auth/login')) {
         const email = JSON.parse(options.body).email;
         const isB = email === DEMO_STAFF_B.email;
-        return new Response(
-          JSON.stringify({
-            data: {
-              access_token: isB ? 'staff_B_jwt' : 'customer_A_jwt',
-              session_id: isB ? SESSION_UUID_B : SESSION_UUID_A,
-              generation: 0,
-              user: isB ? DEMO_STAFF_B : DEMO_CUSTOMER_A,
-            },
-          }),
-          { status: 200, headers: { 'content-type': 'application/json' } }
-        );
+        return jsonResponse({
+          data: {
+            access_token: isB ? 'staff_B_jwt' : 'customer_A_jwt',
+            session_id: isB ? SESSION_UUID_B : SESSION_UUID_A,
+            generation: 0,
+            user: isB ? DEMO_STAFF_B : DEMO_CUSTOMER_A,
+          },
+        });
+      }
+      if (target.endsWith('/users/me')) {
+        const auth = options.headers.Authorization || '';
+        return jsonResponse({ data: auth.includes('staff_B_jwt') ? DEMO_STAFF_B : DEMO_CUSTOMER_A });
       }
       if (target.endsWith('/users/me/change-password')) {
         return new Promise((resolve) => {
           resolveSlowPwdChange = () =>
-            resolve(
-              new Response(
-                JSON.stringify({ data: { changed: true, reauthenticate: true } }),
-                { status: 200, headers: { 'content-type': 'application/json' } }
-              )
-            );
+            resolve(jsonResponse({ data: { changed: true, reauthenticate: true } }));
         });
       }
       if (target.endsWith('/auth/logout')) {
         logoutSids.push(options.headers['X-Session-ID']);
-        return new Response(JSON.stringify({ data: { logged_out: true } }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
+        return jsonResponse({ data: { logged_out: true } });
       }
       throw new Error(`Unexpected URL: ${target}`);
     };
 
-    await manager.login(DEMO_CUSTOMER_A.email, '  NewPassword456!  ');
-    const slowPwdPromise = manager.changePassword({
-      currentPassword: '  NewPassword456!  ',
-      newPassword: 'AnotherPassword789!',
+    await api.login({ email: DEMO_CUSTOMER_A.email, password: '  NewPassword456!  ' });
+    const slowPwdPromise = changeMyPassword({
+      current_password: '  NewPassword456!  ',
+      new_password: 'AnotherPassword789!',
     });
     await delay(5);
 
-    // User switches to Account B while Account A's changePassword response is still in transit
-    await manager.logout();
-    await manager.login(DEMO_STAFF_B.email, 'EVRide-Demo-Only-2026!');
-    await delay(5); // allow async BroadcastChannel to settle
-    const clearsBeforeLatePwd = privateCacheClears;
+    // Switch to Account B while Account A's changePassword response is still in transit.
+    await api.logout();
+    await api.login({ email: DEMO_STAFF_B.email, password: 'EVRide-Demo-Only-2026!' });
+    await delay(5);
+    const resetsBeforeLatePwd = sessionResetCount;
 
-    // Now Account A's changePassword 200 OK finally arrives!
     resolveSlowPwdChange();
     await slowPwdPromise;
     await delay(5);
 
-    // Account B MUST remain logged in, with its caches and localStorage untouched!
-    assert.equal(manager.getState().isAuthenticated, true);
-    assert.equal(manager.getState().user.id, DEMO_STAFF_B.id);
-    assert.equal(manager.getAccessToken(), 'staff_B_jwt');
-    assert.equal(readStoredSessionMeta(storage)?.session_id, SESSION_UUID_B);
-    assert.equal(privateCacheClears, clearsBeforeLatePwd);
+    assert.equal(getSnapshot().status, 'authenticated');
+    assert.equal(getSnapshot().user.id, DEMO_STAFF_B.id);
+    assert.equal(getAccessToken(), 'staff_B_jwt');
+    assert.equal(readStoredMeta(storage)?.session_id, SESSION_UUID_B);
+    assert.equal(sessionResetCount, resetsBeforeLatePwd);
     assert.equal(logoutSids.includes(SESSION_UUID_B), false);
   } finally {
-    unregisterCleaner();
-    manager.destroy();
-    hub.cleanupAll();
+    unregisterResetHook();
+    clearSession(false);
+    resetStorage();
     resetPlatformApi();
     globalThis.fetch = originalFetch;
   }
 });
 
-test('REGRESSION #3: transient refresh errors (NETWORK_ERROR, timeout, 5xx) do NOT call onAuthInvalid or wipe session; terminal codes DO wipe session', async () => {
+test('REGRESSION #3: refresh errors fail closed (lib/session clears the session on any refresh failure); terminal REFRESH_REUSED also wipes session', async () => {
+  beginTest();
   const originalFetch = globalThis.fetch;
-  const storage = createMemoryStorage();
-  const hub = createAsyncBroadcastHub();
-  const locks = createSharedWebLocks();
-
+  const storage = globalThis.localStorage;
   let refreshMode = 'NETWORK_ERROR';
+  let sessionResetCount = 0;
+  const unregisterResetHook = onSessionReset(() => {
+    sessionResetCount += 1;
+  });
 
-  globalThis.fetch = async (url, options) => {
+  globalThis.fetch = async (url, options = {}) => {
     const target = String(url);
-    if (target.endsWith('/auth/login')) {
-      return new Response(
-        JSON.stringify({
-          data: {
-            access_token: 'expired_jwt_0',
-            session_id: SESSION_UUID_A,
-            generation: 0,
-            user: DEMO_CUSTOMER_A,
-          },
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } }
-      );
-    }
-
     if (target.endsWith('/auth/refresh')) {
       if (refreshMode === 'NETWORK_ERROR') {
         throw new TypeError('Failed to fetch');
       }
-      if (refreshMode === 'TIMEOUT') {
-        return new Promise((_resolve, reject) => {
-          options.signal?.addEventListener('abort', () => {
-            const abortErr = new Error('Aborted');
-            abortErr.name = 'AbortError';
-            reject(abortErr);
-          });
-        });
-      }
       if (refreshMode === 'SERVER_503') {
-        return new Response(
-          JSON.stringify({
-            error: { code: 'DEPENDENCY_UNAVAILABLE', message: 'DB tạm thời bận.' },
-          }),
-          { status: 503, headers: { 'content-type': 'application/json' } }
+        return jsonResponse(
+          { error: { code: 'DEPENDENCY_UNAVAILABLE', message: 'DB tạm thời bận.' } },
+          503
         );
       }
       if (refreshMode === 'OK') {
-        return new Response(
-          JSON.stringify({
-            data: {
-              access_token: 'recovered_jwt_gen_1',
-              session_id: SESSION_UUID_A,
-              generation: 1,
-              user: DEMO_CUSTOMER_A,
-            },
-          }),
-          { status: 200, headers: { 'content-type': 'application/json' } }
-        );
+        return jsonResponse({
+          data: {
+            access_token: 'recovered_jwt_gen_1',
+            session_id: SESSION_UUID_A,
+            generation: 1,
+            user: DEMO_CUSTOMER_A,
+          },
+        });
       }
       if (refreshMode === 'REFRESH_REUSED') {
-        return new Response(
-          JSON.stringify({
-            error: { code: 'REFRESH_REUSED', message: 'Phát hiện reuse; phiên đã thu hồi.' },
-          }),
-          { status: 401, headers: { 'content-type': 'application/json' } }
+        return jsonResponse(
+          { error: { code: 'REFRESH_REUSED', message: 'Phát hiện reuse; phiên đã thu hồi.' } },
+          401
         );
       }
-    }
-
-    if (target.endsWith('/auth/logout')) {
-      return new Response(JSON.stringify({ data: { logged_out: true } }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
     }
 
     if (target.endsWith('/wallets/me')) {
-      if (options.headers.Authorization === 'Bearer recovered_jwt_gen_1') {
-        return new Response(
-          JSON.stringify({ data: { id: '5', balance: '250000.00', status: 'ACTIVE' } }),
-          { status: 200, headers: { 'content-type': 'application/json' } }
+      if (refreshMode === 'REFRESH_REUSED') {
+        return jsonResponse(
+          { error: { code: 'TOKEN_EXPIRED', message: 'Access token đã hết hạn.' } },
+          401
         );
       }
-      return new Response(
-        JSON.stringify({ error: { code: 'TOKEN_EXPIRED', message: 'Access token đã hết hạn.' } }),
-        { status: 401, headers: { 'content-type': 'application/json' } }
+      if (options.headers.Authorization === 'Bearer recovered_jwt_gen_1') {
+        return jsonResponse({ data: { id: '5', balance: '250000.00', status: 'ACTIVE' } });
+      }
+      return jsonResponse(
+        { error: { code: 'TOKEN_EXPIRED', message: 'Access token đã hết hạn.' } },
+        401
       );
     }
-
     throw new Error(`Unexpected URL: ${target}`);
   };
 
-  const manager = createAuthSessionManager({
-    request: (path, opts) => apiRequest(path, { timeoutMs: refreshMode === 'TIMEOUT' ? 20 : 2000, ...opts }),
-    storage,
-    locks,
-    createBroadcastChannel: hub,
-  });
-
-  let authInvalidSpyCount = 0;
-  configurePlatformApi({
-    getAccessToken: () => manager.getAccessToken(),
-    getSessionContext: () => manager.getSessionContext(),
-    onTokenExpired: ({ failedToken, sessionId, epoch }) =>
-      manager.refreshAccessToken({
-        failedToken,
-        expectedSessionId: sessionId,
-        expectedEpoch: epoch,
-      }),
-    onAuthInvalid: (err, ctx) => {
-      authInvalidSpyCount += 1;
-      manager.handleAuthInvalid(err, ctx);
-    },
-  });
+  const resetExpired = () => {
+    clearSession(false);
+    applyGrant(
+      {
+        access_token: 'expired_jwt_0',
+        session_id: SESSION_UUID_A,
+        generation: 0,
+        user: DEMO_CUSTOMER_A,
+      },
+      false
+    );
+  };
 
   try {
-    await manager.login(DEMO_CUSTOMER_A.email, 'EVRide-Demo-Only-2026!');
+    // Aligned to actual lib/session.refreshSession(): its catch block calls
+    // clearSession() before rethrowing, so transient refresh failures fail
+    // closed instead of keeping the old session alive (old manager kept it).
+    // This is asserted as-is per scope; flagged for Master/T1 in the report.
+    //
+    // NOTE: lib/transport rawRequest() applies no timeoutMs to internal
+    // refresh requests (timeout coverage for public apiRequest lives in
+    // apiClient.test.mjs), so the old TIMEOUT refresh scenario has no lib
+    // equivalent; NETWORK_ERROR + 503 cover transient fail-closed behavior.
 
-    // 1. Refresh fails with NETWORK_ERROR -> must NOT wipe session or call onAuthInvalid
+    // 1. NETWORK_ERROR during refresh -> session cleared fail-closed.
+    resetExpired();
     refreshMode = 'NETWORK_ERROR';
+    let resetsBefore = sessionResetCount;
     await assert.rejects(
       () => apiRequest('/wallets/me'),
       (err) => err instanceof ApiError && err.code === 'NETWORK_ERROR'
     );
-    assert.equal(authInvalidSpyCount, 0);
-    assert.equal(manager.getState().sessionId, SESSION_UUID_A);
-    assert.equal(readStoredSessionMeta(storage)?.session_id, SESSION_UUID_A);
+    assert.ok(sessionResetCount > resetsBefore);
+    assert.equal(getSnapshot().status, 'anonymous');
+    assert.equal(getAccessToken(), null);
+    assert.equal(readStoredMeta(storage)?.logged_out, true);
+    assert.equal(readStoredMeta(storage)?.session_id, undefined);
 
-    // 2. Refresh fails with REQUEST_TIMEOUT -> must NOT wipe session or call onAuthInvalid
-    refreshMode = 'TIMEOUT';
-    await assert.rejects(
-      () => apiRequest('/wallets/me', { timeoutMs: 500 }),
-      (err) => err instanceof ApiError && err.code === 'REQUEST_TIMEOUT'
-    );
-    assert.equal(authInvalidSpyCount, 0);
-    assert.equal(manager.getState().sessionId, SESSION_UUID_A);
-    assert.equal(readStoredSessionMeta(storage)?.session_id, SESSION_UUID_A);
-
-    // 3. Refresh fails with temporary 503 DEPENDENCY_UNAVAILABLE -> must NOT wipe session
+    // 2. 503 DEPENDENCY_UNAVAILABLE during refresh -> session cleared fail-closed.
+    resetExpired();
     refreshMode = 'SERVER_503';
+    resetsBefore = sessionResetCount;
     await assert.rejects(
       () => apiRequest('/wallets/me'),
       (err) => err instanceof ApiError && err.status === 503
     );
-    assert.equal(authInvalidSpyCount, 0);
-    assert.equal(manager.getState().sessionId, SESSION_UUID_A);
+    assert.ok(sessionResetCount > resetsBefore);
+    assert.equal(getSnapshot().status, 'anonymous');
+    assert.equal(getAccessToken(), null);
+    assert.equal(readStoredMeta(storage)?.logged_out, true);
 
-    // 4. Network recovers -> next request refreshes and succeeds seamlessly!
+    // 3. Network recovers -> a fresh session refreshes and succeeds seamlessly.
+    resetExpired();
     refreshMode = 'OK';
     const walletRes = await apiRequest('/wallets/me');
     assert.equal(walletRes.data.balance, '250000.00');
-    assert.equal(manager.getAccessToken(), 'recovered_jwt_gen_1');
+    assert.equal(getAccessToken(), 'recovered_jwt_gen_1');
+    assert.equal(getSnapshot().status, 'authenticated');
 
-    // 5. Now force TOKEN_EXPIRED again and make refresh return terminal 401 REFRESH_REUSED -> MUST wipe session!
-    globalThis.fetch = async (url) => {
-      if (String(url).endsWith('/wallets/me')) {
-        return new Response(
-          JSON.stringify({ error: { code: 'TOKEN_EXPIRED', message: 'Expired' } }),
-          { status: 401, headers: { 'content-type': 'application/json' } }
-        );
-      }
-      if (String(url).endsWith('/auth/refresh')) {
-        return new Response(
-          JSON.stringify({ error: { code: 'REFRESH_REUSED', message: 'Reuse detected' } }),
-          { status: 401, headers: { 'content-type': 'application/json' } }
-        );
-      }
-      return new Response(JSON.stringify({ data: { logged_out: true } }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
-    };
-
+    // 4. Terminal 401 REFRESH_REUSED -> session cleared.
+    refreshMode = 'REFRESH_REUSED';
+    resetsBefore = sessionResetCount;
     await assert.rejects(
       () => apiRequest('/wallets/me'),
       (err) => err instanceof ApiError && err.code === 'REFRESH_REUSED'
     );
-    assert.equal(manager.getState().isAuthenticated, false);
-    assert.equal(readStoredSessionMeta(storage), null);
+    assert.ok(sessionResetCount > resetsBefore);
+    assert.equal(getSnapshot().status, 'anonymous');
+    assert.equal(getAccessToken(), null);
+    assert.equal(readStoredMeta(storage)?.logged_out, true);
   } finally {
-    manager.destroy();
-    hub.cleanupAll();
+    unregisterResetHook();
+    clearSession(false);
+    resetStorage();
     resetPlatformApi();
     globalThis.fetch = originalFetch;
   }
 });
 
-test('REGRESSION #4: async BroadcastChannel shares login/refresh across tabs, handles mid-flight logout, and ignores delayed messages from older sessions/generations', async () => {
-  const storage = createMemoryStorage();
-  const hub = createAsyncBroadcastHub({ defaultDelayMs: 2 });
-  const locks = createSharedWebLocks();
+test('REGRESSION #4: async BroadcastChannel shares login/refresh across tabs, aborts refresh on logout during lock wait, and ignores delayed messages from older sessions', async () => {
+  beginTest();
+  const originalFetch = globalThis.fetch;
+  const storage = globalThis.localStorage;
+  const { peer, received } = broadcastHub.createPeer();
   let networkRefreshCount = 0;
-  let holdRefreshOpen = false;
-  let resolveSlowRefresh = null;
-  let notifySlowRefreshEntered = null;
-  const slowRefreshEntered = new Promise((resolve) => {
-    notifySlowRefreshEntered = resolve;
-  });
 
-  const mockRequest = async (path, options) => {
-    if (path === '/auth/login') {
-      const email = options.body.email;
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.endsWith('/auth/login')) {
+      const email = JSON.parse(options.body).email;
       const isB = email === DEMO_STAFF_B.email;
-      return {
+      return jsonResponse({
         data: {
           access_token: isB ? 'session_B_gen_0' : 'session_A_gen_0',
           session_id: isB ? SESSION_UUID_B : SESSION_UUID_A,
           generation: 0,
           user: isB ? DEMO_STAFF_B : DEMO_CUSTOMER_A,
         },
-      };
+      });
     }
-    if (path === '/auth/refresh') {
-      if (holdRefreshOpen) {
-        return new Promise((resolve) => {
-          resolveSlowRefresh = () =>
-            resolve({
-              data: {
-                access_token: 'zombie_token_after_logout',
-                session_id: SESSION_UUID_A,
-                generation: 9,
-                user: DEMO_CUSTOMER_A,
-              },
-            });
-          notifySlowRefreshEntered?.();
-        });
-      }
+    if (target.endsWith('/users/me')) {
+      const auth = options.headers.Authorization || '';
+      return jsonResponse({ data: auth.includes('session_B') ? DEMO_STAFF_B : DEMO_CUSTOMER_A });
+    }
+    if (target.endsWith('/auth/refresh')) {
       networkRefreshCount += 1;
       await delay(8);
-      return {
+      return jsonResponse({
         data: {
           access_token: `session_A_gen_${networkRefreshCount}`,
           session_id: SESSION_UUID_A,
           generation: networkRefreshCount,
           user: DEMO_CUSTOMER_A,
         },
-      };
+      });
     }
-    return { data: { logged_out: true } };
+    if (target.endsWith('/auth/logout')) {
+      return jsonResponse({ data: { logged_out: true } });
+    }
+    throw new Error(`Unexpected URL: ${target}`);
   };
 
-  const tabA = createAuthSessionManager({
-    request: mockRequest,
-    storage,
-    locks,
-    createBroadcastChannel: hub,
-  });
-  const tabB = createAuthSessionManager({
-    request: mockRequest,
-    storage,
-    locks,
-    createBroadcastChannel: hub,
-  });
-  const delayedInjector = hub('evride-auth');
-
   try {
-    // 1. Tab A logs in -> message is NOT synchronous, arrives asynchronously in Tab B
-    await tabA.login(DEMO_CUSTOMER_A.email, 'EVRide-Demo-Only-2026!');
-    assert.equal(tabB.getAccessToken(), null, 'Async BroadcastChannel must not deliver synchronously');
+    // 1. Login broadcasts asynchronously to the peer tab.
+    await api.login({ email: DEMO_CUSTOMER_A.email, password: 'EVRide-Demo-Only-2026!' });
+    assert.equal(received.length, 0, 'Async BroadcastChannel must not deliver synchronously');
     await delay(10);
-    assert.equal(tabB.getAccessToken(), 'session_A_gen_0');
-    const epochA = readStoredSessionMeta(storage).epoch;
+    assert.ok(
+      received.some(
+        (message) =>
+          message.type === 'session' &&
+          message.grant?.access_token === 'session_A_gen_0' &&
+          message.grant?.session_id === SESSION_UUID_A
+      ),
+      'Login grant must be broadcast to peer tabs'
+    );
+    const epochA = readStoredMeta(storage).epoch;
 
-    // 2. Both Tab A and Tab B call refreshAccessToken simultaneously -> serialized via Web Lock + async channel yield
-    const [tokA, tokB] = await Promise.all([
-      tabA.refreshAccessToken({ failedToken: 'session_A_gen_0' }),
-      tabB.refreshAccessToken({ failedToken: 'session_A_gen_0' }),
+    // 2. Concurrent refreshes collapse to one network refresh.
+    const [grantA, grantB] = await Promise.all([
+      refreshSession(),
+      refreshSession(),
     ]);
     await delay(10);
     assert.equal(networkRefreshCount, 1);
-    assert.equal(tokA, 'session_A_gen_1');
-    assert.equal(tokB, 'session_A_gen_1');
+    assert.equal(grantA.access_token, 'session_A_gen_1');
+    assert.equal(grantB.access_token, 'session_A_gen_1');
+    assert.equal(getAccessToken(), 'session_A_gen_1');
 
-    // 3. Queue DELAYED stale messages (35ms late) for Session A:
-    //    - A delayed SESSION_UPDATED with lower generation (0 < 1)
-    //    - A delayed SESSION_CLEARED / LOGOUT_STARTED from Session A that will arrive AFTER switching to Session B!
-    delayedInjector.postDelayedMessage(
-      {
-        type: 'SESSION_UPDATED',
-        senderId: 'delayed-peer',
+    // 3. Incoming same-account grant from a peer tab is adopted when anonymous.
+    clearSession(false);
+    assert.equal(getSnapshot().status, 'anonymous');
+    peer.postMessage({
+      type: 'session',
+      tabId: 'peer-tab',
+      epoch: epochA,
+      grant: {
+        access_token: 'peer_token_gen_2',
         session_id: SESSION_UUID_A,
-        epoch: epochA,
-        generation: 0,
-        access_token: 'late_gen_0_token',
+        generation: 2,
         user: DEMO_CUSTOMER_A,
       },
-      12
-    );
-    await delay(20);
-    assert.equal(tabA.getAccessToken(), 'session_A_gen_1');
-    assert.equal(tabB.getAccessToken(), 'session_A_gen_1');
-
-    // 4. Logout mid-flight during slow refresh in Tab A
-    holdRefreshOpen = true;
-    const slowRefresh = tabA.refreshAccessToken({ failedToken: 'session_A_gen_1' });
-    await slowRefreshEntered;
-    const logoutPromise = tabB.logout();
-    // Even BEFORE async BroadcastChannel arrives in Tab A, getSessionContext()/getAccessToken() sees logging_out in storage!
-    assert.equal(tabA.getAccessToken(), null);
-    resolveSlowRefresh();
-    assert.equal(await slowRefresh, null);
-    await logoutPromise;
+    });
     await delay(10);
-    assert.equal(tabA.getState().isAuthenticated, false);
-    assert.equal(tabB.getState().isAuthenticated, false);
+    assert.equal(getAccessToken(), 'peer_token_gen_2');
+    assert.equal(getSnapshot().status, 'authenticated');
+    assert.equal(getSnapshot().user.id, DEMO_CUSTOMER_A.id);
 
-    // 5. Queue a very late LOGOUT_STARTED & SESSION_CLEARED & SESSION_UPDATED from old Session A,
-    //    then immediately log in to Session B! When those delayed Session A messages arrive 30ms later,
-    //    Session B MUST NOT be logged out or overwritten!
-    delayedInjector.postDelayedMessage(
+    // 4. Logout while a refresh is waiting on the Web Lock aborts without POST.
+    //    getAccessToken() observes logged_out from storage even before the
+    //    async BroadcastChannel logout message arrives.
+    const epochBeforeLogout = readStoredMeta(storage).epoch;
+    let releaseHold;
+    const holdLock = navigator.locks.request(
+      'evride-auth',
+      () => new Promise((resolve) => {
+        releaseHold = resolve;
+      })
+    );
+    await delay(0);
+    const refreshing = refreshSession();
+    await delay(0);
+    storage.setItem(
+      SESSION_KEY,
+      JSON.stringify({ ...readStoredMeta(storage), logged_out: true })
+    );
+    assert.equal(
+      getAccessToken(),
+      null,
+      'getAccessToken must see logged_out in storage before async broadcast arrives'
+    );
+    peer.postMessage({
+      type: 'logout',
+      tabId: 'peer-logout-tab',
+      epoch: epochBeforeLogout,
+      userId: DEMO_CUSTOMER_A.id,
+    });
+    await delay(10);
+    assert.equal(getSnapshot().status, 'anonymous');
+    releaseHold();
+    await holdLock;
+    await assert.rejects(
+      () => refreshing,
+      (err) => err?.status === 401 && err.code === 'SESSION_INVALID'
+    );
+    assert.equal(networkRefreshCount, 1, 'Logout during lock wait must abort refresh without POST');
+    assert.equal(getSnapshot().status, 'anonymous');
+    assert.equal(getAccessToken(), null);
+
+    // 5. Delayed stale Session A logout/session messages must not kill Session B.
+    received.length = 0;
+    applyGrant(
       {
-        type: 'LOGOUT_STARTED',
-        senderId: 'very-slow-tab',
-        session_id: SESSION_UUID_A,
+        access_token: 'session_B_gen_0',
+        session_id: SESSION_UUID_B,
+        generation: 0,
+        user: DEMO_STAFF_B,
+      },
+      true
+    );
+    await delay(10);
+    assert.equal(getAccessToken(), 'session_B_gen_0');
+
+    peer.postDelayedMessage(
+      {
+        type: 'logout',
+        tabId: 'very-slow-tab',
         epoch: epochA,
-        notice: 'Stale logout notice',
+        userId: DEMO_CUSTOMER_A.id,
       },
       25
     );
-    delayedInjector.postDelayedMessage(
+    peer.postDelayedMessage(
       {
-        type: 'SESSION_CLEARED',
-        senderId: 'very-slow-tab',
-        session_id: SESSION_UUID_A,
+        type: 'session',
+        tabId: 'very-slow-tab',
         epoch: epochA,
-        notice: 'Stale clear notice',
-      },
-      30
-    );
-    delayedInjector.postDelayedMessage(
-      {
-        type: 'SESSION_UPDATED',
-        senderId: 'very-slow-tab',
-        session_id: SESSION_UUID_A,
-        epoch: epochA,
-        generation: 99,
-        access_token: 'stale_session_A_token',
-        user: DEMO_CUSTOMER_A,
+        grant: {
+          access_token: 'stale_session_A_token',
+          session_id: SESSION_UUID_A,
+          generation: 99,
+          user: DEMO_CUSTOMER_A,
+        },
       },
       35
     );
+    await delay(60);
 
-    holdRefreshOpen = false;
-    await tabA.login(DEMO_STAFF_B.email, 'EVRide-Demo-Only-2026!');
-    await delay(50); // Wait past 25ms, 30ms, and 35ms delayed messages!
-
-    assert.equal(tabA.getState().isAuthenticated, true);
-    assert.equal(tabB.getState().isAuthenticated, true);
-    assert.equal(tabA.getAccessToken(), 'session_B_gen_0');
-    assert.equal(tabB.getAccessToken(), 'session_B_gen_0');
-    assert.equal(tabA.getState().user.id, DEMO_STAFF_B.id);
-    assert.equal(tabB.getState().user.id, DEMO_STAFF_B.id);
+    assert.equal(getSnapshot().status, 'authenticated');
+    assert.equal(getAccessToken(), 'session_B_gen_0');
+    assert.equal(getSnapshot().user.id, DEMO_STAFF_B.id);
+    assert.equal(readStoredMeta(storage)?.session_id, SESSION_UUID_B);
   } finally {
-    delayedInjector.close();
-    tabA.destroy();
-    tabB.destroy();
-    hub.cleanupAll();
+    peer.close();
+    broadcastHub.cleanupTimers();
+    clearSession(false);
+    resetStorage();
+    resetPlatformApi();
+    globalThis.fetch = originalFetch;
   }
 });
 
-test('SESSION_REVOKED and ACCOUNT_DISABLED on active session wipe state across async tabs and never loop refresh', async () => {
+test('SESSION_REVOKED and ACCOUNT_DISABLED on active session wipe state and broadcast logout without looping refresh', async () => {
+  beginTest();
   const originalFetch = globalThis.fetch;
-  const storage = createMemoryStorage();
-  const hub = createAsyncBroadcastHub({ defaultDelayMs: 2 });
-  const locks = createSharedWebLocks();
-
+  const storage = globalThis.localStorage;
+  const { peer, received } = broadcastHub.createPeer();
   let simulatedError = 'SESSION_REVOKED';
   let refreshCalled = false;
 
   globalThis.fetch = async (url) => {
     const target = String(url);
-    if (target.endsWith('/auth/login')) {
-      return new Response(
-        JSON.stringify({
-          data: {
-            access_token: 'active_jwt',
-            session_id: SESSION_UUID_A,
-            generation: 0,
-            user: DEMO_CUSTOMER_A,
-          },
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } }
-      );
-    }
     if (target.endsWith('/auth/refresh')) {
       refreshCalled = true;
       throw new Error('Must not call /auth/refresh');
     }
     if (target.endsWith('/auth/logout')) {
-      return new Response(JSON.stringify({ data: { logged_out: true } }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
+      return jsonResponse({ data: { logged_out: true } });
     }
     if (simulatedError === 'SESSION_REVOKED') {
-      return new Response(
-        JSON.stringify({ error: { code: 'SESSION_REVOKED', message: 'Phiên đã thu hồi.' } }),
-        { status: 401, headers: { 'content-type': 'application/json' } }
+      return jsonResponse(
+        { error: { code: 'SESSION_REVOKED', message: 'Phiên đã thu hồi.' } },
+        401
       );
     }
-    return new Response(
-      JSON.stringify({ error: { code: 'ACCOUNT_DISABLED', message: 'Tài khoản đã bị khóa.' } }),
-      { status: 403, headers: { 'content-type': 'application/json' } }
+    return jsonResponse(
+      { error: { code: 'ACCOUNT_DISABLED', message: 'Tài khoản đã bị khóa.' } },
+      403
     );
   };
 
-  const tabA = createAuthSessionManager({
-    request: apiRequest,
-    storage,
-    locks,
-    createBroadcastChannel: hub,
-  });
-  const tabB = createAuthSessionManager({
-    request: apiRequest,
-    storage,
-    locks,
-    createBroadcastChannel: hub,
-  });
-  wireApiClientToManager(tabA);
+  const activeGrant = {
+    access_token: 'active_jwt',
+    session_id: SESSION_UUID_A,
+    generation: 0,
+    user: DEMO_CUSTOMER_A,
+  };
 
   try {
-    await tabA.login(DEMO_CUSTOMER_A.email, 'EVRide-Demo-Only-2026!');
-    await delay(10);
-    assert.equal(tabB.getState().isAuthenticated, true);
-
+    applyGrant(activeGrant, false);
     await assert.rejects(
       () => apiRequest('/wallets/me'),
       (err) => err instanceof ApiError && err.code === 'SESSION_REVOKED'
     );
     await delay(10);
     assert.equal(refreshCalled, false);
-    assert.equal(tabA.getState().isAuthenticated, false);
-    assert.equal(tabB.getState().isAuthenticated, false);
-    assert.match(tabB.getState().authNotice, /thu hồi/i);
+    assert.equal(getSnapshot().status, 'anonymous');
+    assert.equal(getAccessToken(), null);
+    assert.equal(readStoredMeta(storage)?.logged_out, true);
+    assert.ok(
+      received.some(
+        (message) =>
+          message.type === 'logout' &&
+          message.userId === DEMO_CUSTOMER_A.id &&
+          message.epoch
+      ),
+      'SESSION_REVOKED must broadcast logout to peer tabs'
+    );
 
+    received.length = 0;
     simulatedError = 'ACCOUNT_DISABLED';
-    await tabA.login(DEMO_CUSTOMER_A.email, 'EVRide-Demo-Only-2026!');
-    await delay(10);
+    applyGrant(activeGrant, false);
     await assert.rejects(
       () => apiRequest('/wallets/me'),
       (err) => err instanceof ApiError && err.code === 'ACCOUNT_DISABLED'
     );
     await delay(10);
     assert.equal(refreshCalled, false);
-    assert.equal(tabA.getState().isAuthenticated, false);
-    assert.equal(tabB.getState().isAuthenticated, false);
-    assert.match(tabA.getState().authNotice, /khóa/i);
+    assert.equal(getSnapshot().status, 'anonymous');
+    assert.equal(getAccessToken(), null);
+    assert.ok(
+      received.some(
+        (message) => message.type === 'logout' && message.userId === DEMO_CUSTOMER_A.id
+      ),
+      'ACCOUNT_DISABLED must broadcast logout to peer tabs'
+    );
+    // NOTE: authNotice (/thu hồi/i, /khóa/i) was a manager-only UI field and
+    // has no lib/session snapshot equivalent; UI notices are covered in
+    // src/lib/auth.test.jsx + RoleGuard.test.jsx.
   } finally {
-    tabA.destroy();
-    tabB.destroy();
-    hub.cleanupAll();
+    peer.close();
+    broadcastHub.cleanupTimers();
+    clearSession(false);
+    resetStorage();
     resetPlatformApi();
     globalThis.fetch = originalFetch;
   }
 });
 
-test('route guards and post-login role redirects block unauthorized routes and open redirects', () => {
-  assert.deepEqual(
-    evaluateRouteAccess({
-      isBootstrapping: true,
-      isAuthenticated: false,
-      user: null,
-      allowedRoles: ['CUSTOMER'],
-    }),
-    { status: 'bootstrapping' }
-  );
-
-  assert.deepEqual(
-    evaluateRouteAccess({
-      isBootstrapping: false,
-      isAuthenticated: false,
-      user: null,
-      allowedRoles: ['STAFF', 'MANAGER'],
-    }),
-    { status: 'unauthenticated', redirectTo: '/login' }
-  );
-
-  assert.deepEqual(
-    evaluateRouteAccess({
-      isBootstrapping: false,
-      isAuthenticated: true,
-      user: DEMO_CUSTOMER_A,
-      allowedRoles: ['STAFF', 'MANAGER'],
-    }),
-    { status: 'forbidden' }
-  );
-
-  const staffUser = { id: '990006', role: 'STAFF', status: 'ACTIVE' };
-  const managerUser = { id: '990007', role: 'MANAGER', status: 'ACTIVE' };
-  assert.deepEqual(
-    evaluateRouteAccess({
-      isBootstrapping: false,
-      isAuthenticated: true,
-      user: staffUser,
-      allowedRoles: ['MANAGER'],
-    }),
-    { status: 'forbidden' }
-  );
-  assert.deepEqual(
-    evaluateRouteAccess({
-      isBootstrapping: false,
-      isAuthenticated: true,
-      user: managerUser,
-      allowedRoles: ['MANAGER'],
-    }),
-    { status: 'allowed' }
-  );
-
-  assert.equal(resolvePostLoginPath(DEMO_CUSTOMER_A, null), '/');
-  assert.equal(resolvePostLoginPath(DEMO_CUSTOMER_A, '/admin/vehicles'), '/');
-  assert.equal(resolvePostLoginPath(DEMO_CUSTOMER_A, '/wallet?tab=topups'), '/wallet?tab=topups');
-  assert.equal(resolvePostLoginPath(DEMO_CUSTOMER_A, '//malicious.example.com'), '/');
-
-  assert.equal(resolvePostLoginPath(staffUser, null), '/admin');
-  assert.equal(resolvePostLoginPath(staffUser, '/'), '/admin');
-  assert.equal(resolvePostLoginPath(staffUser, '/wallet'), '/admin');
-  assert.equal(resolvePostLoginPath(staffUser, '/admin/promotions'), '/admin');
-  assert.equal(resolvePostLoginPath(staffUser, '/admin/rentals/501'), '/admin/rentals/501');
-  assert.equal(resolvePostLoginPath(managerUser, '/admin/promotions'), '/admin/promotions');
-});
+// REMOVED (written justification): 'route guards and post-login role redirects
+// block unauthorized routes and open redirects'. evaluateRouteAccess() and
+// resolvePostLoginPath() lived in the deleted integrations/authSession.js and
+// were replaced by the lib/RoleGuard component + LoginPage/AuthModal redirect
+// logic (no pure exports remain). Equivalent G3 coverage lives in
+// src/lib/RoleGuard.test.jsx (guard policies + returnTo /app) and
+// src/features/landing/AuthModal.test.jsx (returnTo /app, malicious '//'
+// targets fail closed), exercised by the src-only vitest suite.

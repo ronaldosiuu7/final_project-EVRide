@@ -3,12 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth.jsx';
 import { Button, TextField } from '../../components/ui/index.js';
 import ElectricScooterIllustration from '../../components/customer/ElectricScooterIllustration.jsx';
-import {
-  BoltIcon,
-  CheckCircleIcon,
-  ClockIcon,
-  ShieldCheckIcon,
-} from '../../components/customer/CustomerIcons.jsx';
+import { Icon } from '../../lib/icons.jsx';
 import { getApiErrorMessage } from '../../utils/errorMessages.js';
 import { mapApiFieldErrors } from '../../utils/validation.js';
 
@@ -80,7 +75,7 @@ export default function LoginPage() {
           <div>
             <Link to="/" className="customer-brand" aria-label="Về trang chủ EVRide">
               <span className="customer-brand-mark">
-                <BoltIcon size={18} />
+                <Icon name="bolt" size={18} />
               </span>
               <span className="customer-brand-text">
                 <strong>EVRide</strong>
@@ -97,15 +92,15 @@ export default function LoginPage() {
 
             <ul className="auth-aside-points">
               <li className="auth-aside-point">
-                <ClockIcon size={17} />
+                <Icon name="clock" size={17} />
                 <span>Giữ xe miễn phí 30 phút và trả xe tại bất kỳ trạm nào còn chỗ.</span>
               </li>
               <li className="auth-aside-point">
-                <ShieldCheckIcon size={17} />
+                <Icon name="shield" size={17} />
                 <span>Xác minh CCCD bảo mật và bàn giao trực tiếp cùng nhân viên trạm.</span>
               </li>
               <li className="auth-aside-point">
-                <CheckCircleIcon size={17} />
+                <Icon name="checkCircle" size={17} />
                 <span>Biểu giá 30 phút đầu, phút thêm và tiền cọc công khai rõ ràng.</span>
               </li>
             </ul>
@@ -118,7 +113,7 @@ export default function LoginPage() {
           <div className="auth-panel-header">
             <Link to="/" className="customer-brand auth-panel-mobile-brand" aria-label="Về trang chủ EVRide">
               <span className="customer-brand-mark">
-                <BoltIcon size={18} />
+                <Icon name="bolt" size={18} />
               </span>
               <span>EVRide</span>
             </Link>
