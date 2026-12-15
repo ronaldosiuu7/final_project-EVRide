@@ -1,33 +1,31 @@
 from __future__ import annotations
 
-import os
+from collections.abc import Generator
 from pathlib import Path
 
-from dotenv import load_dotenv
 from sqlalchemy import URL, create_engine
-from collections.abc import Generator
 from sqlalchemy.orm import Session, sessionmaker
-BACKEND_DIR = Path(__file__).resolve().parents[1]
-load_dotenv(BACKEND_DIR / ".env")
 
-required_names = ["DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD"]
-missing = [name for name in required_names if not os.getenv(name)]
-if missing:
-    missing_text = ", ".join(missing)
-    raise RuntimeError(f"Thieu bien moi truong: {missing_text}")
+from app.core.settings import get_settings
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+
+_settings = get_settings()
 
 database_url = URL.create(
     drivername="postgresql+psycopg",
-    username=os.environ["DB_USER"],
-    password=os.environ["DB_PASSWORD"],
-    host=os.environ["DB_HOST"],
-    port=int(os.environ["DB_PORT"]),
-    database=os.environ["DB_NAME"],
+    username=_settings.db_user,
+    password=_settings.db_password,
+    host=_settings.db_host,
+    port=_settings.db_port,
+    database=_settings.db_name,
 )
 
 engine = create_engine(database_url, pool_pre_ping=True)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+
 def get_db() -> Generator[Session, None, None]:
     """Mở một DB session cho mỗi request, tự đóng khi xong."""
     db = SessionLocal()

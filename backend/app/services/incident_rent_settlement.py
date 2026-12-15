@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-import os
-
 from sqlalchemy import select
 
+from app.core.settings import demo_payments_enabled
 from app.models import Invoice, Transaction, WalletTransaction
 from app.services import incident_finance as finance
 from app.services import incidents as core
@@ -130,9 +129,7 @@ def settle_rent(db, context, actor, body, idempotency_record):
     finance.require_manager(actor)
     finance.require_case(context)
 
-    if os.getenv("DEMO_PAYMENTS_ENABLED", "").strip().lower() not in {
-        "1", "true", "yes",
-    }:
+    if not demo_payments_enabled():
         ops.fail(
             503,
             "FEATURE_NOT_ENABLED",

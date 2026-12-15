@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Protocol, runtime_checkable
 
+from app.core.settings import demo_payments_enabled, payment_provider_name
 from app.services.errors import ServiceError
-
-_TRUTHY_VALUES = {"1", "true", "yes"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,7 +56,7 @@ class DemoPaymentProvider:
         return "DEMO"
 
     def is_enabled(self) -> bool:
-        return os.getenv("DEMO_PAYMENTS_ENABLED", "").strip().lower() in _TRUTHY_VALUES
+        return demo_payments_enabled()
 
     def ensure_enabled(self) -> None:
         if not self.is_enabled():
@@ -90,7 +88,7 @@ _DEMO_PROVIDER = DemoPaymentProvider()
 
 def get_payment_provider() -> PaymentProvider:
     """Return the configured PaymentProvider instance (V1 only allows demo)."""
-    configured = os.getenv("PAYMENT_PROVIDER", "demo").strip().lower()
+    configured = payment_provider_name()
     if configured in ("", "demo"):
         return _DEMO_PROVIDER
     raise ServiceError(

@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import os
 from decimal import Decimal
 
 from sqlalchemy import select
 
+from app.core.settings import demo_payments_enabled
 from app.models import (
     Invoice,
     Transaction,
@@ -36,9 +36,7 @@ def require_approved(incident):
 
 
 def cash_enabled(context):
-    if os.getenv("DEMO_PAYMENTS_ENABLED", "").strip().lower() not in {
-        "1", "true", "yes",
-    }:
+    if not demo_payments_enabled():
         ops.fail(
             503,
             "FEATURE_NOT_ENABLED",

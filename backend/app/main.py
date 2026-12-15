@@ -1,6 +1,5 @@
 from contextlib import asynccontextmanager
 import logging
-import os
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
@@ -19,6 +18,7 @@ from app.core.middleware import (
     base_security_headers,
 )
 from app.core.responses import make_response
+from app.core.settings import get_settings
 from app.core.validation import SafeAPIRoute
 from app.database import SessionLocal
 from app.services.errors import ServiceError
@@ -45,7 +45,7 @@ def create_app(
 ) -> FastAPI:
     is_production = app_env == "production"
     application = FastAPI(
-        title=os.getenv("APP_NAME", "EVRide"),
+        title=get_settings().app_name,
         version="0.1.0",
         lifespan=lifespan,
         docs_url=None if is_production else "/docs",

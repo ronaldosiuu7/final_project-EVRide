@@ -14,12 +14,13 @@ from __future__ import annotations
 import hashlib
 import logging
 import math
-import os
 import threading
 import time
 from collections.abc import Callable
 
 from fastapi import HTTPException, Request
+
+from app.core.settings import env_int, load_rate_limit_settings  # noqa: F401 - re-export env_int
 
 try:
     from redis.exceptions import RedisError
@@ -50,16 +51,6 @@ def client_ip(request: Request) -> str:
     if request.client and request.client.host:
         return request.client.host.strip()
     return "unknown"
-
-
-def env_int(name: str, default: int, *, minimum: int = 1) -> int:
-    raw = os.getenv(name)
-    if raw is None or not raw.strip():
-        return default
-    value = int(raw)
-    if value < minimum:
-        raise RuntimeError(f"Biến môi trường {name} phải >= {minimum}")
-    return value
 
 
 def atomic_redis_incr(client, key: str, window_seconds: int) -> tuple[int, int]:
@@ -290,7 +281,7 @@ class EndpointRateLimiter:
 
 
 def build_endpoint_rate_limiter(redis_client=None) -> EndpointRateLimiter:
-    app_env = os.getenv("APP_ENV", "development").strip().lower()
+    app_env = load_rate_limit_settings().app_env
     # Tắt mặc định trong APP_ENV=test để không cản trở bộ integration test hiện có;
     # test rate limit bật trực tiếp bằng endpoint_rate_limiter.enabled = True hoặc tạo instance riêng.
     enabled = app_env != "test"

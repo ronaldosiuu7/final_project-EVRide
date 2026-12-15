@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import os
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
+from app.core.settings import demo_gps_enabled
 from app.models import (
     AuditLog,
     FileAttachment,
@@ -633,17 +633,7 @@ def change_maintenance(db, context, actor, action, body):
 
     return output(order)
 def require_demo_gps():
-    enabled = os.getenv(
-        "DEMO_GPS_ENABLED", "false"
-    ).lower() in {"true", "1", "yes"}
-
-    environment = os.getenv(
-        "APP_ENV", "development"
-    ).strip().lower()
-
-    if not enabled or environment not in {
-        "development", "test"
-    }:
+    if not demo_gps_enabled():
         fail(
             503,
             "FEATURE_NOT_ENABLED",
