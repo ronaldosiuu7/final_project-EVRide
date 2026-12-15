@@ -1,11 +1,10 @@
 # Kế hoạch hạ tầng: 3 máy ảo (Demo VirtualBox & Production Azure)
 
-Cập nhật phạm vi sự cố 13/11/2026: kiến trúc triển khai dưới đây không đồng
+Cập nhật phạm vi sự cố 13/11/2026 & gia cố bảo mật: kiến trúc triển khai dưới đây không đồng
 nghĩa cho phép tiền thật/GPS thật. V1 tiếp tục tiền mô phỏng; GPS demo có cờ
 riêng và không ghi trong production. Không cần chạy worker cảnh báo 24 giờ
 (đã thay bằng truy vấn danh sách động `GET /api/v1/rental-check-ins` và lịch
-`rentals.next_check_at`). Cần đưa docs nguồn FAQ vào gói triển khai để các
-link nguồn nội bộ không bị thiếu.
+`rentals.next_check_at`). Nguồn FAQ công khai được nhúng sẵn trong `app/services/faq.py` (`PUBLIC_POLICY_SOURCES`), không cần đóng gói thư mục `docs/` nội bộ vào image production.
 
 Tài liệu mô tả cách triển khai hệ thống EVRide trên kiến trúc 3 máy ảo theo mục V của thông báo học phần, gồm hai phần tách biệt rõ ràng:
 - **Phần I:** Môi trường **Demo nội bộ trên VirtualBox** (dải IP `192.168.56.x`, dùng khi bảo vệ offline).
@@ -22,7 +21,7 @@ Dựng 3 máy ảo bằng **VirtualBox** trên một laptop RAM 16 GB, mỗi VM 
 | VM | Chạy | RAM | CPU | Ổ đĩa (cấp phát động) | IP Host-only (Chỉ dùng cho Demo) |
 | --- | --- | --- | --- | --- | --- |
 | VM1 – Frontend | Nginx (React build + reverse proxy) trong Docker | 1,5 GB | 1 | 12 GB | `192.168.56.11` |
-| VM2 – Backend | FastAPI trong Docker | 2 GB | 1 | 12 GB | `192.168.56.12` |
+| VM2 – Backend | FastAPI + Redis 7 nội bộ trong Docker | 2 GB | 1 | 12 GB | `192.168.56.12` |
 | VM3 – DB + Storage | PostgreSQL 16 + Storage trong Docker, dữ liệu trên ổ đĩa VM | 3 GB | 2 | 20 GB | `192.168.56.13` |
 
 - Mỗi VM có 2 card mạng: **NAT** (ra Internet tải phần mềm) và **Host-only** `192.168.56.0/24` (3 VM kết nối với nhau, laptop truy cập VM1).
@@ -52,7 +51,7 @@ Trình duyệt ──HTTP 80──► VM1 Nginx ──/api/v1/──► VM2 Fast
 Browser HTTPS
   thuexedien.me / www.thuexedien.me / api.thuexedien.me
       → Azure VM1: Public IPv4 tĩnh, Nginx Docker, TLS Let's Encrypt
-      → Azure VM2: Private IP tĩnh (VM2_PRIVATE_IP), FastAPI Docker :8000
+      → Azure VM2: Private IP tĩnh (VM2_PRIVATE_IP), FastAPI Docker :8000 + Redis 7 Docker (mạng nội bộ Compose, không mở port 6379)
       → Azure VM3: Private IP tĩnh (VM3_PRIVATE_IP), PostgreSQL 16 Docker :5432 và file storage
 ```
 
@@ -84,7 +83,7 @@ Vì Azure NSG mặc định có rule `AllowVNetInBound` cho phép toàn bộ má
 | Máy | Allow Inbound | Deny Inbound (đặt ngay sau Allow, trước AllowVNetInBound) |
 | --- | --- | --- |
 | **VM1** | TCP `80`, `443` từ Internet; SSH `22` chỉ từ IP quản trị / Bastion | SSH `22` từ mọi nguồn khác; không publish cổng phụ của container |
-| **VM2** | TCP `8000` chỉ từ `VM1_PRIVATE_IP/32`; SSH từ mạng quản trị | TCP `8000` từ mọi nguồn khác (kể cả VM3 hoặc máy khác trong VNet) |
+| **VM2** | TCP `8000` chỉ từ `VM1_PRIVATE_IP/32`; SSH từ mạng quản trị | TCP `8000` và `6379` từ mọi nguồn khác (kể cả VM3 hoặc máy khác trong VNet; Redis chỉ chạy nội bộ Docker trên VM2) |
 | **VM3** | TCP `5432` chỉ từ `VM2_PRIVATE_IP/32`; cổng storage data chỉ từ `VM2_PRIVATE_IP/32` | TCP `5432` và cổng storage từ mọi nguồn khác (kể cả VM1) |
 
 - Trên từng máy chủ chạy Docker: không chỉ dựa vào `ufw` (vì Docker publish port có thể đi vòng qua chuỗi `INPUT` của UFW). Luôn **bind rõ địa chỉ Private IP** khi khai báo `ports` trong `compose.yaml` (ví dụ `"${VM2_PRIVATE_IP}:8000:8000"`, `"${VM3_PRIVATE_IP}:5432:5432"`) kết hợp kiểm tra chuỗi `DOCKER-USER` và Azure NSG ở cả cấp Subnet lẫn NIC.
@@ -102,8 +101,13 @@ Vì Azure NSG mặc định có rule `AllowVNetInBound` cho phép toàn bộ má
   - Chạy `pg_dump -U postgres -Fc evride` định kỳ ra thư mục có quyền `700` và sao lưu ra ngoài VM.
   - Khi kiểm tra khôi phục, luôn restore vào database thử nghiệm mới (`evride_restore_test`) bằng `pg_restore --no-owner --exit-on-error`; tuyệt đối không chạy `database.sql` (có lệnh `DROP TABLE`) hoặc `docker compose down -v` trên database đang có dữ liệu.
 
-### 5. Cấu hình VM2 — FastAPI Backend, Migration và Cleanup
+### 5. Cấu hình VM2 — FastAPI Backend, Redis nội bộ, Migration và Cleanup
 
+- **Đóng gói Docker (`backend/Dockerfile`, `backend/.dockerignore`):** Multi-stage `python:3.12-slim`, chạy user non-root `evride` (`uid=10001`), có `HEALTHCHECK` tới `/api/v1/health`, và chạy Uvicorn với `--proxy-headers --forwarded-allow-ips "${VM1_PRIVATE_IP}" --no-server-header --no-access-log` (không dùng `'*'` và không lộ header `server: uvicorn`).
+- **Redis nội bộ trên VM2 (cùng Docker Compose với `api`, tham chiếu `deploy/docker/compose.backend.yaml`):**
+  - **Vị trí & Firewall:** Service `redis` (`redis:7-alpine`) chỉ lắng nghe trong mạng nội bộ Docker Compose, **không publish cổng `6379`** ra host hay VNet (NSG VM2 chặn cổng `6379` từ mọi nguồn). Nếu triển khai Redis trực tiếp trên host VM2, bind `127.0.0.1`.
+  - **Bảo mật & Bộ nhớ:** Bật `--requirepass "${REDIS_PASSWORD}"`, vô hiệu hóa lệnh `FLUSHALL`/`FLUSHDB`/`CONFIG`/`DEBUG` bằng `--rename-command`, giới hạn `--maxmemory 128mb --maxmemory-policy volatile-ttl`, và tắt persistence (`--save "" --appendonly no`) vì dữ liệu rate limit là tạm thời còn Bloom Filter tự đồng bộ lại từ PostgreSQL khi `api` khởi động.
+  - **Cơ chế chịu lỗi theo code hiện tại:** Lúc khởi động `production`, thiếu `REDIS_URL` sẽ **fail-fast** (trừ khi bật tường minh `ALLOW_IN_MEMORY_RATE_LIMIT=true` cho 1 worker). Trong runtime, nếu Redis tạm gián đoạn, Bloom Filter **fail-open** về PostgreSQL còn Rate Limiter tự động **fallback sang `InMemoryRateLimiter`** (`max_keys=10_000`).
 - **Biến môi trường Production (`backend.env`, `chmod 600`):**
   ```dotenv
   APP_ENV=production
@@ -114,19 +118,26 @@ Vì Azure NSG mặc định có rule `AllowVNetInBound` cho phép toàn bộ má
   REFRESH_GRACE_SECONDS=15
   AUTH_ORIGINS=https://thuexedien.me
   AUTH_COOKIE_SECURE=true
+  ALLOWED_HOSTS=api.thuexedien.me
+  # Redis chạy cùng Docker Compose trên VM2 (mạng nội bộ)
+  REDIS_URL=redis://:<REDIS_PASSWORD>@redis:6379/0
+  ALLOW_IN_MEMORY_RATE_LIMIT=false
+  DEMO_PAYMENTS_ENABLED=false
+  DEMO_GPS_ENABLED=false
   DB_HOST=<VM3_PRIVATE_IP>
   DB_PORT=5432
   DB_NAME=evride
   DB_USER=evride_app
   DB_PASSWORD=<mật_khẩu_evride_app>
   ```
-- **Chạy Uvicorn sau Reverse Proxy:** Sử dụng `--proxy-headers --forwarded-allow-ips "${VM1_PRIVATE_IP}" --no-access-log` (không dùng `'*'`).
 - **Quy trình Build & Migration:**
   ```bash
   docker compose build api
+  docker compose up -d redis
   docker compose run --rm api python -m alembic current
   docker compose run --rm api python -m alembic upgrade head
   docker compose up -d api
+  docker compose exec -T api python -m app.sync_login_bloom
   ```
 - **Tác vụ định kỳ trên host VM2:** Thiết lập cron/systemd timer chạy:
   ```bash
@@ -137,7 +148,7 @@ Vì Azure NSG mặc định có rule `AllowVNetInBound` cho phép toàn bộ má
   # Mỗi ngày: dọn bản ghi idempotency hết hạn TTL
   docker compose exec -T api python -m app.cleanup_idempotency
   ```
-  Nếu triển khai kèm Redis (`REDIS_URL`), chạy thêm `python -m app.sync_login_bloom` sau khi khởi tạo hoặc khôi phục Redis.
+  Trong `APP_ENV=production`, `DEMO_PAYMENTS_ENABLED=true` hoặc `DEMO_GPS_ENABLED=true` sẽ bị chặn ngay lúc khởi động. Sau khi khởi tạo hoặc khôi phục Redis, chạy lại `python -m app.sync_login_bloom`.
 
 ### 6. Cấu hình VM1 — Nginx Reverse Proxy và HTTPS Let's Encrypt
 
@@ -170,12 +181,14 @@ Vì Azure NSG mặc định có rule `AllowVNetInBound` cho phép toàn bộ má
 | Hạng mục | Lệnh kiểm tra | Kết quả mong đợi |
 | --- | --- | --- |
 | 3 VM tách biệt | `hostname; ip -4 addr` trên từng VM | 3 hostname và 3 Private IP độc lập |
-| Đúng dịch vụ trên từng VM | `docker compose ps` trên VM1, VM2, VM3 | VM1: `nginx` · VM2: `api` · VM3: `postgres` (+ storage) |
+| Đúng dịch vụ trên từng VM | `docker compose ps` trên VM1, VM2, VM3 | VM1: `nginx` · VM2: `api` + `redis` · VM3: `postgres` (+ storage) |
+| Redis nội bộ & Multi-worker | `docker compose exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping'`, xem `docker compose logs api` và gửi 6 lần login sai liên tiếp | Trả `PONG`, không có cảnh báo in-memory rate limit ở `production`, lần thứ 6 trả `429` + `Retry-After` đồng nhất trên cả 2 worker |
 | CSDL bị chặn từ VM1 | Từ VM1: `nc -zv <VM3_PRIVATE_IP> 5432` | Timeout / bị từ chối bởi NSG & firewall |
 | Backend bị chặn từ VM3 | Từ VM3: `nc -zv <VM2_PRIVATE_IP> 8000` | Timeout / bị từ chối bởi NSG & firewall |
 | HTTPS & Redirect chuẩn | `curl -I https://thuexedien.me` và `curl -I https://www.thuexedien.me` | Chứng chỉ hợp lệ (không cần `-k`), `www` trả `308` về `https://thuexedien.me` |
-| API Health qua HTTPS | `curl -i https://api.thuexedien.me/api/v1/health` | HTTP `200 OK` |
-| Cookie & Bảo mật Auth | Đăng nhập qua `https://thuexedien.me` | `Set-Cookie` có `HttpOnly; Secure; SameSite=Lax; Path=/api/v1/auth`, không lộ `refresh_token` trong JSON body |
+| API Health qua HTTPS | `curl -i https://api.thuexedien.me/api/v1/health` | HTTP `200 OK`, có đủ `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, không có `server: uvicorn` |
+| Tắt Swagger & TrustedHost | `curl -i https://api.thuexedien.me/docs` và gửi header `Host: evil.example` | `/docs`, `/redoc`, `/openapi.json` trả `404`; `Host` lạ trả `400` |
+| Cookie & Bảo mật Auth | Đăng nhập qua `https://thuexedien.me` | `Set-Cookie` có `HttpOnly; Secure; SameSite=Lax; Path=/api/v1/auth`, `Cache-Control: no-store`, không lộ `refresh_token` trong JSON body; vượt ngưỡng đăng nhập sai trả `429` + `Retry-After` |
 | Bền vững dữ liệu | Khởi động lại VM3 (`sudo reboot`) | Database, phiên đăng nhập và dữ liệu nghiệp vụ vẫn còn nguyên |
 
 ### 2. Quy trình chuyển đổi (Cutover) và Rollback

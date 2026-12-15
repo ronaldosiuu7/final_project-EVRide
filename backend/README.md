@@ -89,6 +89,13 @@ cd backend
 .\.venv\Scripts\python.exe -m app.sync_login_bloom
 ```
 
+Hoặc chạy trọn bộ Backend (đóng gói từ `backend/Dockerfile`, user non-root, `--no-server-header`) cùng Redis nội bộ bằng Docker Compose:
+
+```powershell
+$env:REDIS_PASSWORD = "dev-redis-pass"
+docker compose -f deploy/docker/compose.backend.yaml up -d --build
+```
+
 `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` và `DB_PASSWORD` được dùng để tạo kết nối trong `app/database.py`; khi thiếu biến bắt buộc, module này báo lỗi. Health endpoint hiện tại chỉ kiểm tra ứng dụng hoạt động, không kiểm tra kết nối database. Prefix `/api/v1` được khai báo tại `app/api/v1/router.py`; `/docs` và `/openapi.json` nằm ngoài prefix này.
 
 `.gitignore` ở gốc repo đã loại trừ `.venv/`, `.env`, các biến thể `.env.*`, cache Python và log, đồng thời giữ `.env.example` trong Git. Chỉ lưu cấu hình/mật khẩu thật trong `.env` ở máy của bạn, không đưa chúng vào file mẫu hoặc commit lên Git.
