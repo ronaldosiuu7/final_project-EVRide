@@ -166,7 +166,7 @@ jobs:
         if: steps.meta.outputs.target == 'all' || steps.meta.outputs.target == 'frontend'
         working-directory: frontend
         env:
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://api.thuexedien.me/api/v1' }}
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || '/api/v1' }}
         run: npm run build
 
       - name: Upload frontend dist artifact
@@ -261,17 +261,19 @@ jobs:
             docker compose run --rm api python -m alembic current
             docker compose run --rm api python -m alembic upgrade head
           fi
-          docker compose up -d api
+          docker compose up -d --remove-orphans api
+          sleep 10
+          docker compose exec -T api python -m app.sync_login_bloom || true
           docker image prune -f >/dev/null || true
           REMOTE_EOF
 
       - name: Post-deploy Smoke & Security Header Verification
         run: |
           set -euo pipefail
-          echo "Waiting for https://api.thuexedien.me/api/v1/health ..."
+          echo "Waiting for https://thuexedien.me/api/v1/health ..."
           HEALTH_OK="false"
           for i in $(seq 1 12); do
-            BODY="$(curl -fsS --max-time 5 https://api.thuexedien.me/api/v1/health || true)"
+            BODY="$(curl -fsS --max-time 5 https://thuexedien.me/api/v1/health || true)"
             if printf '%s' "${BODY}" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"'; then
               HEALTH_OK="true"
               echo "Health check passed on attempt ${i}: ${BODY}"
@@ -299,14 +301,14 @@ jobs:
           printf '%s\n' "${WWW_REDIRECT_HEADERS}" | grep -Eq '^HTTP/.* 308'
           printf '%s\n' "${WWW_REDIRECT_HEADERS}" | grep -Eqi '^location:[[:space:]]*https://thuexedien\.me'
 
-          API_HEADERS="$(curl -sSI --max-time 10 https://api.thuexedien.me/api/v1/health)"
+          API_HEADERS="$(curl -sS -D - -o /dev/null --max-time 10 https://thuexedien.me/api/v1/health)"
           printf '%s\n' "${API_HEADERS}" | grep -Eqi '^x-content-type-options:[[:space:]]*nosniff'
           printf '%s\n' "${API_HEADERS}" | grep -Eqi '^x-frame-options:[[:space:]]*deny'
           printf '%s\n' "${API_HEADERS}" | grep -Eqi '^strict-transport-security:'
 
-          DOCS_CODE="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 https://api.thuexedien.me/docs)"
+          DOCS_CODE="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 https://thuexedien.me/api/v1/docs)"
           if [[ "${DOCS_CODE}" != "404" ]]; then
-            echo "::error::Expected Swagger /docs to return 404 in production, got ${DOCS_CODE}"
+            echo "::error::Expected Swagger /api/v1/docs to return 404 in production, got ${DOCS_CODE}"
             exit 1
           fi
 
