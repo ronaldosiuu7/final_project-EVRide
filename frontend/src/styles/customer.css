@@ -2386,7 +2386,7 @@ html {
   margin-top: 2px;
 }
 
-.auth-panel {
+.auth-split-shell .auth-panel {
   width: 100%;
   max-width: 440px;
   background-color: #ffffff;
@@ -2662,7 +2662,7 @@ html {
     padding: 18px;
   }
 
-  .auth-panel {
+  .auth-split-shell .auth-panel {
     padding: 22px 18px;
   }
 
