@@ -19,6 +19,8 @@ Tài liệu này hướng dẫn chi tiết cách đóng gói và triển khai h�
 
 ## 2. Kiến trúc mạng, DNS và Tường lửa (Azure NSG)
 
+> **Ghi chú triển khai thực tế:** Các mục 2–3 bên dưới trình bày cấu hình tham chiếu với tên miền tách `api.thuexedien.me` và thư mục `/opt/...`. Hệ thống thực tế đang vận hành theo mô hình **same-origin** (`https://thuexedien.me/api/v1`, không dùng subdomain `api.`), triển khai dưới thư mục `/home/azureuser/evride-*` kèm Redis trên VM2 (chi tiết tại Mục 5).
+
 ### 2.1. Sơ đồ kết nối 3 VM trên Azure
 
 ```text
@@ -78,6 +80,8 @@ Do Azure NSG mặc định có rule `AllowVNetInBound`, bạn phải tạo **rul
 ---
 
 ## 3. Triển khai trên từng Máy ảo
+
+> *(Với bố cục thư mục `/home/azureuser/evride-*`, dịch vụ `nginx` trên VM1, `api` + `redis` trên VM2 và `evride-db` trên VM3 của hạ tầng hiện tại, xem Mục 5.)*
 
 ### 3.1. Máy ảo VM3 — PostgreSQL 16 và Sao lưu
 
@@ -414,6 +418,11 @@ curl -i https://api.thuexedien.me/api/v1/health
 
 ## 5. Quy trình CI/CD với GitHub Actions cho 3 VM Azure
 
+> **Cấu hình thực tế đang chạy trên 3 VM Azure:**
+> - **Kiến trúc same-origin:** Frontend và API dùng chung tên miền `https://thuexedien.me` (`/api/v1` proxy nội bộ sang VM2, không dùng subdomain `api.thuexedien.me`, không cần CORS giữa các subdomain).
+> - **Thư mục trên các VM:** `/home/azureuser/evride-edge` (VM1 — service `nginx`, `certbot`), `/home/azureuser/evride-backend` (VM2 — service `api`, `redis`), `/home/azureuser/evride-db` (VM3 — PostgreSQL `evride-postgres`).
+> - **Crontab định kỳ:** VM1 tự động `certbot renew` và reload Nginx 2 lần/ngày; VM2 chạy `cleanup_auth`, `expire_reservations` (mỗi phút) và `cleanup_idempotency` (03:00 mỗi ngày).
+
 Hệ thống sử dụng 2 workflow trong `.github/workflows/`:
 
 1. **CI tự động ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)):**
@@ -427,7 +436,7 @@ Hệ thống sử dụng 2 workflow trong `.github/workflows/`:
      - `dependency-audit`: Chạy `pip-audit` và `npm audit --omit=dev --audit-level=high`, xuất báo cáo vào Job Summary phục vụ minh chứng kiểm thử CVE.
 
 2. **CD bán tự động ([`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml)):**
-   - Kích hoạt bằng **nút bấm trên web GitHub** (`workflow_dispatch` → **Actions → Deploy EVRide (Azure 3 VMs) → Run workflow**) hoặc khi Trưởng nhóm đẩy **release tag** (`v*`, ví dụ `v1.0.0`).
+   - Kích hoạt khi đẩy **release tag** (`v*`, ví dụ `v0.1.0`, `v1.0.0`) hoặc bằng nút bấm trên web GitHub (`workflow_dispatch` — yêu cầu workflow đã nằm trên nhánh mặc định `main`).
    - Phù hợp thói quen **Stop VM để tiết kiệm**: chỉ chạy khi bạn đã Start 3 VM.
    - Các bước nặng (`pytest`, `npm run build`, `docker build` đẩy lên `ghcr.io`) chạy trên `ubuntu-latest`; bước deploy chạy qua **GitHub Self-Hosted Runner trên VM1** nên không cần mở SSH cổng `22` của VM1 ra Internet và giữ nguyên VM2/VM3 không có Public IP.
 
@@ -447,43 +456,61 @@ ssh -i ~/.ssh/evride_vm2_deploy -o StrictHostKeyChecking=yes <VM2_DEPLOY_USER>@<
 ```
 *(Đảm bảo Azure NSG của VM2 đã mở rule Inbound TCP `22` từ `VM1_PRIVATE_IP/32`).*
 
-#### Bước 2: Đăng nhập GHCR một lần trên VM2 (nếu repository đang Private)
-Tạo một GitHub Personal Access Token (classic) chỉ có quyền `read:packages`, sau đó trên **VM2**:
-```bash
-echo "<GITHUB_READ_PACKAGES_PAT>" | docker login ghcr.io -u <GITHUB_USERNAME> --password-stdin
-```
+#### Bước 2: Quyền kéo image GHCR trên VM2
+- Package `ghcr.io/ronaldosiuu7/final_project-evride-backend` được đặt ở chế độ **Public** (khớp với repository Public), nên **VM2** `docker compose pull api` trực tiếp không cần đăng nhập PAT.
+- *(Tùy chọn)* Nếu sau này chuyển package sang **Private**, tạo GitHub Personal Access Token (classic) chỉ có quyền `read:packages` và đăng nhập một lần trên **VM2**:
+  ```bash
+  echo "<GITHUB_READ_PACKAGES_PAT>" | docker login ghcr.io -u <GITHUB_USERNAME> --password-stdin
+  ```
 
 #### Bước 3: Cài GitHub Self-Hosted Runner trên VM1 (chạy nền cùng systemd)
 1. Trên GitHub repository: **Settings → Actions → Runners → New self-hosted runner** (chọn **Linux / x64**).
-2. Thực hiện tải và giải nén vào `/opt/actions-runner` trên **VM1**, khi chạy `./config.sh` thêm nhãn **`evride-vm1`**:
+2. Thực hiện tải và giải nén vào `~/actions-runner` (`/home/azureuser/actions-runner`) trên **VM1**, khi chạy `./config.sh` thêm nhãn **`evride-vm1`**:
    ```bash
-   ./config.sh --url https://github.com/ronaldosiuu7/final_project-EVRide --token <RUNNER_TOKEN> --labels evride-vm1
+   ./config.sh --url https://github.com/ronaldosiuu7/final_project-EVRide --token <RUNNER_TOKEN> --name evride-vm1 --labels evride-vm1
    ```
 3. Cài thành service hệ thống để mỗi lần Start lại VM1 runner tự động online:
    ```bash
-   sudo ./svc.sh install
+   sudo ./svc.sh install azureuser
    sudo ./svc.sh start
    sudo ./svc.sh status
    ```
-4. Đảm bảo user chạy runner trên VM1 thuộc nhóm `docker` (`sudo usermod -aG docker $USER`) và có quyền ghi vào `/opt/evride-edge/frontend-dist`.
+4. Đảm bảo user chạy runner trên VM1 thuộc nhóm `docker` (`sudo usermod -aG docker $USER`) và có quyền ghi vào `/home/azureuser/evride-edge/frontend-dist`.
 
 #### Bước 4: Khai báo Variables & Environment trên GitHub
 Trên GitHub repository:
-1. Vào **Settings → Environments**, tạo environment tên **`production`** (có thể bật thêm *Required reviewers* nếu muốn Trưởng nhóm duyệt trước khi deploy).
+1. Vào **Settings → Environments**, tạo environment tên **`production`** và bật *Required reviewers* (`ronaldosiuu7`) để duyệt thủ công trước khi đẩy lên VM thật.
 2. Vào **Settings → Secrets and variables → Actions → Variables**, thêm các biến sau:
 
-| Biến | Giá trị mẫu | Ghi chú |
+| Biến | Giá trị thực tế | Ghi chú |
 | --- | --- | --- |
-| `VITE_API_BASE_URL` | `https://api.thuexedien.me/api/v1` | URL API gắn vào bản build React |
-| `VM2_PRIVATE_IP` | `10.0.0.5` | Private IP tĩnh của VM2 trong Azure VNet |
-| `VM2_DEPLOY_USER` | `azureuser` | User SSH trên VM2 (mặc định `azureuser`) |
-| `VM1_EDGE_DIR` | `/opt/evride-edge` | *(Tùy chọn)* Thư mục Nginx trên VM1 |
-| `VM2_BACKEND_DIR` | `/opt/evride-backend` | *(Tùy chọn)* Thư mục Compose trên VM2 |
+| `VITE_API_BASE_URL` | `/api/v1` | URL API same-origin gắn vào bản build React |
+| `VM2_PRIVATE_IP` | `172.16.0.5` | Private IP tĩnh của VM2 trong Azure VNet |
+| `VM2_DEPLOY_USER` | `azureuser` | User SSH trên VM2 |
+| `VM1_EDGE_DIR` | `/home/azureuser/evride-edge` | Thư mục Nginx & frontend trên VM1 |
+| `VM2_BACKEND_DIR` | `/home/azureuser/evride-backend` | Thư mục Compose (`api` + `redis`) trên VM2 |
+
+#### Bước 5: Crontab vận hành định kỳ trên VM1 và VM2
+- **Trên VM1** (`crontab -e`): tự động gia hạn chứng chỉ Let's Encrypt và reload Nginx 2 lần/ngày:
+  ```cron
+  17 3,15 * * * cd /home/azureuser/evride-edge && docker compose run --rm certbot renew --quiet --webroot -w /var/www/certbot && docker compose exec -T nginx nginx -s reload >/dev/null 2>&1
+  ```
+- **Trên VM2** (`crontab -e`): chạy 3 tác vụ bảo trì định kỳ cho service `api`:
+  ```cron
+  * * * * * cd /home/azureuser/evride-backend && docker compose exec -T api python -m app.cleanup_auth >/dev/null 2>&1
+  * * * * * cd /home/azureuser/evride-backend && docker compose exec -T api python -m app.expire_reservations >/dev/null 2>&1
+  0 3 * * * cd /home/azureuser/evride-backend && docker compose exec -T api python -m app.cleanup_idempotency >/dev/null 2>&1
+  ```
 
 ### 5.2. Quy trình Deploy & Phát hành hằng ngày
 
 1. **Khi code hàng ngày (có thể tắt 3 VM):** Push nhánh / mở PR → `CI - Test, Build & Security` tự chạy và báo xanh/đỏ ngay trên Pull Request.
 2. **Khi muốn cập nhật lên Azure (sau khi Start VM3 → VM2 → VM1):**
-   - **Cách A — Bấm nút trên GitHub:** Vào tab **Actions → Deploy EVRide (Azure 3 VMs) → Run workflow**, chọn `target` (`all` / `frontend` / `backend`). Chỉ tick `run_migrations` sau khi đã chạy lệnh sao lưu DB trên VM3 ở Mục 3.1.
-   - **Cách B — Phát hành theo Release Tag (Trưởng nhóm):** Chạy `git tag v1.0.0 && git push origin v1.0.0` để tự động build, test, deploy toàn bộ và kiểm tra health/HTTPS/security headers.
+   - **Phát hành theo Release Tag (từ nhánh `develop` hoặc `main`):**
+     ```bash
+     git tag vX.Y.Z <commit_hoặc_origin/develop>
+     git push origin vX.Y.Z
+     ```
+     Workflow sẽ tự chạy test, build & đẩy image lên GHCR, sau đó tạm dừng chờ bạn bấm **Review deployments → Approve** trên GitHub Actions rồi mới đồng bộ frontend lên VM1, pull image trên VM2 (`api` + `redis`), đồng bộ Bloom filter và chạy smoke test.
+   - *(Khi workflow đã có trên nhánh mặc định `main`)* Có thể kích hoạt thủ công bằng nút **Actions → Deploy EVRide (Azure 3 VMs) → Run workflow** (`target`: `all` / `frontend` / `backend`; chỉ tick `run_migrations` sau khi đã backup DB trên VM3).
 3. **Minh chứng chấm điểm:** Lưu ảnh/link các lần chạy xanh của `CI - Test, Build & Security` (kèm Job Summary CVE audit) và `Deploy EVRide (Azure 3 VMs)` (kèm smoke test & tag release).
