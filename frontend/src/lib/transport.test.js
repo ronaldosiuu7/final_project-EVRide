@@ -286,4 +286,23 @@ describe('production HTTPS guard', () => {
       vi.resetModules();
     }
   });
+
+  it('allows same-origin relative path (/api/v1) in production and rejects protocol-relative (//host)', async () => {
+    try {
+      vi.stubEnv('PROD', 'true');
+      vi.stubEnv('VITE_API_BASE_URL', '/api/v1');
+      vi.resetModules();
+      const mod = await import('./transport.js');
+      expect(typeof mod.request).toBe('function');
+
+      vi.unstubAllEnvs();
+      vi.resetModules();
+      vi.stubEnv('PROD', 'true');
+      vi.stubEnv('VITE_API_BASE_URL', '//evil.example/api/v1');
+      await expect(import('./transport.js')).rejects.toThrow(/https/i);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
 });

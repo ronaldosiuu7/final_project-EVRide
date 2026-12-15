@@ -7,8 +7,9 @@
 
 const BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/+$/, '');
 // Fail closed: production builds must never send session credentials over
-// cleartext http (localhost is exempt for local development).
-if (import.meta.env.PROD && !/^https:\/\//i.test(BASE) && !/^http:\/\/(localhost|127\.0\.0\.1)([:/]|$)/i.test(BASE)) {
+// cleartext http (localhost is exempt for local development, and same-origin
+// relative paths such as /api/v1 used by Docker/nginx deploy inherit the page origin).
+if (import.meta.env.PROD && !/^https:\/\//i.test(BASE) && !/^http:\/\/(localhost|127\.0\.0\.1)([:/]|$)/i.test(BASE) && !/^\/(?!\/)/.test(BASE)) {
   throw new Error(`VITE_API_BASE_URL must use https in production (got ${BASE}).`);
 }
 export class ApiError extends Error {
