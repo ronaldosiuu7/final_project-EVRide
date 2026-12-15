@@ -1,11 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { api, extractFieldErrors } from '../../lib/api.js';
+import { Link, useSearchParams } from 'react-router-dom';
+import { api, captureIdentity, isSameIdentity } from '../../lib/api.js';
+import { useFocusFirstError, useSubmit } from '../../lib/useSubmit.js';
+import { getPositionOnce } from '../../lib/geolocation.js';
+import { invalidateForEvent, useRentals, useTicketAttachments, useTicketDetail, useTickets } from '../../lib/customerResources.js';
 import { formatDateTime } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
-import { getIdempotencyKey } from '../../lib/idempotency.js';
-import { EmptyState, ErrorState } from '../landing/ui.jsx';
+import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
+import { FaqSourcePanel, faqSourceIdFromUrl } from '../../lib/faqSource.jsx';
+import { ModalHead, PageHead, StatusBadge, SUPPORT_TICKETS_PAGE_SIZE, paginationFor } from './shared.jsx';
+import { ListShell } from './listShell.jsx';
+import { resolveStatus } from '../../lib/statusVocabulary.js';
 import { uploadImage, validateImage } from './upload.js';
 
 // Exact FAQ questions from GET /api/v1/faq so the backend matcher returns a cited answer.
@@ -16,24 +22,12 @@ const QUICK_QUESTIONS = [
   'Tiền cọc được thu khi nào?',
 ];
 
-const TICKET_STATUS = {
-  OPEN: { label: 'Mở', tone: 'warning' },
-  IN_PROGRESS: { label: 'Đang xử lý', tone: 'info' },
-  RESOLVED: { label: 'Đã giải quyết', tone: 'success' },
-  CLOSED: { label: 'Đã đóng', tone: 'neutral' },
-};
-
-function sourceIdFrom(url) {
-  const clean = String(url || '').split('?')[0].split('#')[0].replace(/\/+$/, '');
-  return decodeURIComponent(clean.split('/').pop() || '');
-}
-
 function ChatTab({ onOpenTickets }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const [source, setSource] = useState(null);
+  const [selectedSource, setSelectedSource] = useState(null);
   const controllerRef = useRef(null);
   const endRef = useRef(null);
 
@@ -66,15 +60,9 @@ function ChatTab({ onOpenTickets }) {
     }
   };
 
-  const showSource = async (item) => {
-    const id = sourceIdFrom(item.url);
-    if (!id) return;
-    try {
-      const { data } = await api.faqSource(id);
-      setSource({ title: item.title, text: String(data || '') });
-    } catch (err) {
-      setSource({ title: item.title, text: err?.message || 'Không tải được nguồn.' });
-    }
+  const showSource = (item) => {
+    if (!faqSourceIdFromUrl(item.url)) return;
+    setSelectedSource(item);
   };
 
   return (
@@ -114,46 +102,40 @@ function ChatTab({ onOpenTickets }) {
         <input aria-label="Câu hỏi của bạn" value={input} onChange={(event) => setInput(event.target.value)} placeholder="Nhập câu hỏi…" maxLength={2000} />
         <button type="submit" className="hist-primary" disabled={busy || !input.trim()}>Gửi</button>
       </form>
-      {source && (
-        <Overlay open onClose={() => setSource(null)} label={`Nguồn: ${source.title}`}>
-          <div className="support-source">
-            <div className="modal-head">
-              <h2>{source.title}</h2>
-              <button type="button" className="btn btn-icon btn-ghost" onClick={() => setSource(null)} aria-label="Đóng nguồn"><Icon name="close" size={19} /></button>
-            </div>
-            <pre>{source.text}</pre>
-          </div>
-        </Overlay>
+      {selectedSource && (
+        <FaqSourcePanel
+          source={selectedSource}
+          enabled={Boolean(selectedSource)}
+          renderContent={({ loading, error, data, enabled }) => (!enabled || loading ? null : (
+            <Overlay open onClose={() => setSelectedSource(null)} label={`Nguồn: ${selectedSource.title}`}>
+              <div className="support-source">
+                <ModalHead title={selectedSource.title} onClose={() => setSelectedSource(null)} closeLabel="Đóng nguồn" />
+                <pre>{error ? (error?.message || 'Không tải được nguồn.') : String(data || '')}</pre>
+              </div>
+            </Overlay>
+          ))}
+        />
       )}
     </div>
   );
 }
 
 function TicketDetail({ ticketId, onClose }) {
-  const [ticket, setTicket] = useState(null);
-  const [attachments, setAttachments] = useState([]);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    let alive = true;
-    api.getTicket(ticketId).then(({ data }) => { if (alive) setTicket(data); }).catch((err) => { if (alive) setError(err); });
-    api.getTicketAttachments({ owner_type: 'SUPPORT_TICKET', owner_id: ticketId })
-      .then(({ data }) => { if (alive) setAttachments(data || []); })
-      .catch(() => { if (alive) setAttachments([]); });
-    return () => { alive = false; };
-  }, [ticketId]);
+  const ticketQuery = useTicketDetail(ticketId);
+  // Attachments are supplementary: a failed load just shows the empty list.
+  const attachmentsQuery = useTicketAttachments(ticketId);
+  const ticket = ticketQuery.data ?? null;
+  const attachments = attachmentsQuery.data ?? [];
+  const error = ticketQuery.error;
 
   return (
     <Overlay open onClose={onClose} label="Chi tiết ticket">
       <div className="support-detail">
-        <div className="modal-head">
-          <h2>{ticket?.title || `Ticket ${ticketId}`}</h2>
-          <button type="button" className="btn btn-icon btn-ghost" onClick={onClose} aria-label="Đóng ticket"><Icon name="close" size={19} /></button>
-        </div>
+        <ModalHead title={ticket?.title || `Ticket ${ticketId}`} onClose={onClose} closeLabel="Đóng ticket" />
         {error && <ErrorState error={error} />}
         {ticket && (
           <>
-            <p><strong>{TICKET_STATUS[ticket.status]?.label || ticket.status}</strong> · {formatDateTime(ticket.created_at)}</p>
+            <p><strong>{resolveStatus('ticket', ticket.status).label}</strong> · {formatDateTime(ticket.created_at)}</p>
             <p>{ticket.description}</p>
             {ticket.resolution_note && <div className="support-resolution"><strong>Phản hồi:</strong><p>{ticket.resolution_note}</p></div>}
             <div className="support-sources">
@@ -170,197 +152,221 @@ function TicketDetail({ ticketId, onClose }) {
   );
 }
 
-function TicketsTab({ rentals, onCreate }) {
-  const [tickets, setTickets] = useState([]);
-  const [meta, setMeta] = useState({});
-  const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [reload, setReload] = useState(0);
-  const [openId, setOpenId] = useState(null);
-  const [rentalId, setRentalId] = useState(rentals[0]?.id || '');
+function ticketPayload({ title, description }) {
+  return { title: title.trim(), description: description.trim() };
+}
+
+async function incidentPayload({ category, description, useGps }) {
+  let coordinates = '';
+  if (useGps) {
+    try {
+      const [latitude, longitude] = await getPositionOnce({ timeout: 6000 });
+      coordinates = `Vị trí: ${latitude}, ${longitude}`;
+    } catch {
+      coordinates = 'Không lấy được vị trí.';
+    }
+  }
+  return {
+    title: `[Sự cố] ${category}`,
+    description: `${description.trim()}\n${coordinates}`.trim(),
+  };
+}
+
+// Shared ticket creation + optional evidence upload; incident mode decorates the payload.
+export function TicketForm({ mode, rentals, onCreated, initialRentalId = '' }) {
+  const incident = mode === 'incident';
+  const [rentalId, setRentalId] = useState(initialRentalId || rentals[0]?.id || '');
+
+  // Deep links from the rentals page (?vehicleId=&rentalId=) preselect the
+  // matching trip once the rentals list arrives.
+  useEffect(() => {
+    if (initialRentalId && rentals.some((item) => String(item.id) === String(initialRentalId))) {
+      setRentalId(String(initialRentalId));
+    }
+  }, [initialRentalId, rentals]);
   const [title, setTitle] = useState('');
+  const [category, setCategory] = useState('Hỏng xe');
   const [description, setDescription] = useState('');
-  const [errors, setErrors] = useState({});
-  const [busy, setBusy] = useState(false);
   const [file, setFile] = useState(null);
+  const [useGps, setUseGps] = useState(false);
   const [notice, setNotice] = useState('');
+  const [createdTicket, setCreatedTicket] = useState(null); // { id, identity } checkpoint, see submit chain
+  const identityRef = useRef(null);
   const titleRef = useRef(null);
   const descRef = useRef(null);
 
-  useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    api.getTickets({ page, page_size: 10 })
-      .then(({ data, meta: responseMeta }) => { if (alive) { setTickets(data || []); setMeta(responseMeta || {}); setLoading(false); } })
-      .catch((err) => { if (alive) { setError(err); setLoading(false); } });
-    return () => { alive = false; };
-  }, [page, reload]);
-
-  useEffect(() => {
-    if (busy || !Object.keys(errors).length) return;
-    const refs = { title: titleRef, description: descRef };
-    refs[Object.keys(errors)[0]]?.current?.focus();
-  }, [busy, errors]);
-
-  const submit = async (event) => {
-    event.preventDefault();
-    if (busy || !rentalId) return;
-    setBusy(true);
-    setErrors({});
-    setNotice('');
-    try {
-      const { data } = await api.createTicket(rentalId, { title: title.trim(), description: description.trim() });
+  const form = useSubmit(
+    async () => {
+      const assertIdentity = () => {
+        if (!isSameIdentity(identityRef.current)) {
+          throw Object.assign(new Error('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'), { code: 'IDENTITY_CHANGED' });
+        }
+      };
+      const payload = incident
+        ? await incidentPayload({ category, description, useGps })
+        : ticketPayload({ title, description });
+      assertIdentity();
+      // Checkpoint: once the ticket exists its id is kept (scoped to the
+      // identity that created it), so a retry after a failed upload/attach
+      // resumes at the attach step instead of creating a second ticket.
+      let ticketId = createdTicket && isSameIdentity(createdTicket.identity) ? createdTicket.id : null;
+      if (!ticketId) {
+        const data = await api.createTicket(rentalId, payload);
+        ticketId = data.id;
+        setCreatedTicket({ id: ticketId, identity: identityRef.current });
+      }
+      assertIdentity();
       if (file) {
         const fileId = await uploadImage(file);
-        await api.attachTicketEvidence(fileId, { purpose: 'TICKET_EVIDENCE', support_ticket_id: String(data.id) }, getIdempotencyKey('ticket-evidence', String(data.id)));
+        assertIdentity();
+        await api.attachTicketEvidence(fileId, { purpose: 'TICKET_EVIDENCE', support_ticket_id: String(ticketId) });
       }
-      setTitle(''); setDescription(''); setFile(null);
-      setNotice('Đã gửi ticket hỗ trợ.');
-      setReload((n) => n + 1);
-      onCreate?.();
-    } catch (err) {
-      const fields = extractFieldErrors(err);
-      if (Object.keys(fields).length) setErrors(fields);
-      else setNotice(err?.message || 'Không gửi được ticket.');
-    } finally {
-      setBusy(false);
+      return ticketId;
+    },
+    {
+      onSuccess: () => {
+        setCreatedTicket(null);
+        if (incident) {
+          setNotice('Đã gửi báo cáo sự cố dưới dạng ticket. Nhân viên sẽ tiếp nhận.');
+          setDescription(''); setFile(null);
+        } else {
+          setTitle(''); setDescription(''); setFile(null);
+          setNotice('Đã gửi ticket hỗ trợ.');
+        }
+        // Both modes create a ticket, so the store busts exactly once here,
+        // after the full create + evidence chain succeeded.
+        invalidateForEvent('ticket-created');
+        onCreated?.();
+      },
+      messageForError: (error, fields) => {
+        if (Object.keys(fields).length) return null;
+        if (error?.code === 'IDENTITY_CHANGED') {
+          setNotice(error.message);
+          return null;
+        }
+        const base = error?.message || (incident ? 'Không gửi được báo cáo.' : 'Không gửi được ticket.');
+        return createdTicket
+          ? `${base} Ticket đã được tạo — thử lại sẽ đính kèm ảnh vào ticket đó.`
+          : base;
+      },
+    },
+  );
+  const busy = form.busy;
+  const errors = form.fieldErrors;
+  useFocusFirstError(errors, busy, { title: titleRef, description: descRef });
+
+  const submit = (event) => {
+    event.preventDefault();
+    if (!rentalId) return undefined;
+    if (incident && !description.trim()) {
+      form.setFieldErrors({ description: 'Vui lòng mô tả sự cố để nhân viên tiếp nhận đúng.' });
+      return undefined;
     }
+    identityRef.current = captureIdentity();
+    setNotice('');
+    return form.submit();
   };
+
+  const pickFile = (event) => {
+    const picked = event.target.files?.[0];
+    const problem = picked ? validateImage(picked) : null;
+    setNotice(problem || '');
+    setFile(problem ? null : picked);
+  };
+
+  return (
+    <>
+      <form className="support-form" onSubmit={submit} noValidate>
+        <label>{incident ? 'Chuyến liên quan' : 'Chuyến thuê'}
+          <select value={rentalId} onChange={(event) => setRentalId(event.target.value)}>
+            <option value="">{incident ? 'Chọn chuyến' : 'Chọn chuyến thuê'}</option>
+            {rentals.map((item) => <option value={item.id} key={item.id}>{item.id} · {item.vehicle_name || item.vehicle_id}</option>)}
+          </select>
+        </label>
+        {!incident && (
+          <label>Chủ đề
+            <input ref={titleRef} value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} aria-invalid={Boolean(errors.title)} />
+            {errors.title && <span className="customer-field-error">{errors.title}</span>}
+          </label>
+        )}
+        {incident && (
+          <label>Loại sự cố
+            <select value={category} onChange={(event) => setCategory(event.target.value)}>
+              {['Hỏng xe', 'Hết pin', 'Tai nạn', 'Lỗi khóa trạm', 'Khác'].map((item) => <option key={item}>{item}</option>)}
+            </select>
+          </label>
+        )}
+        <label>Mô tả
+          <textarea ref={descRef} value={description} maxLength={5000} aria-invalid={Boolean(errors.description)} onChange={(event) => { setDescription(event.target.value); form.clearFieldError('description'); }} placeholder={incident ? 'Mô tả sự cố…' : undefined} />
+          {errors.description && <span className="customer-field-error">{errors.description}</span>}
+        </label>
+        <label>{incident ? 'Ảnh hiện trường' : 'Ảnh minh họa (JPEG/PNG/WebP, ≤10 MB)'}
+          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={pickFile} />
+        </label>
+        {incident && <label className="customer-check"><input type="checkbox" checked={useGps} onChange={(event) => setUseGps(event.target.checked)} /> Gắn vị trí hiện tại (nếu cho phép)</label>}
+        <button type="submit" className="hist-primary" disabled={busy || !rentalId}>{busy ? 'Đang gửi…' : incident ? 'Gửi báo cáo' : 'Gửi ticket'}</button>
+      </form>
+      {notice && <p className="wal-alert" role="status">{notice}</p>}
+      {form.formError && <p className="wal-alert" role="alert">{form.formError}</p>}
+    </>
+  );
+}
+
+function TicketsTab({ rentals, initialRentalId = '' }) {
+  const [page, setPage] = useState(1);
+  const [openId, setOpenId] = useState(null);
+
+  const ticketsQuery = useTickets({ page, page_size: SUPPORT_TICKETS_PAGE_SIZE });
+  const tickets = ticketsQuery.data ?? [];
+  const meta = ticketsQuery.meta ?? {};
+  const loading = ticketsQuery.loading;
+  const error = ticketsQuery.error;
+  const hasData = ticketsQuery.data != null;
 
   return (
     <div className="support-tickets">
       <section className="wal-card">
         <h2>Tạo ticket mới</h2>
         <p className="wal-hint">Backend không có trường danh mục; hãy ghi rõ chủ đề và mô tả. Ticket gắn với một chuyến thuê.</p>
-        <form className="support-form" onSubmit={submit} noValidate>
-          <label>Chuyến thuê
-            <select value={rentalId} onChange={(event) => setRentalId(event.target.value)}>
-              <option value="">Chọn chuyến thuê</option>
-              {rentals.map((item) => <option value={item.id} key={item.id}>{item.id} · {item.vehicle_name || item.vehicle_id}</option>)}
-            </select>
-          </label>
-          <label>Chủ đề
-            <input ref={titleRef} value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} aria-invalid={Boolean(errors.title)} />
-            {errors.title && <span className="customer-field-error">{errors.title}</span>}
-          </label>
-          <label>Mô tả
-            <textarea ref={descRef} value={description} maxLength={5000} onChange={(event) => setDescription(event.target.value)} aria-invalid={Boolean(errors.description)} />
-            {errors.description && <span className="customer-field-error">{errors.description}</span>}
-          </label>
-          <label>Ảnh minh họa (JPEG/PNG/WebP, ≤10 MB)
-            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => {
-              const picked = event.target.files?.[0];
-              const problem = picked ? validateImage(picked) : null;
-              setNotice(problem || '');
-              setFile(problem ? null : picked);
-            }} />
-          </label>
-          <button type="submit" className="hist-primary" disabled={busy || !rentalId}>{busy ? 'Đang gửi…' : 'Gửi ticket'}</button>
-        </form>
-        {notice && <p className="wal-alert" role="status">{notice}</p>}
+        <TicketForm mode="ticket" rentals={rentals} initialRentalId={initialRentalId} />
       </section>
 
       <section className="wal-card">
         <h2>Ticket của tôi</h2>
-        {loading && <p className="wal-hint">Đang tải ticket…</p>}
-        {error && <ErrorState error={error} onRetry={() => setReload((n) => n + 1)} />}
-        {!loading && !error && tickets.length === 0 && <EmptyState title="Chưa có ticket" text="Các yêu cầu hỗ trợ của bạn sẽ xuất hiện tại đây." />}
-        <div className="wal-list ev-stagger">
+        <ListShell
+          loading={loading}
+          error={error}
+          hasData={hasData}
+          isEmpty={tickets.length === 0}
+          onRetry={() => ticketsQuery.reload()}
+          skeletonText="Đang tải ticket…"
+          empty={<EmptyState title="Chưa có ticket" text="Các yêu cầu hỗ trợ của bạn sẽ xuất hiện tại đây." />}
+          pagination={paginationFor(meta, SUPPORT_TICKETS_PAGE_SIZE, page, setPage, 'ticket')}
+        >
+          <div className="wal-list ev-stagger">
           {tickets.map((item) => (
             <button type="button" className="hist-item" key={item.id} onClick={() => setOpenId(item.id)}>
               <span className="hist-item-main">
                 <strong>{item.title}</strong>
                 <small>{formatDateTime(item.created_at)}</small>
               </span>
-              <span className={`customer-status-badge tone-${TICKET_STATUS[item.status]?.tone || 'neutral'}`}>{TICKET_STATUS[item.status]?.label || item.status}</span>
+              <StatusBadge domain="ticket" status={item.status} />
             </button>
-          ))}
-        </div>
-        <div className="wal-pagination">
-          <span>Trang {page} / {Math.max(1, Math.ceil(Number(meta.total || 0) / 10))} · {meta.total ?? 0} ticket</span>
-          <span>
-            <button type="button" disabled={page <= 1} onClick={() => setPage((n) => n - 1)}>Trước</button>
-            <button type="button" disabled={page >= Math.max(1, Math.ceil(Number(meta.total || 0) / 10))} onClick={() => setPage((n) => n + 1)}>Sau</button>
-          </span>
-        </div>
+            ))}
+          </div>
+        </ListShell>
       </section>
       {openId && <TicketDetail ticketId={openId} onClose={() => setOpenId(null)} />}
     </div>
   );
 }
 
-function IncidentTab({ rentals, onOpenTickets }) {
-  const [rentalId, setRentalId] = useState(rentals[0]?.id || '');
-  const [category, setCategory] = useState('Hỏng xe');
-  const [description, setDescription] = useState('');
-  const [file, setFile] = useState(null);
-  const [useGps, setUseGps] = useState(false);
-  const [notice, setNotice] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  const submit = async (event) => {
-    event.preventDefault();
-    if (!rentalId || busy) return;
-    setBusy(true);
-    setNotice('');
-    try {
-      let coordinates = '';
-      if (useGps && navigator.geolocation) {
-        coordinates = await new Promise((resolve) => navigator.geolocation.getCurrentPosition(
-          (position) => resolve(`Vị trí: ${position.coords.latitude}, ${position.coords.longitude}`),
-          () => resolve('Không lấy được vị trí.'),
-          { timeout: 6000 },
-        ));
-      }
-      const { data } = await api.createTicket(rentalId, {
-        title: `[Sự cố] ${category}`,
-        description: `${description.trim()}\n${coordinates}`.trim(),
-      });
-      if (file) {
-        const fileId = await uploadImage(file);
-        await api.attachTicketEvidence(fileId, { purpose: 'TICKET_EVIDENCE', support_ticket_id: String(data.id) }, getIdempotencyKey('ticket-evidence', String(data.id)));
-      }
-      setNotice('Đã gửi báo cáo sự cố dưới dạng ticket. Nhân viên sẽ tiếp nhận.');
-      setDescription(''); setFile(null);
-    } catch (err) {
-      setNotice(err?.message || 'Không gửi được báo cáo.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
+function IncidentTab({ rentals, onOpenTickets, initialRentalId = '' }) {
   return (
     <section className="wal-card">
-      <h2>Báo cáo sự cố</h2>
+      <h2>Báo cáo sự cố qua ticket</h2>
       <p className="wal-alert">Backend không có endpoint cho khách tạo hồ sơ sự cố trực tiếp. Báo cáo được gửi dưới dạng ticket kèm ảnh; nhân viên STAFF/MANAGER sẽ tiếp nhận.</p>
-      <form className="support-form" onSubmit={submit}>
-        <label>Chuyến liên quan
-          <select value={rentalId} onChange={(event) => setRentalId(event.target.value)}>
-            <option value="">Chọn chuyến</option>
-            {rentals.map((item) => <option value={item.id} key={item.id}>{item.id} · {item.vehicle_name || item.vehicle_id}</option>)}
-          </select>
-        </label>
-        <label>Loại sự cố
-          <select value={category} onChange={(event) => setCategory(event.target.value)}>
-            {['Hỏng xe', 'Hết pin', 'Tai nạn', 'Lỗi khóa trạm', 'Khác'].map((item) => <option key={item}>{item}</option>)}
-          </select>
-        </label>
-        <label>Mô tả
-          <textarea value={description} maxLength={5000} onChange={(event) => setDescription(event.target.value)} placeholder="Mô tả sự cố…" />
-        </label>
-        <label>Ảnh hiện trường
-          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => {
-            const picked = event.target.files?.[0];
-            const problem = picked ? validateImage(picked) : null;
-            setNotice(problem || '');
-            setFile(problem ? null : picked);
-          }} />
-        </label>
-        <label className="customer-check"><input type="checkbox" checked={useGps} onChange={(event) => setUseGps(event.target.checked)} /> Gắn vị trí hiện tại (nếu cho phép)</label>
-        <button type="submit" className="hist-primary" disabled={busy || !rentalId}>{busy ? 'Đang gửi…' : 'Gửi báo cáo'}</button>
-      </form>
-      {notice && <p className="wal-alert" role="status">{notice}</p>}
+      <TicketForm mode="incident" rentals={rentals} initialRentalId={initialRentalId} />
       <button type="button" className="rent-secondary" onClick={onOpenTickets}>Xem ticket của tôi</button>
       {!rentals.length && <p className="wal-hint">Chưa có chuyến để báo cáo. <Link to="/app/history">Xem lịch sử chuyến</Link></p>}
     </section>
@@ -368,31 +374,28 @@ function IncidentTab({ rentals, onOpenTickets }) {
 }
 
 export default function SupportPage() {
-  const [tab, setTab] = useState('chat');
-  const [rentals, setRentals] = useState([]);
-
-  useEffect(() => {
-    let alive = true;
-    api.getRentals({ page: 1, page_size: 20 })
-      .then(({ data }) => { if (alive) setRentals(data || []); })
-      .catch(() => { if (alive) setRentals([]); });
-    return () => { alive = false; };
-  }, []);
+  const [searchParams] = useSearchParams();
+  const presetVehicleId = searchParams.get('vehicleId');
+  const presetRentalId = searchParams.get('rentalId');
+  const [tab, setTab] = useState(presetVehicleId || presetRentalId ? 'incident' : 'chat');
+  // Rentals only feed the create-ticket forms; a failed load just leaves them empty.
+  const rentalsQuery = useRentals();
+  const rentals = rentalsQuery.data ?? [];
+  const initialRentalId = presetRentalId
+    || rentals.find((item) => presetVehicleId && String(item.vehicle_id) === String(presetVehicleId))?.id
+    || '';
 
   return (
     <div className="customer-page wal-grid ev-stagger">
-      <header className="customer-page-head">
-        <h1>Hỗ trợ & FAQ</h1>
-        <p>Trợ lý FAQ nhanh, ticket hỗ trợ và báo cáo sự cố.</p>
-      </header>
+      <PageHead bare title="Hỗ trợ & FAQ" sub="Trợ lý FAQ nhanh, ticket hỗ trợ và báo cáo sự cố" />
       <div className="customer-tabs" role="tablist" aria-label="Hỗ trợ">
         <button type="button" role="tab" aria-selected={tab === 'chat'} className={tab === 'chat' ? 'is-active' : ''} onClick={() => setTab('chat')}><Icon name="messageCircle" size={17} /> Chatbot FAQ</button>
         <button type="button" role="tab" aria-selected={tab === 'tickets'} className={tab === 'tickets' ? 'is-active' : ''} onClick={() => setTab('tickets')}><Icon name="fileText" size={17} /> Ticket hỗ trợ</button>
-        <button type="button" role="tab" aria-selected={tab === 'incident'} className={tab === 'incident' ? 'is-active' : ''} onClick={() => setTab('incident')}><Icon name="alert" size={17} /> Báo cáo sự cố</button>
+        <button type="button" role="tab" aria-selected={tab === 'incident'} className={tab === 'incident' ? 'is-active' : ''} onClick={() => setTab('incident')}><Icon name="alert" size={17} /> Báo cáo sự cố qua ticket</button>
       </div>
       {tab === 'chat' && <div key="chat" className="ev-enter"><ChatTab onOpenTickets={() => setTab('tickets')} /></div>}
-      {tab === 'tickets' && <div key="tickets" className="ev-enter"><TicketsTab rentals={rentals} /></div>}
-      {tab === 'incident' && <div key="incident" className="ev-enter"><IncidentTab rentals={rentals} onOpenTickets={() => setTab('tickets')} /></div>}
+      {tab === 'tickets' && <div key="tickets" className="ev-enter"><TicketsTab rentals={rentals} initialRentalId={initialRentalId} /></div>}
+      {tab === 'incident' && <div key="incident" className="ev-enter"><IncidentTab rentals={rentals} initialRentalId={initialRentalId} onOpenTickets={() => setTab('tickets')} /></div>}
     </div>
   );
 }

@@ -28,5 +28,8 @@ export default defineConfig(({ mode }) => {
     build: {
       sourcemap: false,
     },
+    test: {
+      include: ['src/**/*.test.{js,jsx}'],
+    },
   };
 });

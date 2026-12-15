@@ -1,0 +1,220 @@
+/* EVRide customer shell. All rules are scoped to .customer-app; tokens
+   live in evride-tokens.css, shared primitives in primitives.css.
+   Palette/font mirror .landing, .overlay. Split by surface in import
+   order in CustomerLayout.jsx — do not reorder casually (cascade). */
+.customer-form-field input[type='file'], .support-form input[type='file'] {
+  border-style: dashed; transition: border-color 180ms ease, background-color 180ms ease;
+}
+.customer-form-field input[type='file']:hover, .support-form input[type='file']:hover {
+  border-color: var(--primary-mid); background: var(--primary-soft);
+}
+
+.customer-app {
+  display: flex;
+  /* Fixed app shell: height is locked to the viewport and only
+     .customer-body scrolls, so the sidebar (outside that scroller)
+     never moves when the adjacent content is scrolled. */
+  height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.6;
+  overflow: hidden;
+}
+
+[data-theme='dark'] .customer-app .customer-topbar,
+[data-theme='dark'] .customer-app .customer-bottom-nav { border-color: var(--line-soft); }
+[data-theme='dark'] .customer-app .dash-hero { background: var(--primary-dark); border: 1px solid var(--line); }
+[data-theme='dark'] .customer-app .dash-hero.is-booking { background: var(--c-sidebar); }
+/* Dark sidebar/hero keep their deep grounds: restore the values the light
+   defaults above replaced with surface tokens. Dark tokens are untouched. */
+[data-theme='dark'] .customer-app .customer-sidebar { color: #CBD5E1; }
+[data-theme='dark'] .customer-app .customer-brand { color: #fff; }
+[data-theme='dark'] .customer-app .customer-nav:hover,
+[data-theme='dark'] .customer-app .customer-nav:focus-within { scrollbar-color: rgba(255,255,255,.25) transparent; }
+[data-theme='dark'] .customer-app .customer-nav:hover::-webkit-scrollbar-thumb,
+[data-theme='dark'] .customer-app .customer-nav:focus-within::-webkit-scrollbar-thumb { background: rgba(255,255,255,.25); }
+[data-theme='dark'] .customer-app .customer-nav-link:not(.is-active) { color: #94A3B8; }
+[data-theme='dark'] .customer-app .customer-nav-link:not(.is-active):hover { background: rgba(255, 255, 255, .07); color: #fff; }
+[data-theme='dark'] .customer-app .customer-nav-group { color: #7FA39C; }
+[data-theme='dark'] .customer-app .customer-sidebar-foot { border-top-color: rgba(255,255,255,.08); }
+[data-theme='dark'] .customer-app .customer-user-card { background: transparent; border-color: rgba(255,255,255,.12); }
+[data-theme='dark'] .customer-app .customer-user-meta strong { color: #fff; }
+[data-theme='dark'] .customer-app .customer-user-meta small { color: #94A3B8; }
+[data-theme='dark'] .customer-app .customer-logout { border-color: rgba(255, 255, 255, .14); color: #CBD5E1; }
+[data-theme='dark'] .customer-app .customer-logout:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+[data-theme='dark'] .overlay .overlay-panel.customer-drawer-panel { color: #CBD5E1; }
+[data-theme='dark'] .customer-mobile-nav { color: #CBD5E1; }
+[data-theme='dark'] .customer-mobile-nav .customer-nav-link:not(.is-active) { color: #94A3B8; }
+[data-theme='dark'] .customer-app .dash-hero { color: #fff; }
+[data-theme='dark'] .customer-app .dash-hero h2 { color: #fff; }
+[data-theme='dark'] .customer-app .dash-hero-sub,
+[data-theme='dark'] .customer-app .dash-countdown span { color: var(--c-on-dark); }
+[data-theme='dark'] .customer-app .dash-hero-side { color: rgba(255,255,255,.35); opacity: .85; }
+[data-theme='dark'] .customer-app .dash-countdown { background: rgba(255,255,255,.14); }
+[data-theme='dark'] .customer-app .dash-countdown.is-urgent strong { color: #FDBA74; }
+
+/* Typography/reset/focus come from evride-tokens.css (.customer-app scope). */
+
+@keyframes customerSidebarIn { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+@keyframes customerFadeOnly { from { opacity: 0; } to { opacity: 1; } }
+@keyframes customerPageGlide { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes customerHeadIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+.customer-sidebar {
+  width: 256px;
+  flex: 0 0 256px;
+  min-height: 0;
+  background: var(--c-sidebar);
+  border-right: 1px solid var(--line);
+  color: var(--ink-soft);
+  display: flex;
+  flex-direction: column;
+  padding: 24px 16px;
+  gap: 24px;
+  animation: customerSidebarIn 380ms var(--ease-out) backwards;
+}
+.customer-route-stage { animation: customerPageGlide 340ms var(--ease-out) backwards; }
+/* Leaflet panes live here: opacity only, never transform on this wrapper. */
+.customer-route-stage.is-map-route { animation: customerFadeOnly 280ms var(--ease-out) backwards; }
+
+.customer-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: var(--ink);
+  padding: 4px 8px;
+}
+.customer-brand-mark {
+  display: grid; place-items: center;
+  width: 38px; height: 38px; border-radius: 12px;
+  background: var(--primary); color: var(--on-primary);
+}
+.customer-brand-text {
+  font-family: var(--font-display);
+  font-weight: 800; font-size: 1.25rem; letter-spacing: -.03em;
+}
+.customer-nav {
+  display: flex; flex-direction: column; gap: 4px;
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  scrollbar-gutter: stable;
+}
+/* Scrollbar stays hidden until hover/focus inside the nav (stronger
+   selectors than the global .customer-app * scrollbar defaults). */
+.customer-app .customer-nav { scrollbar-width: none; }
+.customer-app .customer-nav::-webkit-scrollbar { width: 0; height: 0; }
+.customer-app .customer-nav:hover,
+.customer-app .customer-nav:focus-within {
+  scrollbar-width: thin; scrollbar-color: var(--line-input) transparent;
+}
+.customer-app .customer-nav:hover::-webkit-scrollbar,
+.customer-app .customer-nav:focus-within::-webkit-scrollbar { width: 6px; height: 6px; }
+.customer-app .customer-nav:hover::-webkit-scrollbar-thumb,
+.customer-app .customer-nav:focus-within::-webkit-scrollbar-thumb {
+  border-radius: 999px; background: var(--line-input);
+}
+.customer-nav-link .customer-nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.customer-nav-link {
+  position: relative;
+  display: flex; align-items: center; gap: 12px;
+  min-height: 44px; padding: 8px 12px;
+  border-radius: 12px; color: var(--ink-soft); text-decoration: none;
+  font-size: .9rem; font-weight: 600;
+  transition: background-color 200ms ease, color 200ms ease, transform 180ms var(--ease-out);
+}
+.customer-nav-link:hover { background: var(--surface-2); color: var(--ink); }
+.customer-nav-link.is-active { background: var(--primary); color: var(--on-primary); font-weight: 600; transform: translateX(2px); }
+.customer-nav-link .icon { flex: 0 0 auto; transition: transform 200ms var(--ease-out); }
+.customer-nav-link.is-active .icon { transform: translateX(2px); }
+@media (hover: hover) and (pointer: fine) {
+  .customer-nav-link:hover .icon { transform: translateX(2px); }
+}
+.customer-nav-link:active { transform: scale(.98); }
+
+.customer-sidebar-foot {
+  margin-top: auto; flex: 0 0 auto;
+  padding-top: 16px; border-top: 1px solid var(--line-soft);
+  display: grid; gap: 8px;
+}
+.customer-logout {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 44px; padding: 10px 14px;
+  border: 1px solid var(--line-input); border-radius: 12px;
+  background: transparent; color: var(--ink); text-decoration: none;
+  font-size: .875rem; font-weight: 600; cursor: pointer;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+.customer-logout:hover { background: var(--surface-2); color: var(--ink); }
+
+.customer-body { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+.customer-topbar {
+  position: sticky; top: 0; z-index: 1100; flex: 0 0 auto;
+  height: 72px; display: flex; align-items: center; gap: 14px;
+  padding: 0 32px; background: var(--bg-glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line);
+}
+.customer-menu-toggle {
+  display: none; align-items: center; justify-content: center;
+  min-width: 44px; min-height: 44px; border-radius: 12px;
+  border: 1px solid var(--line-btn); background: var(--surface); color: var(--ink); cursor: pointer;
+}
+.customer-user-chip {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 8px; min-height: 44px;
+  padding: 8px 12px; border-radius: 999px;
+  background: var(--primary-soft); color: var(--primary-soft-ink);
+  font-size: .8125rem; font-weight: 700; max-width: 220px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.customer-content { width: 100%; max-width: 1180px; margin: 0 auto; padding: 20px 28px 28px; }
+.customer-page { width: 100%; max-width: 1180px; margin: 0 auto; }
+.customer-page-head { margin-bottom: 32px; animation: customerHeadIn 260ms var(--ease-out) backwards; }
+.customer-page-head h1 { font-size: clamp(1.8rem, 3vw, 2.5rem); font-weight: 800; }
+.customer-page-head p { margin-top: 12px; color: var(--muted); max-width: 60ch; }
+
+.customer-card {
+  background: var(--surface); border: 1px solid var(--line-soft);
+  border-radius: 16px; padding: 28px;
+  display: flex; flex-direction: column; gap: 12px; align-items: flex-start;
+}
+.customer-card h2 { font-size: 1.125rem; font-weight: 800; }
+.customer-card p { color: var(--muted); font-size: .9375rem; }
+/* Session restore loading moved to status.css (.route-loading). */
+.customer-skel-nav { display: grid; gap: 4px; }
+.customer-skel-bar { display: block; height: 44px; border-radius: 12px; background: rgba(255, 255, 255, .07); }
+.customer-skel-bar.is-active { background: rgba(255, 255, 255, .16); }
+.customer-skel-pill { display: block; width: 180px; height: 36px; margin-left: auto; border-radius: 999px; background: var(--surface-3); }
+.customer-skel-bottomnav { display: none; }
+@media (max-width: 767px) {
+  .customer-skel-bottomnav {
+    position: fixed; inset: auto 0 0; z-index: 1400; display: flex; gap: 8px;
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+    background: var(--bg-glass); border-top: 1px solid var(--line); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  }
+  .customer-skel-bottomnav .customer-skel-bar { flex: 1 1 0; background: var(--surface-3); }
+}
+
+/* Status pages (403/404) live in status.css now. */
+.customer-role {
+  display: inline-block; padding: 4px 10px; border-radius: 999px;
+  background: var(--primary-soft); color: var(--primary-soft-ink);
+  font-size: .75rem; font-weight: 700;
+}
+.customer-mobile-head { display: grid; gap: 4px; padding: 8px 8px 20px; }
+.customer-mobile-head strong { font-family: var(--font-display); }
+
+/* Mobile nav drawer rides the shared Overlay (sheet variant, right side);
+   overlay z-index 2000 keeps it above Leaflet panes (400-700). */
+.overlay .overlay-panel.customer-drawer-panel {
+  width: min(320px, 88vw);
+  background: var(--c-sidebar);
+  color: var(--ink-soft);
+}
+.customer-mobile-nav {
+  display: flex; flex-direction: column; gap: 12px;
+  padding: 20px; color: var(--ink-soft);
+}
+.customer-mobile-nav .customer-nav-link { color: var(--ink-soft); }
+.customer-mobile-nav .customer-nav-link.is-active { color: var(--on-primary); }
+

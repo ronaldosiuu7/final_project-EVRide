@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import '../styles/overlay.css';
 
 let scrollLockCount = 0;
 let savedOverflow = '';
@@ -7,6 +8,11 @@ let savedPaddingRight = '';
 const overlayStack = [];
 const stackListeners = new Set();
 let overlaySeq = 0;
+
+// Unmount delay after close starts: just under the panel/backdrop fade
+// transitions in overlay.css (.overlay-panel 220/280ms, backdrop 220ms) —
+// keep in sync with those durations if they change.
+const OVERLAY_CLOSE_MS = 190;
 
 function notifyStack() {
   stackListeners.forEach((update) => update());
@@ -70,7 +76,7 @@ export function Overlay({ open, onClose, label, className = '', children }) {
       return () => cancelAnimationFrame(frame);
     }
     setVisible(false);
-    const timer = setTimeout(() => setMounted(false), 190);
+    const timer = setTimeout(() => setMounted(false), OVERLAY_CLOSE_MS);
     return () => clearTimeout(timer);
   }, [open]);
 

@@ -9,6 +9,7 @@ import './styles/admin.css';
 import './styles/customer.css';
 import './styles/maps.css';
 import './styles/evride-tokens.css';
+import './styles/primitives.css';
 import './styles/customer-app.css';
 
 ReactDOM.createRoot(document.getElementById('root')).render(

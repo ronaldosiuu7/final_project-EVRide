@@ -1,0 +1,50 @@
+/* EVRide landing design system.
+   Source: design-system/evride (ui-ux-pro-max). Brief overrides generated defaults:
+   Eco Teal + Warm Amber, Plus Jakarta Sans + Inter, warm off-white, editorial spacing. */
+
+/* Design tokens live in evride-tokens.css (scoped, never :root). */
+
+.landing {
+  background: var(--bg);
+  overflow-x: clip;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.landing a { color: inherit; }
+
+.landing ::selection { background: #D9F2B8; color: var(--ink); }
+
+.landing .skip-link {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  z-index: 200;
+  background: var(--ink);
+  color: #fff;
+  padding: 12px 18px;
+  border-radius: var(--radius-sm);
+  transform: translateY(-180px);
+  transition: transform 180ms var(--ease-out);
+}
+.landing .skip-link:focus { transform: translateY(0); }
+
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0);
+  white-space: nowrap; border: 0;
+}
+
+.landing .container { width: min(1200px, calc(100% - 48px)); margin-inline: auto; }
+.landing .section { padding-block: clamp(72px, 9vw, 128px); }
+.landing .section-tint { background: var(--surface); border-block: 1px solid var(--line-soft); }
+
+.landing .section-heading { max-width: 720px; margin-bottom: 44px; }
+.landing .section-heading h2 { font-size: clamp(2rem, 3.4vw, 3rem); font-weight: 800; }
+.landing .section-heading p { margin-top: 16px; font-size: 1.0625rem; color: var(--muted); max-width: 62ch; }
+.landing .section-heading[id] { scroll-margin-top: calc(var(--header-h) + 24px); }
+.landing .section-action { margin-top: 20px; }
+.landing .section-actions-row { margin-top: 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+

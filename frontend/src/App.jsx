@@ -1,27 +1,33 @@
-import React, { Suspense, lazy } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect } from 'react';
+import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { GuestOnlyRoute, RequireRole } from './integrations/authBridge.jsx';
 import { LoadingState } from './components/ui/index.js';
 import AdminLayout from './layouts/AdminLayout.jsx';
-import { AuthProvider as PortalAuthProvider } from './lib/auth.jsx';
-import CustomerGuard from './features/customer/CustomerGuard.jsx';
-import PortalLayout from './features/customer/CustomerLayout.jsx';
+import { AuthProvider as PortalAuthProvider, isCustomer } from './lib/auth.jsx';
+import { ThemeProvider } from './lib/theme.jsx';
+import NoticeToast from './lib/NoticeToast.jsx';
+import RoleGuard from './lib/RoleGuard.jsx';
+import StatusPage from './lib/StatusPage.jsx';
+import AuthModal from './features/landing/AuthModal.jsx';
+import { CustomerShellSkeleton } from './features/customer/CustomerShellSkeleton.jsx';
 import ForbiddenPage from './features/auth/ForbiddenPage.jsx';
 import NotFoundPage from './features/auth/NotFoundPage.jsx';
 
 const LoginPage = lazy(() => import('./features/auth/LoginPage.jsx'));
 const RegisterPage = lazy(() => import('./features/auth/RegisterPage.jsx'));
 
-// Khu vực khách hàng (#15, PR #44): landing + /app portal + TNGo map dung lib/auth rieng.
-// Cac trang customer phia develop (#41/#42) van con trong repo nhung khong con duoc route toi.
+// Khu vực khách hàng (#15, PR #51): landing + /app portal + TNGo map dùng lib/auth & ThemeProvider riêng.
+// Các trang customer phía develop (#41/#42) vẫn còn trong repo nhưng không còn được route tới.
 const LandingPage = lazy(() => import('./features/landing/LandingPage.jsx'));
 const StationExplorerPage = lazy(() => import('./features/map/StationExplorerPage.jsx'));
-const PortalOverviewPage = lazy(() => import('./features/customer/CustomerPages.jsx').then((m) => ({ default: m.CustomerOverview })));
-const PortalRentalsPage = lazy(() => import('./features/customer/RentalsPage.jsx'));
-const PortalWalletPage = lazy(() => import('./features/customer/WalletPage.jsx'));
-const PortalHistoryPage = lazy(() => import('./features/customer/HistoryPage.jsx'));
-const PortalProfilePage = lazy(() => import('./features/customer/ProfilePage.jsx'));
-const PortalSupportPage = lazy(() => import('./features/customer/SupportPage.jsx'));
+const CustomerLayout = lazy(() => import('./features/customer/CustomerLayout.jsx'));
+const CustomerOverview = lazy(() => import('./features/customer/OverviewPage.jsx').then((m) => ({ default: m.CustomerOverview })));
+const RentalsPage = lazy(() => import('./features/customer/RentalsPage.jsx'));
+const WalletPage = lazy(() => import('./features/customer/WalletPage.jsx'));
+const HistoryPage = lazy(() => import('./features/customer/HistoryPage.jsx'));
+const ProfilePage = lazy(() => import('./features/customer/ProfilePage.jsx'));
+const StationMapPage = lazy(() => import('./features/customer/StationMapPage.jsx'));
+const SupportPage = lazy(() => import('./features/customer/SupportPage.jsx'));
 
 // Tách bundle theo từng màn hình khu vực vận hành (#16 — giữ nguyên toàn bộ route).
 const AdminDashboard = lazy(() => import('./features/admin/AdminDashboard'));
@@ -47,6 +53,33 @@ const IncidentDetailPage = lazy(() => import('./features/incidents/IncidentDetai
 
 function LazyRoute({ children }) {
   return <Suspense fallback={<LoadingState message="Đang tải màn hình..." />}>{children}</Suspense>;
+}
+
+const PORTAL_NOT_FOUND = (
+  <StatusPage
+    code="404"
+    title="Không tìm thấy trang"
+    text="Đường dẫn bạn truy cập không tồn tại hoặc đã được di chuyển."
+  />
+);
+
+function PortalShell() {
+  useEffect(() => () => {
+    const root = document.documentElement;
+    delete root.dataset.theme;
+    root.style.colorScheme = '';
+    root.style.background = '';
+  }, []);
+
+  return (
+    <ThemeProvider>
+      <PortalAuthProvider>
+        <Outlet />
+        <AuthModal />
+        <NoticeToast />
+      </PortalAuthProvider>
+    </ThemeProvider>
+  );
 }
 
 export default function App() {
@@ -78,45 +111,55 @@ export default function App() {
       <Route path="/403" element={<ForbiddenPage />} />
       <Route path="/404" element={<NotFoundPage />} />
 
-      {/* Khu vực khách hàng (#15, PR #44): landing cong khai, ban do TNGo va cong /app/*.
-    Cac route nay dung PortalAuthProvider (lib/auth) rieng, khong dung authBridge phia tren. */}
-      <Route
-        path="/"
-        element={
-          <PortalAuthProvider>
+      {/* Khu vực khách hàng (#15, PR #51): landing công khai, bản đồ TNGo và cổng /app/*.
+          Các route này dùng PortalAuthProvider (lib/auth) + ThemeProvider riêng, không dùng authBridge phía trên. */}
+      <Route element={<PortalShell />}>
+        <Route
+          path="/"
+          element={(
             <LazyRoute>
               <LandingPage />
             </LazyRoute>
-          </PortalAuthProvider>
-        }
-      />
-      <Route
-        path="/map"
-        element={
-          <PortalAuthProvider>
+          )}
+        />
+        <Route
+          path="/map"
+          element={(
             <LazyRoute>
               <StationExplorerPage />
             </LazyRoute>
-          </PortalAuthProvider>
-        }
-      />
-      <Route
-        path="/app"
-        element={
-          <PortalAuthProvider>
-            <CustomerGuard>
-              <PortalLayout />
-            </CustomerGuard>
-          </PortalAuthProvider>
-        }
-      >
-        <Route index element={<LazyRoute><PortalOverviewPage /></LazyRoute>} />
-        <Route path="rentals" element={<LazyRoute><PortalRentalsPage /></LazyRoute>} />
-        <Route path="wallet" element={<LazyRoute><PortalWalletPage /></LazyRoute>} />
-        <Route path="history" element={<LazyRoute><PortalHistoryPage /></LazyRoute>} />
-        <Route path="profile" element={<LazyRoute><PortalProfilePage /></LazyRoute>} />
-        <Route path="map" element={<LazyRoute><StationExplorerPage /></LazyRoute>} />
-        <Route path="support" element={<LazyRoute><PortalSupportPage /></LazyRoute>} />
+          )}
+        />
+        <Route
+          path="/app"
+          element={(
+            <RoleGuard
+              allow={isCustomer}
+              forbiddenMessage="Tài khoản của bạn không có quyền truy cập khu vực khách hàng."
+              anonymousAction="login"
+              loginMessage="Vui lòng đăng nhập tài khoản CUSTOMER để tiếp tục vào khu vực này."
+              loginSuccess="Đăng nhập thành công. Đang đưa bạn vào trang đã yêu cầu."
+              returnToPrefix="/app"
+              restoringFallback={<CustomerShellSkeleton />}
+            >
+              <LazyRoute>
+                <CustomerLayout />
+              </LazyRoute>
+            </RoleGuard>
+          )}
+        >
+          <Route index element={<LazyRoute><CustomerOverview /></LazyRoute>} />
+          <Route path="overview" element={<Navigate to="/app" replace />} />
+          <Route path="rentals" element={<LazyRoute><RentalsPage /></LazyRoute>} />
+          <Route path="rental" element={<Navigate to="/app/rentals" replace />} />
+          <Route path="ride" element={<Navigate to="/app/rentals" replace />} />
+          <Route path="wallet" element={<LazyRoute><WalletPage /></LazyRoute>} />
+          <Route path="history" element={<LazyRoute><HistoryPage /></LazyRoute>} />
+          <Route path="profile" element={<LazyRoute><ProfilePage /></LazyRoute>} />
+          <Route path="map" element={<LazyRoute><StationMapPage /></LazyRoute>} />
+          <Route path="support" element={<LazyRoute><SupportPage /></LazyRoute>} />
+          <Route path="*" element={PORTAL_NOT_FOUND} />
+        </Route>
       </Route>
 
       {/* Khu vực vận hành STAFF/MANAGER (#16 — giữ nguyên toàn bộ cấu trúc định tuyến) */}
