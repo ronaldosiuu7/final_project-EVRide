@@ -9,3 +9,6 @@
 
 # backend/tests/test_external_compensation.py:727 — synthetic Idempotency-Key ("test-idempotency-key-123456")
 c0b9f3922eab1428ec3403b2389090b4cd590093:backend/tests/test_external_compensation.py:generic-api-key:727
+
+# frontend/src/lib/transport.test.js:199 - synthetic register password ("secret-long-12") in unit test
+1455efa862f578de38234ba6026dac00a1e1ec75:frontend/src/lib/transport.test.js:generic-api-key:199
