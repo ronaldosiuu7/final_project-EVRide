@@ -1,8 +1,9 @@
 from datetime import datetime, timezone
+from typing import Annotated
 from uuid import UUID
 
 import jwt
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, Header, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -67,3 +68,23 @@ def require_role(*allowed_roles: str):
             raise problem(403, "FORBIDDEN", "Không đủ quyền.")
         return current_user
     return checker
+
+
+DB = Annotated[Session, Depends(get_db)]
+Actor = Annotated[User, Depends(get_current_user)]
+Staff = Annotated[
+    User,
+    Depends(require_role("STAFF", "MANAGER")),
+]
+Customer = Annotated[
+    User,
+    Depends(require_role("CUSTOMER")),
+]
+Manager = Annotated[
+    User,
+    Depends(require_role("MANAGER")),
+]
+IdempotencyKey = Annotated[
+    str | None,
+    Header(alias="Idempotency-Key"),
+]

@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
-from app.api.v1.incidents import Manager
-from app.api.v1.operations import (
+from app.api.helpers import financial_write
+from app.core.dependencies import (
     DB,
-    Staff,
     IdempotencyKey,
-    write_response,
+    Manager,
+    Staff,
 )
 from app.core.responses import make_response
 from app.core.validation import PathID, SafeAPIRoute
@@ -24,45 +24,6 @@ router = APIRouter(
     tags=["Incident finance"],
     route_class=SafeAPIRoute,
 )
-
-
-def financial_write(
-    db,
-    request,
-    actor,
-    body,
-    incident_id,
-    key,
-    action,
-    *,
-    with_wallet=False,
-    with_record=False,
-):
-    if with_record:
-        execute = lambda context, record: action(
-            db, context, actor, body, record
-        )
-    else:
-        execute = lambda context: action(
-            db, context, actor, body
-        )
-
-    return write_response(
-        db,
-        request,
-        actor,
-        body,
-        prepare=lambda: service.lock_context(
-            db,
-            incident_id,
-            body.evidence_ticket_id,
-            with_wallet=with_wallet,
-        ),
-        execute=execute,
-        idempotent=True,
-        key=key,
-        pass_idempotency_record=with_record,
-    )
 
 
 @router.post("/{incident_id}/compensation/external-settlement")

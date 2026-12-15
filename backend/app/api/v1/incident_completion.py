@@ -3,12 +3,12 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 from sqlalchemy import select
 
-from app.api.v1.incident_finance import financial_write
-from app.api.v1.incidents import Manager
-from app.api.v1.operations import (
+from app.api.helpers import financial_write
+from app.core.dependencies import (
     Actor,
     DB,
     IdempotencyKey,
+    Manager,
 )
 from app.core.responses import make_response
 from app.core.validation import PathID, SafeAPIRoute

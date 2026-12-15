@@ -11,14 +11,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse
 from PIL import Image, ImageFile, UnidentifiedImageError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
-from starlette.routing import get_route_path
 
 from app.core.dependencies import get_current_user
+from app.core.middleware import (
+    MAX_FILE_SIZE,
+    MAX_UPLOAD_REQUEST_BYTES,
+    UploadSizeLimitMiddleware,  # backward-compat for tests
+)
 from app.core.rate_limit import enforce_user_rate_limit, env_int
 from app.core.responses import make_response
 from app.core.validation import PathID, SafeAPIRoute
@@ -43,8 +47,6 @@ CONTENT_TYPE_TO_EXT = {
     "image/png": ".png",
     "image/webp": ".webp",
 }
-MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MiB (theo contract mục 2 và CHECK constraint)
-MAX_UPLOAD_REQUEST_BYTES = MAX_FILE_SIZE + 256 * 1024  # 10 MiB file + tối đa 256 KiB multipart overhead
 UPLOAD_CHUNK_SIZE = 1024 * 1024  # Đọc từng 1 MiB để tránh nạp body quá lớn vào RAM
 MAX_ORIGINAL_FILENAME_LEN = 255
 MAX_IMAGE_DIMENSION = 8192
@@ -52,92 +54,6 @@ MAX_IMAGE_PIXELS = 16_000_000  # 16 MP: giới hạn tài nguyên giải mã (ch
 
 Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 ImageFile.LOAD_TRUNCATED_IMAGES = False
-
-
-class _UploadBodyTooLarge(Exception):
-    """Ngắt sớm luồng nhận ASGI khi request upload vượt giới hạn trước khi spool multipart."""
-
-
-class UploadSizeLimitMiddleware:
-    """Pure ASGI middleware chặn request upload quá khổ ngay trong quá trình nhận dữ liệu."""
-
-    def __init__(
-        self,
-        app,
-        *,
-        upload_path: str = "/api/v1/files/upload",
-        max_body_bytes: int = MAX_UPLOAD_REQUEST_BYTES,
-    ) -> None:
-        self.app = app
-        self.upload_path = upload_path
-        self.max_body_bytes = max_body_bytes
-
-    async def _send_413(self, scope, receive, send) -> None:
-        response = JSONResponse(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            content={
-                "error": {
-                    "code": "FILE_TOO_LARGE",
-                    "message": "Kích thước file phải từ 1 byte đến tối đa 10 MiB.",
-                },
-                "meta": make_response(None)["meta"],
-            },
-            headers={"Cache-Control": "no-store"},
-        )
-        await response(scope, receive, send)
-
-    async def __call__(self, scope, receive, send):
-        if (
-            scope.get("type") != "http"
-            or scope.get("method", "").upper() != "POST"
-            or get_route_path(scope) != self.upload_path
-        ):
-            await self.app(scope, receive, send)
-            return
-
-        for raw_name, raw_value in scope.get("headers") or ():
-            if raw_name.lower() == b"content-length":
-                try:
-                    content_length = int(raw_value.decode("ascii").strip())
-                except (ValueError, UnicodeDecodeError):
-                    content_length = None
-                if content_length is not None and content_length > self.max_body_bytes:
-                    await self._send_413(scope, receive, send)
-                    return
-                break
-
-        received_bytes = 0
-        too_large = False
-        response_started = False
-
-        async def limited_receive():
-            nonlocal received_bytes, too_large
-            message = await receive()
-            if message.get("type") == "http.request":
-                body = message.get("body", b"")
-                received_bytes += len(body)
-                if received_bytes > self.max_body_bytes:
-                    too_large = True
-                    raise _UploadBodyTooLarge()
-            return message
-
-        async def tracked_send(message):
-            nonlocal response_started
-            # FastAPI có thể bắt lỗi từ MultiPartParser và chuyển thành HTTP 400;
-            # chặn phản hồi 400 đó để middleware trả đúng 413 FILE_TOO_LARGE.
-            if too_large:
-                return
-            if message.get("type") == "http.response.start":
-                response_started = True
-            await send(message)
-
-        try:
-            await self.app(scope, limited_receive, tracked_send)
-        except _UploadBodyTooLarge:
-            pass
-
-        if too_large and not response_started:
-            await self._send_413(scope, receive, send)
 
 
 class _MemoryViewStream(io.RawIOBase):

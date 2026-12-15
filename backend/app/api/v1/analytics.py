@@ -4,7 +4,7 @@ from datetime import date
 
 from fastapi import APIRouter, Query, Request, Response
 
-from app.api.v1.operations import DB, Staff
+from app.core.dependencies import DB, Staff
 from app.core.rate_limit import enforce_user_rate_limit, env_int
 from app.core.responses import make_response
 from app.core.validation import SafeAPIRoute
