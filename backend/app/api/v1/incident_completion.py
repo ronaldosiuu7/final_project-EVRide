@@ -11,6 +11,7 @@ from app.api.v1.operations import (
     IdempotencyKey,
 )
 from app.core.responses import make_response
+from app.core.validation import PathID, SafeAPIRoute
 from app.models import Rental, RentalIncident
 from app.schemas.incident_finance import (
     ExpectedAmountAction,
@@ -24,6 +25,7 @@ from app.services import operations as ops
 router = APIRouter(
     prefix="/rental-incidents",
     tags=["Incident completion"],
+    route_class=SafeAPIRoute,
 )
 
 
@@ -45,7 +47,7 @@ def write_action(
 
 @router.get("/{incident_id}/finance-summary")
 def finance_summary(
-    incident_id: int,
+    incident_id: PathID,
     db: DB,
     actor: Actor,
 ):
@@ -80,7 +82,7 @@ def finance_summary(
 
 @router.post("/{incident_id}/deposit/refund")
 def refund_deposit(
-    incident_id: int,
+    incident_id: PathID,
     body: ExpectedAmountAction,
     request: Request,
     db: DB,
@@ -95,7 +97,7 @@ def refund_deposit(
 
 @router.post("/{incident_id}/close")
 def close_incident(
-    incident_id: int,
+    incident_id: PathID,
     body: FinancialEvidence,
     request: Request,
     db: DB,

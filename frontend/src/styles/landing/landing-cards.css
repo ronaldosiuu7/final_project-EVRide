@@ -1,5 +1,19 @@
 /* ---------- Cards ---------- */
 
+/* Quick-finder toggle pill (develop hook, ported Phase 3). */
+.landing .toggle-pill {
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 48px; padding: 11px 14px;
+  border: 1px solid var(--line); border-radius: 12px;
+  background: #fff; color: var(--muted); cursor: pointer;
+  font-size: .875rem; font-weight: 600; white-space: nowrap;
+  transition: transform 160ms var(--ease-out), background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+.landing .toggle-pill:active { transform: scale(.98); }
+.landing .toggle-pill:hover { border-color: var(--primary-mid); }
+.landing .toggle-pill.is-active { background: var(--primary-soft); border-color: #99F6E4; color: var(--primary-dark); }
+.landing .toggle-pill input { accent-color: var(--primary); width: 16px; height: 16px; margin: 0; }
+
 /* Show more / collapse — both directions animate, no layout jump. */
 .landing .section-more-wrap { margin-top: 32px; display: flex; justify-content: center; }
 .landing .section-more-btn { min-height: 46px; }

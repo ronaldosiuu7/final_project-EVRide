@@ -226,3 +226,22 @@ html.theme-ready .landing img { transition: none; }
     --line: #CCCCCC; --line-soft: #DDDDDD; --primary: #175C2E;
   }
 }
+
+/* ===== Develop-only token aliases (merge Phase 3, T4) ===== */
+.landing, .overlay, .customer-app, .ev-map, .ev-explorer {
+  --accent-bright: #F97316;
+  --accent-soft: #FFF7ED;
+}
+.customer-app {
+  --c-bg: var(--bg); --c-surface: var(--surface); --c-surface-2: var(--surface-2);
+  --c-ink: var(--ink); --c-muted: var(--muted); --c-faint: var(--faint);
+  --c-line: var(--line); --c-line-soft: var(--line-soft);
+  --c-primary: var(--primary); --c-primary-dark: var(--primary-dark); --c-primary-soft: var(--primary-soft);
+  --c-accent: var(--accent); --c-shadow: var(--shadow-2); --c-ease: var(--ease-out);
+}
+.ev-explorer, .ev-map {
+  --ev-bg: var(--bg); --ev-surface: var(--surface); --ev-ink: var(--ink);
+  --ev-muted: var(--muted); --ev-line: var(--line);
+  --ev-primary: var(--primary); --ev-primary-soft: var(--primary-soft);
+  --ev-accent: var(--accent); --ev-ease: var(--ease-out);
+}

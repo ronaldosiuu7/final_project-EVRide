@@ -1,0 +1,16 @@
+# Redis local phục vụ Bloom Filter lọc email đăng nhập và Rate Limiter.
+# Chạy từ thư mục gốc repo:
+#   docker compose -f deploy/docker/compose.redis.yaml up -d
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: evride-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - evride_redis_data:/data
+
+volumes:
+  evride_redis_data:

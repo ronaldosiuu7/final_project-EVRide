@@ -58,10 +58,10 @@ Tạo file `backend/.env` từ `backend/.env.example` (xem lệnh ở phần Cà
 | --- | --- | --- |
 | `APP_NAME` | Tên ứng dụng hiển thị trên Swagger UI. | `EVRide`; mặc định trong ứng dụng cũng là `EVRide`. |
 | `APP_ENV` | Môi trường chạy (`development`, `test`, `production`). | `development` ở local; `production` bắt buộc HTTPS origin và cookie `Secure`. |
-| `DB_HOST` | Địa chỉ máy chủ PostgreSQL. | `127.0.0.1` nếu database chạy trên máy đang chạy backend. |
+| `DB_HOST` | Địa chỉ máy chủ PostgreSQL. | `localhost` (hoặc `127.0.0.1`) nếu database chạy trên máy đang chạy backend. |
 | `DB_PORT` | Cổng PostgreSQL. | `5432`, cổng mặc định của PostgreSQL. |
-| `DB_NAME` | Tên database PostgreSQL cần kết nối. | Thay `database_name` bằng tên database đã tạo. |
-| `DB_USER` | Tài khoản PostgreSQL dùng để kết nối. | Thay `username` bằng tài khoản có quyền truy cập database. |
+| `DB_NAME` | Tên database PostgreSQL cần kết nối. | Mặc định mẫu `evride_db`; thay bằng tên database đã tạo. |
+| `DB_USER` | Tài khoản PostgreSQL dùng để kết nối. | Mặc định mẫu `postgres`; thay bằng tài khoản có quyền truy cập database. |
 | `DB_PASSWORD` | Mật khẩu của tài khoản PostgreSQL. | Thay giá trị hướng dẫn trong file mẫu bằng mật khẩu của bạn; không commit mật khẩu thật. |
 | `JWT_SECRET_KEY` | Khóa bí mật ký Access JWT (HS256, tối thiểu 32 byte ngẫu nhiên). | Sinh bằng `python -c "import secrets; print(secrets.token_urlsafe(48))"`. |
 | `JWT_ISSUER` / `JWT_AUDIENCE` | Định danh issuer và audience của Access JWT. | `evride-api` / `evride-web`. |
@@ -69,7 +69,20 @@ Tạo file `backend/.env` từ `backend/.env.example` (xem lệnh ở phần Cà
 | `REFRESH_GRACE_SECONDS` | Thời gian ân hạn (1..60 giây) cho phép replay kết quả refresh khi mất gói tin mạng. | `15` |
 | `AUTH_ORIGINS` | Danh sách Origin được phép gọi auth và CORS (phân tách dấu phẩy, không dùng `*`). | Local: `http://localhost:5173`; Production: `https://thuexedien.me`. |
 | `AUTH_COOKIE_SECURE` | Cờ `Secure` cho refresh cookie (`true` hoặc `false`). | Local HTTP: `false`; Production HTTPS: `true`. |
-| `DEMO_PAYMENTS_ENABLED` | Bật nạp ví mô phỏng; không kết nối cổng thanh toán thật. | Mặc định `false`; chỉ bật cho môi trường demo được kiểm soát. |
+| `PAYMENT_PROVIDER` | Nhà cung cấp thanh toán cấu hình qua interface `PaymentProvider`. | Mặc định `demo` (V1 chỉ hỗ trợ provider mô phỏng). |
+| `DEMO_PAYMENTS_ENABLED` | Bật tạo và duyệt yêu cầu nạp ví mô phỏng; không kết nối cổng thanh toán thật. | Mặc định `false`; chỉ bật cho môi trường demo được kiểm soát (tra cứu và từ chối không cần cờ này). |
+| `DEMO_GPS_ENABLED` | Bật endpoint ghi tọa độ GPS mô phỏng (`POST /api/v1/rentals/{id}/gps`). | Mặc định `false`; chỉ hoạt động khi `APP_ENV` thuộc `development` hoặc `test`. |
+| `REDIS_URL` | Địa chỉ kết nối Redis cho Bloom Filter lọc email đăng nhập và Rate Limiter. | `redis://127.0.0.1:6379/0`; để trống sẽ tự fallback sang PostgreSQL. |
+| `LOGIN_BLOOM_CAPACITY` / `LOGIN_BLOOM_ERROR_RATE` | Sức chứa dự kiến và tỷ lệ false-positive của Bloom Filter trên Redis Bitmap. | Mặc định `1000000` / `0.01` (~1.14 MB RAM Redis). |
+| `LOGIN_RATE_LIMIT_MAX_ATTEMPTS` / `LOGIN_IP_RATE_LIMIT_MAX_ATTEMPTS` / `LOGIN_RATE_LIMIT_WINDOW_SECONDS` | Số lần đăng nhập sai tối đa theo cặp `(IP, email)`, theo `IP`, và cửa sổ thời gian (giây). | Mặc định `5` / `20` / `60`. |
+
+Để bật nhanh Redis ở local (từ thư mục gốc repo) và đồng bộ lại Bloom Filter sau khi seed:
+
+```powershell
+docker compose -f deploy/docker/compose.redis.yaml up -d
+cd backend
+.\.venv\Scripts\python.exe -m app.sync_login_bloom
+```
 
 `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` và `DB_PASSWORD` được dùng để tạo kết nối trong `app/database.py`; khi thiếu biến bắt buộc, module này báo lỗi. Health endpoint hiện tại chỉ kiểm tra ứng dụng hoạt động, không kiểm tra kết nối database. Prefix `/api/v1` được khai báo tại `app/api/v1/router.py`; `/docs` và `/openapi.json` nằm ngoài prefix này.
 
@@ -95,16 +108,18 @@ $env:TEST_DATABASE_URL = 'postgresql+psycopg://test_user:YOUR_TEST_PASSWORD@loca
 .\.venv\Scripts\python.exe -m pytest tests/test_auth_sessions.py -q
 ```
 
-Tác vụ dọn dẹp phiên (`app.cleanup_auth`) xóa `replay_ciphertext` đã qua thời gian grace và xóa các phiên đã kết thúc (revoked/expired) quá 30 ngày; tác vụ quét giữ chỗ quá hạn (`app.expire_reservations`) giải phóng sớm các lượt `RESERVED` đã quá 30 phút:
+Tác vụ bảo trì CLI chạy từ thư mục `backend/`: `app.cleanup_auth` (xóa `replay_ciphertext` đã qua grace và phiên kết thúc quá 30 ngày), `app.expire_reservations` (quét hết hạn lượt `RESERVED` quá 30 phút), `app.cleanup_idempotency` (dọn bản ghi idempotency hết hạn TTL) và `app.sync_login_bloom` (đồng bộ Redis Bloom Filter):
 
 ```powershell
 .\.venv\Scripts\python.exe -m app.cleanup_auth
 .\.venv\Scripts\python.exe -m app.expire_reservations
+.\.venv\Scripts\python.exe -m app.cleanup_idempotency
+.\.venv\Scripts\python.exe -m app.sync_login_bloom
 ```
 
 Trên macOS/Linux, thay Python executable bằng `.venv/bin/python`. Chạy lại seed cập nhật các bản ghi có ID/email/mã fixture ổn định, không thêm bản sao; lịch sử giá và audit điều chuyển được insert một lần. Toàn bộ script và fixture seed nằm trong `database/seeds/`; fixture chung được script seed và `tests/test_demo_fixtures.py` dùng.
 
-Seed tạo CUSTOMER có CCCD `PENDING`, đã `VERIFIED` và chưa nộp giấy tờ; STAFF/MANAGER, ví và mã giảm giá; ba trạm (một trạm đầy, một trạm còn đúng một chỗ); xe nhiều trạng thái; các chuyến/hóa đơn từ tháng 3 đến tháng 10 năm 2026. Tài khoản demo dùng email `@evride.test`; mật khẩu giả chung được lệnh seed in ra sau khi chạy. Các hash mật khẩu fixture chỉ phục vụ demo, không dùng làm thông tin xác thực production.
+Seed tạo CUSTOMER có CCCD `PENDING`, đã `VERIFIED` và chưa nộp giấy tờ; STAFF/MANAGER, ví và 6 mã giảm giá (như `FELIZ2500` cho `VinFast Feliz S`, `QUANTUM15` cho `Dat Bike Quantum S2`, `HANOI10`, `HANOI5000`); 7 trạm tại nội thành Hà Nội (một trạm đầy tại Hồ Hoàn Kiếm, một trạm còn đúng một chỗ trả tại Hồ Tây); 30 xe thuộc 5 mẫu xe máy điện thật ở nhiều trạng thái; 24 chuyến/hóa đơn lịch sử từ tháng 3 đến tháng 11 năm 2026. Tài khoản demo dùng email `@example.com`; mật khẩu giả chung được lệnh seed in ra sau khi chạy. Các hash mật khẩu fixture chỉ phục vụ demo, không dùng làm thông tin xác thực production.
 
 ## Cấu trúc
 
@@ -118,23 +133,23 @@ Seed tạo CUSTOMER có CCCD `PENDING`, đã `VERIFIED` và chưa nộp giấy t
 | `app/schemas/` | Pydantic request/response cho API. |
 | `app/services/` | Quy tắc nghiệp vụ, tính giá/khuyến mãi, idempotency và giao dịch ví/thuê. |
 | `database/seeds/` | Script seed idempotent, fixture dữ liệu demo và hướng dẫn; chỉ cho phép PostgreSQL loopback đã ở Alembic head. |
-| `tests/` | Unit test fixture, khuyến mãi và quy tắc tính giá; kiểm thử DB cần PostgreSQL riêng. |
+| `tests/` | 12 bộ kiểm thử tự động (`pytest`/`unittest`) gồm auth/sessions, rental flow, incidents, top-up approval, migrations, domain fixes, login guard, pricing, promotions, schemas và demo fixtures; kiểm thử tích hợp DB cần PostgreSQL riêng (`_test`). |
 
 ## Các luồng nghiệp vụ
 
 | Luồng | Endpoint chính |
 | --- | --- |
 | Trạm/xe/bảng giá/điều chuyển | `/stations`, `/vehicles`, `/prices` |
-| Ví và khuyến mãi | `/wallets`, `/promotions`, `/users/me/promotions` |
+| Ví và khuyến mãi | `/wallets` (`me`, `me/transactions`, `me/topups`), `/wallet-topup-requests*`, `/promotions`, `/users/me/promotions` |
 | Giữ xe và vòng đời thuê | `/rentals`, pickup, initiate-return, return-quote, return |
 | Ticket, ảnh và bảo trì | `/support-tickets`, `/files`, `/maintenance-orders` (hỗ trợ `incident_id` cho sự cố); upload intent/URL ký trong contract chưa đầy đủ |
 | GPS, review và FAQ | `/rentals/{id}/gps`, `/rentals/{id}/review`, `/faq`, `/faq/sources/{source_id}`, `/chatbot/messages` |
 | Kiểm tra 24 giờ & sự cố | `/rental-check-ins*`, `/rentals/{id}/incident/intake`, `/rental-incidents*` (verify, recovery/arrival/release-vehicle, settle-rent, deposit/refund, `compensation/external-settlement`, close); xem [contract](../docs/api-contract.md) |
 | Báo cáo thống kê | `/analytics/revenue`, `/analytics/financial-summary`, `/analytics/revenue-details` |
 
-Mọi thay đổi tài chính được xử lý trong transaction PostgreSQL; các endpoint ghi được contract gắn `I` yêu cầu `Idempotency-Key`. Top-up chỉ là mô phỏng và trả `503 FEATURE_NOT_ENABLED` nếu `DEMO_PAYMENTS_ENABLED` không bật.
+Mọi thay đổi tài chính được xử lý trong transaction PostgreSQL; các endpoint ghi được contract gắn `I` yêu cầu `Idempotency-Key`. Nạp tiền ví dùng tiền mô phỏng và qua quy trình phê duyệt (`POST /wallets/me/topups` tạo yêu cầu `PENDING`, `STAFF`/`MANAGER` duyệt hoặc từ chối qua `/wallet-topup-requests/{id}/approve|reject`); tạo và duyệt trả `503 FEATURE_NOT_ENABLED` nếu `DEMO_PAYMENTS_ENABLED` không bật. Xem chi tiết tại [tài liệu bàn giao nạp ví](../docs/topup-approval-handover.md).
 
-GPS demo chỉ ghi khi DEMO_GPS_ENABLED bật và APP_ENV thuộc development/test/demo; code đánh dấu
+GPS demo chỉ ghi khi `DEMO_GPS_ENABLED` bật và `APP_ENV` thuộc `development` hoặc `test`; code đánh dấu
 dữ liệu cũ khi quá 60 giây hoặc chưa có điểm. Đây không phải ngưỡng cảnh báo
 chuyến dài 24 giờ và không là bằng chứng kết luận mất xe. Thư mục module dự
 kiến không phản ánh vị trí code services hiện tại.

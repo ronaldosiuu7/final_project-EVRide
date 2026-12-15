@@ -35,18 +35,18 @@ def calculate_promotion_discount(
         promotion.status != "ACTIVE"
         or promotion.start_date > now
         or promotion.end_date <= now
-        or (
-            promotion.usage_limit is not None
-            and promotion.used_count >= promotion.usage_limit
-        )
     ):
-        code = (
-            "PROMOTION_EXHAUSTED"
-            if promotion.usage_limit is not None
-            and promotion.used_count >= promotion.usage_limit
-            else "PROMOTION_INVALID"
+        raise PromotionNotApplicable(
+            "PROMOTION_INVALID", "Mã khuyến mãi không còn hiệu lực."
         )
-        raise PromotionNotApplicable(code, "Mã khuyến mãi không còn hiệu lực.")
+
+    if (
+        promotion.usage_limit is not None
+        and promotion.used_count >= promotion.usage_limit
+    ):
+        raise PromotionNotApplicable(
+            "PROMOTION_EXHAUSTED", "Mã khuyến mãi đã hết lượt."
+        )
 
     if (
         promotion.min_rental_amount is not None
@@ -93,6 +93,7 @@ def consume_promotion(
     promotion = session.scalar(
         select(Promotion)
         .where(Promotion.id == promotion_id)
+        .execution_options(populate_existing=True)
         .with_for_update()
     )
     if promotion is None:
@@ -106,6 +107,7 @@ def consume_promotion(
             UserPromotion.user_id == user_id,
             UserPromotion.promotion_id == promotion_id,
         )
+        .execution_options(populate_existing=True)
         .with_for_update()
     )
     if claim is None or claim.is_used:

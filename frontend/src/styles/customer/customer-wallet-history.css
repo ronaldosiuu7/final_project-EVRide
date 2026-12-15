@@ -193,3 +193,140 @@
   .hist-item { align-items: flex-start; }
 }
 
+
+/* ===== Ported from develop customer.css (merge Phase 3, T4) ===== */
+.customer-app .promo-card {
+  border-top: 3px solid var(--cust-primary);
+  gap: 12px;
+}
+.promo-card-divider {
+  border-top: 1px dashed var(--cust-border-strong);
+  padding-top: 10px;
+}
+.wallet-balance-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.wallet-balance-icon-badge {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--cust-mint-bg);
+  border: 1px solid var(--cust-mint-border);
+  color: var(--cust-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* /* ===== Customer Wallet & Top-up Approval Flow ===== */ */
+.wallet-overview-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.9fr) minmax(0, 1.3fr);
+  gap: 20px;
+  align-items: stretch;
+}
+.wallet-balance-card {
+  background: linear-gradient(145deg, #f0fdfa 0%, #ffffff 70%);
+  border-color: var(--cust-mint-border);
+  justify-content: space-between;
+}
+.wallet-balance-amount {
+  margin-top: 8px;
+  font-size: 2rem;
+  font-weight: 800;
+  color: var(--cust-primary);
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.wallet-balance-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.84rem;
+  color: var(--cust-muted);
+  padding-top: 12px;
+  border-top: 1px dashed var(--cust-mint-border);
+}
+.wallet-pending-hint {
+  color: var(--cust-primary);
+  font-weight: 600;
+}
+.topup-preset-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.topup-preset-chip {
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--cust-border);
+  background: var(--cust-subtle);
+  color: var(--cust-ink);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.topup-preset-chip:hover:not(:disabled) {
+  background: var(--cust-mint-bg);
+  border-color: var(--cust-primary);
+  color: var(--cust-primary);
+}
+.topup-preset-chip.active {
+  background: var(--cust-mint-soft);
+  border-color: var(--cust-primary);
+  color: #115e59;
+}
+.topup-preset-chip:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.wallet-tx-amount {
+  font-size: 1.05rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.wallet-tx-amount.is-credit {
+  color: #059669;
+}
+.wallet-tx-amount.is-debit {
+  color: #dc2626;
+}
+.promo-code-chip {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--cust-mint-soft);
+  color: #115e59;
+  font-weight: 800;
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+}
+
+/* /* ===== Review Stars, FAQ Accordion & Chatbot ===== */ */
+.rating-stars-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rating-star-btn {
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--cust-border);
+  background: var(--cust-subtle);
+  color: var(--cust-muted);
+  font-weight: 600;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.rating-star-btn.active {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}

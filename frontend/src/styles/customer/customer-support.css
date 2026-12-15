@@ -40,3 +40,147 @@
 .rent-steps li.is-active { background: var(--primary); border-color: var(--primary-dark); color: var(--on-primary); }
 @media (max-width: 520px) { .rent-steps li { font-size: .6875rem; padding: 8px 4px; } }
 
+
+/* ===== Ported from develop customer.css (merge Phase 3, T4) ===== */
+.faq-layout-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(300px, 0.9fr);
+  gap: 20px;
+  align-items: start;
+}
+.faq-accordion-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.faq-accordion-item {
+  border: 1px solid var(--cust-border);
+  border-radius: var(--cust-radius-md);
+  background: #ffffff;
+  overflow: hidden;
+}
+.faq-accordion-item.is-open {
+  border-color: var(--cust-mint-border);
+  background: #f8fffe;
+}
+.faq-accordion-trigger {
+  width: 100%;
+  padding: 14px 16px;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  font-weight: 700;
+  font-size: 0.95rem;
+  color: var(--cust-ink);
+  cursor: pointer;
+}
+.faq-accordion-trigger:hover {
+  background: var(--cust-mint-bg);
+}
+.faq-accordion-icon {
+  font-size: 1.2rem;
+  color: var(--cust-primary);
+  flex-shrink: 0;
+}
+.faq-accordion-body {
+  padding: 0 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: var(--cust-body);
+}
+.faq-sources-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.faq-source-link {
+  border: 1px solid var(--cust-mint-border);
+  background: var(--cust-mint-bg);
+  color: #115e59;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.faq-source-link:hover {
+  background: var(--cust-mint-soft);
+}
+.faq-source-pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 16px;
+  border-radius: var(--cust-radius-md);
+  background: var(--cust-subtle);
+  border: 1px solid var(--cust-border);
+  color: var(--cust-ink);
+}
+.faq-chat-log {
+  min-height: 200px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 14px;
+  border-radius: var(--cust-radius-md);
+  border: 1px solid var(--cust-border);
+  background: var(--cust-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.faq-chat-bubble {
+  padding: 10px 14px;
+  border-radius: var(--cust-radius-md);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  max-width: 92%;
+}
+.faq-chat-bubble.is-user {
+  align-self: flex-end;
+  background: var(--cust-primary);
+  color: #ffffff;
+}
+.faq-chat-bubble.is-bot {
+  align-self: flex-start;
+  background: #ffffff;
+  border: 1px solid var(--cust-border);
+  color: var(--cust-ink);
+}
+.faq-chat-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ticket-description-box {
+  padding: 16px 18px;
+  border-radius: var(--cust-radius-sm);
+  background: var(--cust-subtle);
+  border: 1px solid var(--cust-border);
+  color: var(--cust-body);
+  line-height: 1.6;
+  max-width: 76ch;
+}
+.faq-accordion-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--cust-primary);
+  flex-shrink: 0;
+  transition: transform 0.16s ease;
+}
+.faq-accordion-item.is-open .faq-accordion-icon {
+  transform: rotate(180deg);
+}

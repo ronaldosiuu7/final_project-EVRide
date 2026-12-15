@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user, require_role
 from app.core.responses import make_list_response, make_response
+from app.core.validation import PageQuery, PathID, SafeAPIRoute
 from app.database import get_db
 from app.models import FileAttachment, StoredFile, User, UserDocument
 from app.schemas.document import (
@@ -18,13 +21,64 @@ from app.schemas.document import (
     VerifyDocumentRequest,
 )
 
-router = APIRouter(tags=["Documents"])
+router = APIRouter(tags=["Documents"], route_class=SafeAPIRoute)
+ALLOWED_DOCUMENT_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
+LOCAL_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+MIN_BIRTH_DATE = date(1900, 1, 1)
+
+
+def _validate_verification_dates(
+    *,
+    document_type: str,
+    verified_birth_date: date | None,
+    expires_on: date | None,
+    local_today: date,
+) -> None:
+    if document_type == "CCCD":
+        if verified_birth_date is None or expires_on is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "code": "VALIDATION_ERROR",
+                    "message": "Duyệt CCCD cần có verified_birth_date và expires_on.",
+                },
+            )
+    if verified_birth_date is not None:
+        if verified_birth_date > local_today or verified_birth_date < MIN_BIRTH_DATE:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "code": "VALIDATION_ERROR",
+                    "message": "Ngày sinh xác minh không hợp lệ (không được ở tương lai).",
+                },
+            )
+    if expires_on is not None:
+        if expires_on < local_today:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "code": "VALIDATION_ERROR",
+                    "message": "Không thể duyệt giấy tờ đã hết hạn.",
+                },
+            )
+    if (
+        verified_birth_date is not None
+        and expires_on is not None
+        and expires_on <= verified_birth_date
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "VALIDATION_ERROR",
+                "message": "Ngày hết hạn giấy tờ phải sau ngày sinh.",
+            },
+        )
 
 
 # ── Khách xem giấy tờ của mình ───────────────────────────
 @router.get("/users/me/documents")
 def list_my_documents(
-    page: int = Query(1, ge=1),
+    page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -67,9 +121,35 @@ def create_document(
     - Gắn file với giấy tờ bằng FileAttachment (USER_DOCUMENT_FRONT, USER_DOCUMENT_BACK)
       trong cùng một transaction.
     """
-    # 1. Kiểm tra file ảnh mặt trước (bắt buộc)
-    front_file = db.get(StoredFile, body.front_file_id)
-    if front_file is None or front_file.status != "READY":
+    if body.front_file_id == body.back_file_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "VALIDATION_ERROR",
+                "message": "Ảnh mặt trước và mặt sau phải là hai tệp khác nhau.",
+            },
+        )
+
+    # Khóa các bản ghi StoredFile theo thứ tự ID tăng dần để tránh race condition khi đính kèm.
+    file_ids = sorted((body.front_file_id, body.back_file_id))
+    locked_files = {
+        stored.id: stored
+        for stored in db.scalars(
+            select(StoredFile)
+            .where(StoredFile.id.in_(file_ids))
+            .order_by(StoredFile.id)
+            .with_for_update()
+        ).all()
+    }
+
+    # 1. Kiểm tra file ảnh mặt trước (bắt buộc, đúng chủ sở hữu và định dạng ảnh)
+    front_file = locked_files.get(body.front_file_id)
+    if (
+        front_file is None
+        or front_file.status != "READY"
+        or front_file.uploaded_by != current_user.id
+        or front_file.content_type not in ALLOWED_DOCUMENT_IMAGE_TYPES
+    ):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={
@@ -78,14 +158,34 @@ def create_document(
             },
         )
 
-    # 2. Kiểm tra file ảnh mặt sau (bắt buộc)
-    back_file = db.get(StoredFile, body.back_file_id)
-    if back_file is None or back_file.status != "READY":
+    # 2. Kiểm tra file ảnh mặt sau (bắt buộc, đúng chủ sở hữu và định dạng ảnh)
+    back_file = locked_files.get(body.back_file_id)
+    if (
+        back_file is None
+        or back_file.status != "READY"
+        or back_file.uploaded_by != current_user.id
+        or back_file.content_type not in ALLOWED_DOCUMENT_IMAGE_TYPES
+    ):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={
                 "code": "VALIDATION_ERROR",
                 "message": "Ảnh mặt sau (back_file_id) không hợp lệ hoặc chưa sẵn sàng.",
+            },
+        )
+
+    # 2b. Đảm bảo hai file chưa được gắn vào bất kỳ tài nguyên nào khác
+    already_attached = db.scalar(
+        select(FileAttachment.file_id)
+        .where(FileAttachment.file_id.in_(file_ids))
+        .limit(1)
+    )
+    if already_attached is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "FILE_ALREADY_ATTACHED",
+                "message": "Ảnh đã được gắn vào tài nguyên khác.",
             },
         )
 
@@ -99,27 +199,37 @@ def create_document(
         verified_status="PENDING",
     )
     db.add(doc)
-    db.flush()  # Lấy doc.id
+    try:
+        db.flush()  # Lấy doc.id
 
-    # 4. Tạo FileAttachment cho mặt trước
-    front_att = FileAttachment(
-        file_id=front_file.id,
-        user_document_id=doc.id,
-        purpose="USER_DOCUMENT_FRONT",
-        attached_by=current_user.id,
-    )
-    db.add(front_att)
+        # 4. Tạo FileAttachment cho mặt trước
+        front_att = FileAttachment(
+            file_id=front_file.id,
+            user_document_id=doc.id,
+            purpose="USER_DOCUMENT_FRONT",
+            attached_by=current_user.id,
+        )
+        db.add(front_att)
 
-    # 5. Tạo FileAttachment cho mặt sau
-    back_att = FileAttachment(
-        file_id=back_file.id,
-        user_document_id=doc.id,
-        purpose="USER_DOCUMENT_BACK",
-        attached_by=current_user.id,
-    )
-    db.add(back_att)
+        # 5. Tạo FileAttachment cho mặt sau
+        back_att = FileAttachment(
+            file_id=back_file.id,
+            user_document_id=doc.id,
+            purpose="USER_DOCUMENT_BACK",
+            attached_by=current_user.id,
+        )
+        db.add(back_att)
 
-    db.commit()
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "FILE_ALREADY_ATTACHED",
+                "message": "Ảnh đã được gắn vào tài nguyên khác.",
+            },
+        ) from exc
     db.refresh(doc)
     return make_response(DocumentOut.from_model(doc).model_dump())
 
@@ -127,7 +237,7 @@ def create_document(
 # ── Duyệt / Từ chối giấy tờ (S/M) ───────────────────────
 @router.patch("/user-documents/{doc_id}/verification")
 def verify_document(
-    doc_id: int,
+    doc_id: PathID,
     body: VerifyDocumentRequest,
     current_user: User = Depends(require_role("STAFF", "MANAGER")),
     db: Session = Depends(get_db),
@@ -137,7 +247,11 @@ def verify_document(
     - Không được tự duyệt giấy tờ của chính mình.
     - Khi duyệt CCCD: bắt buộc có verified_birth_date và expires_on.
     """
-    doc = db.get(UserDocument, doc_id)
+    doc = db.scalar(
+        select(UserDocument)
+        .where(UserDocument.id == doc_id)
+        .with_for_update()
+    )
     if doc is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -167,18 +281,29 @@ def verify_document(
     now = datetime.now(timezone.utc)
 
     if body.verified_status == "VERIFIED":
-        # Duyệt CCCD phải có ngày sinh và hạn
+        local_today = now.astimezone(LOCAL_TZ).date()
+        # Kết hợp giá trị trong request với giá trị đã lưu trong DB để kiểm tra ngày thực tế sẽ lưu.
         if doc.document_type == "CCCD":
-            if body.verified_birth_date is None or body.expires_on is None:
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail={
-                        "code": "VALIDATION_ERROR",
-                        "message": "Duyệt CCCD cần có verified_birth_date và expires_on.",
-                    },
-                )
-            doc.verified_birth_date = body.verified_birth_date
-            doc.expires_on = body.expires_on
+            effective_birth_date = body.verified_birth_date
+            effective_expires_on = body.expires_on
+        else:
+            effective_birth_date = (
+                body.verified_birth_date
+                if body.verified_birth_date is not None
+                else doc.verified_birth_date
+            )
+            effective_expires_on = (
+                body.expires_on if body.expires_on is not None else doc.expires_on
+            )
+
+        _validate_verification_dates(
+            document_type=doc.document_type,
+            verified_birth_date=effective_birth_date,
+            expires_on=effective_expires_on,
+            local_today=local_today,
+        )
+        doc.verified_birth_date = effective_birth_date
+        doc.expires_on = effective_expires_on
 
         doc.verified_status = "VERIFIED"
         doc.verified_by = current_user.id
@@ -196,7 +321,7 @@ def verify_document(
 # ── Xem số giấy tờ đầy đủ & link tải ảnh (Owner/S/M) ────
 @router.get("/user-documents/{doc_id}/sensitive")
 def get_sensitive_document(
-    doc_id: int,
+    doc_id: PathID,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):

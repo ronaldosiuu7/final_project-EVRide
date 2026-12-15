@@ -21,10 +21,34 @@ const HistoryPage = lazy(() => import('./features/customer/HistoryPage.jsx'));
 const SupportPage = lazy(() => import('./features/customer/SupportPage.jsx'));
 const StationMapPage = lazy(() => import('./features/customer/StationMapPage.jsx'));
 const StationExplorerPage = lazy(() => import('./features/map/StationExplorerPage.jsx'));
+const LoginPage = lazy(() => import('./features/auth/LoginPage.jsx'));
+const RegisterPage = lazy(() => import('./features/auth/RegisterPage.jsx'));
 const AdminLayout = lazy(() => import('./layouts/AdminLayout.jsx'));
 const AdminDashboard = lazy(() => import('./features/admin/AdminDashboard.jsx'));
+const RevenueReportPage = lazy(() => import('./features/analytics/RevenueReportPage.jsx'));
+const OperationalAnalyticsPage = lazy(() => import('./features/analytics/OperationalAnalyticsPage.jsx'));
 const AdminVehicleList = lazy(() => import('./features/admin/AdminVehicleList.jsx'));
+const VehicleDetailPage = lazy(() => import('./features/vehicles/VehicleDetailPage.jsx'));
 const AdminStationList = lazy(() => import('./features/admin/AdminStationList.jsx'));
+const AdminPriceList = lazy(() => import('./features/prices/AdminPriceList.jsx'));
+const AdminRentalList = lazy(() => import('./features/rentals/AdminRentalList.jsx'));
+const RentalDetailPage = lazy(() => import('./features/rentals/RentalDetailPage.jsx'));
+const AdminCheckInList = lazy(() => import('./features/checkins/AdminCheckInList.jsx'));
+const AdminTicketList = lazy(() => import('./features/tickets/AdminTicketList.jsx'));
+const TicketDetailPage = lazy(() => import('./features/tickets/TicketDetailPage.jsx'));
+const AdminMaintenanceList = lazy(() => import('./features/maintenance/AdminMaintenanceList.jsx'));
+const AdminIncidentList = lazy(() => import('./features/incidents/AdminIncidentList.jsx'));
+const IncidentDetailPage = lazy(() => import('./features/incidents/IncidentDetailPage.jsx'));
+const AdminUserList = lazy(() => import('./features/users/AdminUserList.jsx'));
+const UserDetailPage = lazy(() => import('./features/users/UserDetailPage.jsx'));
+const AdminTopupList = lazy(() => import('./features/topups/AdminTopupList.jsx'));
+const AdminDocumentVerifyPage = lazy(() => import('./features/documents/AdminDocumentVerifyPage.jsx'));
+const AdminPromotionList = lazy(() => import('./features/promotions/AdminPromotionList.jsx'));
+
+// Develop gated /admin/promotions to MANAGER only (RequireRole); the single
+// lib/ RoleGuard takes a predicate instead. Top-level so the guard's effect
+// dependency stays stable across renders.
+const isManager = (user) => user?.role === 'MANAGER';
 
 function LazyRoute({ children }) {
   return <Suspense fallback={<SessionSkeleton label="Đang tải trang…" />}>{children}</Suspense>;
@@ -39,6 +63,8 @@ function App() {
         <AuthProvider>
           <Routes>
             <Route path="/" element={<LandingPage />} />
+            <Route path="/login" element={<LazyRoute><LoginPage /></LazyRoute>} />
+            <Route path="/register" element={<LazyRoute><RegisterPage /></LazyRoute>} />
             <Route path="/map" element={<LazyRoute><StationExplorerPage /></LazyRoute>} />
 
             <Route path="/app" element={(
@@ -78,8 +104,36 @@ function App() {
               ><LazyRoute><AdminLayout /></LazyRoute></RoleGuard>
             )}>
               <Route index element={<LazyRoute><AdminDashboard /></LazyRoute>} />
+              <Route path="reports" element={<LazyRoute><RevenueReportPage /></LazyRoute>} />
+              <Route path="reports/operations" element={<LazyRoute><OperationalAnalyticsPage /></LazyRoute>} />
               <Route path="vehicles" element={<LazyRoute><AdminVehicleList /></LazyRoute>} />
+              <Route path="vehicles/:vehicleId" element={<LazyRoute><VehicleDetailPage /></LazyRoute>} />
               <Route path="stations" element={<LazyRoute><AdminStationList /></LazyRoute>} />
+              <Route path="prices" element={<LazyRoute><AdminPriceList /></LazyRoute>} />
+              <Route path="rentals" element={<LazyRoute><AdminRentalList /></LazyRoute>} />
+              <Route path="rentals/:rentalId" element={<LazyRoute><RentalDetailPage /></LazyRoute>} />
+              <Route path="check-ins" element={<LazyRoute><AdminCheckInList /></LazyRoute>} />
+              <Route path="tickets" element={<LazyRoute><AdminTicketList /></LazyRoute>} />
+              <Route path="tickets/:ticketId" element={<LazyRoute><TicketDetailPage /></LazyRoute>} />
+              <Route path="maintenance" element={<LazyRoute><AdminMaintenanceList /></LazyRoute>} />
+              <Route path="incidents" element={<LazyRoute><AdminIncidentList /></LazyRoute>} />
+              <Route path="incidents/:incidentId" element={<LazyRoute><IncidentDetailPage /></LazyRoute>} />
+              <Route path="users" element={<LazyRoute><AdminUserList /></LazyRoute>} />
+              <Route path="users/:userId" element={<LazyRoute><UserDetailPage /></LazyRoute>} />
+              <Route path="topups" element={<LazyRoute><AdminTopupList /></LazyRoute>} />
+              <Route path="documents" element={<LazyRoute><AdminDocumentVerifyPage /></LazyRoute>} />
+              <Route path="promotions" element={(
+                <RoleGuard
+                  allow={isManager}
+                  forbiddenMessage="Tài khoản của bạn không có quyền truy cập khu vực quản trị."
+                  anonymousAction="login"
+                  loginMessage="Vui lòng đăng nhập tài khoản MANAGER để tiếp tục vào khu vực này."
+                  loginSuccess="Đăng nhập thành công. Đang đưa bạn vào trang quản trị đã yêu cầu."
+                  returnToPrefix="/admin"
+                  forbiddenTo="/admin/403"
+                  restoringFallback={<SessionSkeleton label="Đang tải trang…" />}
+                ><LazyRoute><AdminPromotionList /></LazyRoute></RoleGuard>
+              )} />
               <Route path="*" element={NOT_FOUND} />
             </Route>
 
@@ -88,6 +142,7 @@ function App() {
                 null and the page would be blank). */}
             <Route path="/admin/403" element={<StatusPage code="403" title="Không có quyền truy cập" text="Tài khoản của bạn không đủ quyền để mở khu vực quản trị của EVRide." />} />
             <Route path="/403" element={<StatusPage code="403" title="Không có quyền truy cập" text="Tài khoản của bạn không đủ quyền để mở khu vực khách hàng của EVRide." />} />
+            <Route path="/404" element={NOT_FOUND} />
             <Route path="*" element={NOT_FOUND} />
           </Routes>
           <AuthModal />

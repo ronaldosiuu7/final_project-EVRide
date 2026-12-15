@@ -23,7 +23,8 @@ Mã nguồn backend hiện tổ chức tại `backend/app/api/v1/`, `backend/app
   **`station → customer(users) → wallet → vehicle → rental → incident`** (khóa nhiều dòng cùng nhóm theo `id` tăng dần; chỉ khóa các tài nguyên thực sự cần cho thao tác). Sau khi giành khóa phải đọc lại dữ liệu và dùng giờ thực tế của PostgreSQL (`clock_timestamp()`) để xét hạn giữ chỗ/báo giá.
 - Mỗi thao tác nguyên tử có một chủ sở hữu transaction. Lỗi trước khi commit sẽ rollback toàn bộ thay đổi của thao tác; tiếp nhận xe trả (`initiate-return`) và quyết toán trả xe (`return`) là hai transaction độc lập theo hợp đồng API.
 - Các endpoint ghi có gắn `I` sử dụng chung bảng `idempotency_records`: gửi lại cùng `Idempotency-Key` và cùng request body sẽ replay nguyên HTTP status/payload; cùng key nhưng khác body trả `409 IDEMPOTENCY_CONFLICT`.
-- Các service `fleet.py`, `operations.py`, `promotions.py`, `files.py` chỉ sửa tài nguyên thuộc phạm vi của mình; điều chuyển xe ghi `vehicle_move_audits` trong cùng transaction với cập nhật vị trí xe.
+- Các service `fleet.py`, `operations.py`, `promotions.py`, `files.py`, `wallets.py` chỉ sửa tài nguyên thuộc phạm vi của mình; điều chuyển xe ghi `vehicle_move_audits` trong cùng transaction với cập nhật vị trí xe.
+- Luồng phê duyệt nạp ví (`wallets.py`) khóa theo thứ tự `customer (users) → wallet → wallet_topup_requests`, bảo toàn tính nguyên tử giữa cập nhật `wallets.balance`, tạo `WalletTransaction TOPUP SUCCESS`, chuyển trạng thái `APPROVED` và ghi `AuditLog`.
 
 ## 2. Ranh giới phân hệ sự cố và kiểm tra 24 giờ
 
@@ -50,6 +51,8 @@ Mã nguồn backend hiện tổ chức tại `backend/app/api/v1/`, `backend/app
 
 ## 4. Tác vụ nền (Background CLI Tasks)
 
-Backend hiện chỉ duy trì 2 tác vụ CLI chạy định kỳ từ thư mục `backend/`:
+Backend hiện duy trì 4 tác vụ CLI chạy từ thư mục `backend/`:
 1. `python -m app.cleanup_auth`: Xóa `replay_ciphertext` đã qua thời gian grace (15 giây) và dọn các phiên đăng nhập đã kết thúc (`revoked`/`expired`) quá 30 ngày.
 2. `python -m app.expire_reservations`: Quét theo lô các lượt `RESERVED` đã quá hạn `expires_at` để chuyển sang `EXPIRED` và giải phóng xe sớm (bổ trợ cho cơ chế Lazy Expiration trong từng request đặt/nhận xe).
+3. `python -m app.cleanup_idempotency`: Dọn các bản ghi `idempotency_records` đã quá hạn TTL (`expires_at`).
+4. `python -m app.sync_login_bloom`: Đồng bộ email đang hoạt động từ PostgreSQL vào Redis Bloom Filter (khi bật `REDIS_URL` cho cơ chế Login Guard).

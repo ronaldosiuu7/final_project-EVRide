@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:node": "node --test tests/*.test.mjs",
     "lint": "eslint src"
   },
   "dependencies": {
@@ -21,9 +22,11 @@
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@vitejs/plugin-react": "^4.3.1",
+    "esbuild": "^0.21.5",
     "eslint": "^10.17.0",
     "globals": "^17.15.0",
     "jsdom": "^25.0.1",
+    "react-test-renderer": "^18.3.1",
     "vite": "^5.4.0",
     "vitest": "^2.1.9"
   }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -22,6 +23,17 @@ from app.services.errors import ServiceError
 from app.services.rental_guards import vehicle_blocking_clause
 
 LOCAL_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+BATTERY_UPDATABLE_STATUSES = ("AVAILABLE", "RESERVED", "MAINTENANCE")
+STATUS_TRANSITION_SOURCES = ("AVAILABLE", "MAINTENANCE")
+
+
+def _clock(session: Session) -> datetime:
+    now = session.scalar(select(func.clock_timestamp()))
+    if now is None:
+        raise RuntimeError("The database did not return clock_timestamp().")
+    if now.tzinfo is None:
+        return now.replace(tzinfo=timezone.utc)
+    return now.astimezone(timezone.utc)
 
 
 def station_is_open(station: Station, now: datetime | None = None) -> bool:
@@ -35,12 +47,12 @@ def station_is_open(station: Station, now: datetime | None = None) -> bool:
     return local_time >= station.opens_at or local_time < station.closes_at
 
 
-def station_counts(session: Session, station_id: int) -> tuple[int, int]:
-    occupied = session.scalar(
-        select(func.count()).select_from(Vehicle).where(
-            Vehicle.current_station_id == station_id
-        )
-    ) or 0
+def station_counts_map(
+    session: Session, station_ids: Sequence[int]
+) -> dict[int, tuple[int, int]]:
+    unique_ids = list(dict.fromkeys(station_ids))
+    if not unique_ids:
+        return {}
     blocked_vehicle = (
         select(MaintenanceOrder.id)
         .where(
@@ -49,27 +61,53 @@ def station_counts(session: Session, station_id: int) -> tuple[int, int]:
         )
         .exists()
     )
-    rentable = session.scalar(
-        select(func.count()).select_from(Vehicle).where(
-            Vehicle.current_station_id == station_id,
-            Vehicle.status == "AVAILABLE",
-            Vehicle.battery_percent >= 30,
-            ~blocked_vehicle,
+    rows = session.execute(
+        select(
+            Vehicle.current_station_id,
+            func.count(Vehicle.id).label("occupied"),
+            func.count(Vehicle.id)
+            .filter(
+                Vehicle.status == "AVAILABLE",
+                Vehicle.battery_percent >= 30,
+                ~blocked_vehicle,
+            )
+            .label("rentable"),
         )
-    ) or 0
-    return occupied, rentable
+        .where(Vehicle.current_station_id.in_(unique_ids))
+        .group_by(Vehicle.current_station_id)
+    ).all()
+    counts = {station_id: (0, 0) for station_id in unique_ids}
+    for station_id, occupied, rentable in rows:
+        if station_id is not None:
+            counts[station_id] = (int(occupied or 0), int(rentable or 0))
+    return counts
+
+
+def station_counts(session: Session, station_id: int) -> tuple[int, int]:
+    return station_counts_map(session, [station_id]).get(station_id, (0, 0))
+
+
+def _free_slots_for_locked_station(session: Session, station: Station) -> int:
+    occupied, _ = station_counts(session, station.id)
+    if occupied > station.capacity:
+        raise ServiceError(
+            409,
+            "STATION_CAPACITY_INCONSISTENT",
+            "Sức chứa trạm đã vượt giới hạn.",
+        )
+    return station.capacity - occupied
 
 
 def count_free_slots(session: Session, station_id: int) -> int:
     station = session.scalar(
-        select(Station).where(Station.id == station_id).with_for_update()
+        select(Station)
+        .where(Station.id == station_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
     )
     if station is None:
         raise ServiceError(404, "NOT_FOUND", "Trạm không tồn tại.")
-    occupied, _ = station_counts(session, station_id)
-    if occupied > station.capacity:
-        raise ServiceError(409, "STATION_CAPACITY_INCONSISTENT", "Sức chứa trạm đã vượt giới hạn.")
-    return station.capacity - occupied
+    return _free_slots_for_locked_station(session, station)
 
 
 def require_no_active_rental(session: Session, vehicle_id: int) -> None:
@@ -83,20 +121,51 @@ def require_no_active_rental(session: Session, vehicle_id: int) -> None:
         raise ServiceError(409, "ACTIVE_RENTAL_EXISTS", "Xe đang có lượt thuê/giữ chỗ.")
 
 
-def create_station(session: Session, payload: dict) -> Station:
+def create_station(
+    session: Session, payload: dict, actor_id: int | None = None
+) -> Station:
     station = Station(**payload, status="ACTIVE")
     session.add(station)
     session.flush()
+    if actor_id is not None:
+        now = _clock(session)
+        session.add(
+            AuditLog(
+                actor_id=actor_id,
+                action="STATION_CREATED",
+                resource_type="stations",
+                resource_id=str(station.id),
+                before_data=None,
+                after_data={
+                    "name": station.name,
+                    "capacity": station.capacity,
+                    "status": station.status,
+                },
+                created_at=now,
+            )
+        )
+        session.flush()
     return station
 
 
-def update_station(session: Session, station_id: int, payload: dict) -> Station:
+def update_station(
+    session: Session,
+    station_id: int,
+    payload: dict,
+    actor_id: int | None = None,
+) -> Station:
     station = session.scalar(
-        select(Station).where(Station.id == station_id).with_for_update()
+        select(Station)
+        .where(Station.id == station_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
     )
     if station is None:
         raise ServiceError(404, "NOT_FOUND", "Trạm không tồn tại.")
     values = dict(payload)
+    for required_field in ("name", "address", "latitude", "longitude", "capacity", "status"):
+        if required_field in values and values[required_field] is None:
+            raise ServiceError(422, "VALIDATION_ERROR", f"Trường {required_field} không được là null.")
     if "capacity" in values:
         occupied = session.scalar(
             select(func.count()).select_from(Vehicle).where(
@@ -121,8 +190,30 @@ def update_station(session: Session, station_id: int, payload: dict) -> Station:
             raise ServiceError(
                 409, "STATION_NOT_EMPTY", "Không thể ngừng trạm còn xe hoặc lượt giữ chỗ."
             )
+    before = {
+        "name": station.name,
+        "capacity": station.capacity,
+        "status": station.status,
+    }
     for key, value in values.items():
         setattr(station, key, value)
+    if actor_id is not None and values:
+        now = _clock(session)
+        session.add(
+            AuditLog(
+                actor_id=actor_id,
+                action="STATION_UPDATED",
+                resource_type="stations",
+                resource_id=str(station.id),
+                before_data=before,
+                after_data={
+                    "name": station.name,
+                    "capacity": station.capacity,
+                    "status": station.status,
+                },
+                created_at=now,
+            )
+        )
     session.flush()
     return station
 
@@ -131,13 +222,15 @@ def create_vehicle(session: Session, payload: dict, actor_id: int) -> Vehicle:
     station = session.scalar(
         select(Station)
         .where(Station.id == payload["current_station_id"])
+        .execution_options(populate_existing=True)
         .with_for_update()
     )
-    if station is None or not station_is_open(station):
+    now = _clock(session)
+    if station is None or not station_is_open(station, now):
         raise ServiceError(409, "STATION_UNAVAILABLE", "Trạm không tồn tại hoặc đang đóng.")
-    if count_free_slots(session, station.id) <= 0:
+    if _free_slots_for_locked_station(session, station) <= 0:
         raise ServiceError(409, "STATION_FULL", "Trạm đã hết chỗ.")
-    vehicle = Vehicle(**payload, status="AVAILABLE")
+    vehicle = Vehicle(**payload, status="AVAILABLE", created_at=now)
     session.add(vehicle)
     session.flush()
     session.add(
@@ -151,24 +244,67 @@ def create_vehicle(session: Session, payload: dict, actor_id: int) -> Vehicle:
             new_extra_minute_price=vehicle.extra_minute_price,
             old_deposit_amount=None,
             new_deposit_amount=vehicle.deposit_amount,
+            created_at=now,
+        )
+    )
+    session.add(
+        AuditLog(
+            actor_id=actor_id,
+            action="VEHICLE_CREATED",
+            resource_type="vehicle",
+            resource_id=str(vehicle.id),
+            before_data=None,
+            after_data={
+                "current_station_id": str(vehicle.current_station_id),
+                "name": vehicle.name,
+                "model": vehicle.model,
+                "battery_percent": vehicle.battery_percent,
+                "status": vehicle.status,
+            },
+            created_at=now,
         )
     )
     session.flush()
     return vehicle
 
 
-def update_vehicle(session: Session, vehicle_id: int, payload: dict) -> Vehicle:
+def update_vehicle(
+    session: Session,
+    vehicle_id: int,
+    payload: dict,
+    actor_id: int | None = None,
+) -> Vehicle:
     vehicle = session.scalar(
-        select(Vehicle).where(Vehicle.id == vehicle_id).with_for_update()
+        select(Vehicle)
+        .where(Vehicle.id == vehicle_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
     )
     if vehicle is None:
         raise ServiceError(404, "NOT_FOUND", "Xe không tồn tại.")
+    for required_field in ("name", "model"):
+        if required_field in payload and payload[required_field] is None:
+            raise ServiceError(422, "VALIDATION_ERROR", f"Trường {required_field} không được là null.")
     if vehicle.status in ("STOLEN", "SUSPECTED_STOLEN"):
         raise ServiceError(409, "INVALID_VEHICLE_STATE", "Không thể sửa xe đang báo mất.")
     if payload.get("model") and payload["model"].casefold() != vehicle.model.casefold():
         require_no_active_rental(session, vehicle_id)
+    before = {"name": vehicle.name, "model": vehicle.model}
     for key, value in payload.items():
         setattr(vehicle, key, value)
+    if actor_id is not None and payload:
+        now = _clock(session)
+        session.add(
+            AuditLog(
+                actor_id=actor_id,
+                action="VEHICLE_UPDATED",
+                resource_type="vehicle",
+                resource_id=str(vehicle.id),
+                before_data=before,
+                after_data={"name": vehicle.name, "model": vehicle.model},
+                created_at=now,
+            )
+        )
     session.flush()
     return vehicle
 
@@ -176,13 +312,27 @@ def update_vehicle(session: Session, vehicle_id: int, payload: dict) -> Vehicle:
 def set_vehicle_battery(
     session: Session, vehicle_id: int, battery_percent: int, note: str, actor_id: int
 ) -> Vehicle:
+    normalized_note = note.strip()
+    if not normalized_note:
+        raise ServiceError(422, "VALIDATION_ERROR", "Ghi chú không được để trống.")
     vehicle = session.scalar(
-        select(Vehicle).where(Vehicle.id == vehicle_id).with_for_update()
+        select(Vehicle)
+        .where(Vehicle.id == vehicle_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
     )
     if vehicle is None:
         raise ServiceError(404, "NOT_FOUND", "Xe không tồn tại.")
-    if vehicle.status in ("STOLEN", "SUSPECTED_STOLEN"):
-        raise ServiceError(409, "INVALID_VEHICLE_STATE", "Không thể cập nhật pin xe đang báo mất.")
+    if (
+        vehicle.current_station_id is None
+        or vehicle.status not in BATTERY_UPDATABLE_STATUSES
+    ):
+        raise ServiceError(
+            409,
+            "INVALID_VEHICLE_STATE",
+            "Chỉ được cập nhật pin khi xe ở trạm và ở trạng thái AVAILABLE, RESERVED hoặc MAINTENANCE.",
+        )
+    now = _clock(session)
     before = {"battery_percent": vehicle.battery_percent}
     vehicle.battery_percent = battery_percent
     session.add(
@@ -192,7 +342,8 @@ def set_vehicle_battery(
             resource_type="vehicle",
             resource_id=str(vehicle.id),
             before_data=before,
-            after_data={"battery_percent": battery_percent, "note": note},
+            after_data={"battery_percent": battery_percent, "note": normalized_note},
+            created_at=now,
         )
     )
     session.flush()
@@ -202,11 +353,25 @@ def set_vehicle_battery(
 def set_vehicle_status(
     session: Session, vehicle_id: int, target_status: str, note: str, actor_id: int
 ) -> Vehicle:
+    normalized_note = note.strip()
+    if not normalized_note:
+        raise ServiceError(422, "VALIDATION_ERROR", "Ghi chú không được để trống.")
     vehicle = session.scalar(
-        select(Vehicle).where(Vehicle.id == vehicle_id).with_for_update()
+        select(Vehicle)
+        .where(Vehicle.id == vehicle_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
     )
     if vehicle is None:
         raise ServiceError(404, "NOT_FOUND", "Xe không tồn tại.")
+    if target_status not in STATUS_TRANSITION_SOURCES:
+        raise ServiceError(422, "INVALID_REQUEST", "Trạng thái đích không hợp lệ.")
+    if vehicle.status not in STATUS_TRANSITION_SOURCES:
+        raise ServiceError(
+            409,
+            "INVALID_VEHICLE_STATE",
+            "Chỉ được chuyển trạng thái giữa AVAILABLE và MAINTENANCE.",
+        )
     if (
         vehicle.status == "MAINTENANCE"
         and target_status == "AVAILABLE"
@@ -225,8 +390,6 @@ def set_vehicle_status(
             )
     if target_status == vehicle.status:
         return vehicle
-    if target_status not in ("AVAILABLE", "MAINTENANCE"):
-        raise ServiceError(422, "INVALID_REQUEST", "Trạng thái đích không hợp lệ.")
     if vehicle.current_station_id is None:
         raise ServiceError(409, "INVALID_VEHICLE_STATE", "Xe phải đang ở trạm.")
     require_no_active_rental(session, vehicle.id)
@@ -239,6 +402,7 @@ def set_vehicle_status(
         )
         if active_order is not None:
             raise ServiceError(409, "ACTIVE_MAINTENANCE_ORDER", "Xe còn phiếu bảo trì đang xử lý.")
+    now = _clock(session)
     before = {"status": vehicle.status}
     vehicle.status = target_status
     session.add(
@@ -248,7 +412,8 @@ def set_vehicle_status(
             resource_type="vehicle",
             resource_id=str(vehicle.id),
             before_data=before,
-            after_data={"status": target_status, "note": note},
+            after_data={"status": target_status, "note": normalized_note},
+            created_at=now,
         )
     )
     session.flush()
@@ -263,7 +428,9 @@ def move_vehicle(
     actor_id: int,
     idempotency_record_id: int | None = None,
 ) -> Vehicle:
-    preliminary = session.get(Vehicle, vehicle_id)
+    preliminary = session.execute(
+        select(Vehicle.id, Vehicle.current_station_id).where(Vehicle.id == vehicle_id)
+    ).one_or_none()
     if preliminary is None:
         raise ServiceError(404, "NOT_FOUND", "Xe không tồn tại.")
     if preliminary.current_station_id is None:
@@ -276,23 +443,28 @@ def move_vehicle(
         select(Station)
         .where(Station.id.in_(sorted((source_id, target_station_id))))
         .order_by(Station.id)
+        .execution_options(populate_existing=True)
         .with_for_update()
     ).all()
     stations_by_id = {station.id: station for station in stations}
     source = stations_by_id.get(source_id)
     target = stations_by_id.get(target_station_id)
-    if source is None or target is None or not station_is_open(target):
+    now = _clock(session)
+    if source is None or target is None or not station_is_open(target, now):
         raise ServiceError(409, "STATION_UNAVAILABLE", "Trạm nguồn/đích không khả dụng.")
 
     vehicle = session.scalar(
-        select(Vehicle).where(Vehicle.id == vehicle_id).with_for_update()
+        select(Vehicle)
+        .where(Vehicle.id == vehicle_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
     )
     if vehicle is None or vehicle.current_station_id != source_id:
         raise ServiceError(409, "INVALID_VEHICLE_STATE", "Vị trí xe đã thay đổi, hãy thử lại.")
     if vehicle.status in ("RESERVED", "RENTED", "RETURN_PENDING", "SUSPECTED_STOLEN", "STOLEN"):
         raise ServiceError(409, "INVALID_VEHICLE_STATE", "Không thể điều chuyển xe đang giữ/thuê.")
     require_no_active_rental(session, vehicle.id)
-    if count_free_slots(session, target.id) <= 0:
+    if _free_slots_for_locked_station(session, target) <= 0:
         raise ServiceError(409, "STATION_FULL", "Trạm đích đã hết chỗ.")
 
     vehicle.current_station_id = target.id
@@ -302,7 +474,8 @@ def move_vehicle(
         to_station_id=target.id,
         actor_id=actor_id,
         idempotency_record_id=idempotency_record_id,
-        note=note,
+        note=note.strip() if isinstance(note, str) and note.strip() else None,
+        moved_at=now,
     )
     session.add(audit)
     session.flush()
@@ -313,10 +486,14 @@ def create_price_version(
     session: Session, vehicle_id: int, prices: dict, actor_id: int
 ) -> VehiclePricingHistory:
     vehicle = session.scalar(
-        select(Vehicle).where(Vehicle.id == vehicle_id).with_for_update()
+        select(Vehicle)
+        .where(Vehicle.id == vehicle_id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
     )
     if vehicle is None:
         raise ServiceError(404, "NOT_FOUND", "Xe không tồn tại.")
+    now = _clock(session)
     last_version = session.scalar(
         select(func.max(VehiclePricingHistory.version_number)).where(
             VehiclePricingHistory.vehicle_id == vehicle.id
@@ -332,10 +509,32 @@ def create_price_version(
         new_extra_minute_price=prices["extra_minute_price"],
         old_deposit_amount=vehicle.deposit_amount,
         new_deposit_amount=prices["deposit_amount"],
+        created_at=now,
     )
     vehicle.first_30_minutes_price = prices["first_30_minutes_price"]
     vehicle.extra_minute_price = prices["extra_minute_price"]
     vehicle.deposit_amount = prices["deposit_amount"]
     session.add(row)
+    session.flush()
+    session.add(
+        AuditLog(
+            actor_id=actor_id,
+            action="VEHICLE_PRICE_UPDATED",
+            resource_type="vehicle",
+            resource_id=str(vehicle.id),
+            before_data={
+                "first_30_minutes_price": f"{row.old_first_30_minutes_price:.2f}",
+                "extra_minute_price": f"{row.old_extra_minute_price:.2f}",
+                "deposit_amount": f"{row.old_deposit_amount:.2f}",
+            },
+            after_data={
+                "version_number": row.version_number,
+                "first_30_minutes_price": f"{row.new_first_30_minutes_price:.2f}",
+                "extra_minute_price": f"{row.new_extra_minute_price:.2f}",
+                "deposit_amount": f"{row.new_deposit_amount:.2f}",
+            },
+            created_at=now,
+        )
+    )
     session.flush()
     return row

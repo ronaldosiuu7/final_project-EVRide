@@ -29,12 +29,23 @@ def expire_due_reservations() -> int:
     # 2. Mỗi lượt một transaction riêng, khóa đúng thứ tự customer → vehicle → rental
     for rental_id, customer_id, vehicle_id in candidates:
         with SessionLocal.begin() as db:
-            db.scalar(select(User).where(User.id == customer_id).with_for_update())
+            db.scalar(
+                select(User)
+                .where(User.id == customer_id)
+                .execution_options(populate_existing=True)
+                .with_for_update()
+            )
             vehicle = db.scalar(
-                select(Vehicle).where(Vehicle.id == vehicle_id).with_for_update()
+                select(Vehicle)
+                .where(Vehicle.id == vehicle_id)
+                .execution_options(populate_existing=True)
+                .with_for_update()
             )
             rental = db.scalar(
-                select(Rental).where(Rental.id == rental_id).with_for_update()
+                select(Rental)
+                .where(Rental.id == rental_id)
+                .execution_options(populate_existing=True)
+                .with_for_update()
             )
             now = db.scalar(select(func.clock_timestamp()))  # giờ thật sau khi chờ khóa
             # 3. Kiểm tra lại sau khóa: request khác có thể đã pickup/hủy

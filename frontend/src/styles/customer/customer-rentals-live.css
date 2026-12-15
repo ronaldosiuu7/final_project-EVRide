@@ -104,3 +104,189 @@
   .customer-app .rent-controls { grid-template-columns: 1fr; }
   .customer-app .rent-controls > * { min-height: 44px; width: 100%; }
 }
+
+/* ===== Ported from develop customer.css (merge Phase 3, T4) ===== */
+/* /* ===== Customer Rentals, Reservation Hold, Return Quote & Simulated GPS ===== */ */
+.rental-rules-list {
+  margin: 4px 0 0 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.rental-countdown-value {
+  display: inline-block;
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: var(--cust-primary);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.inline-filter-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.inline-filter-row .form-field {
+  min-width: 240px;
+  max-width: 340px;
+}
+.inline-filter-row .form-field label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--cust-ink);
+}
+.inline-filter-row .form-field select {
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: var(--cust-radius-sm);
+  border-color: var(--cust-border-strong);
+  font-size: 0.9rem;
+}
+
+.reservation-hold-banner {
+  padding: 16px 18px;
+  border-radius: var(--cust-radius-md);
+  background: #f0fdfa;
+  border: 1.5px solid var(--cust-mint-border);
+  color: #115e59;
+  font-size: 0.93rem;
+  line-height: 1.55;
+}
+.return-station-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+.return-station-item {
+  padding: 14px;
+  border-radius: var(--cust-radius-sm);
+  border: 1px solid var(--cust-border);
+  background: var(--cust-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.return-station-item.is-selected {
+  border-color: var(--cust-primary);
+  background: var(--cust-mint-bg);
+}
+.quote-action-bar {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.quote-result-panel {
+  padding: 18px;
+  border-radius: var(--cust-radius-md);
+  border: 1px solid var(--cust-mint-border);
+  background: #f8fffe;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.gps-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.gps-history-row {
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--cust-border);
+  background: var(--cust-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 0.88rem;
+}
+
+.quote-result-panel.is-expired-quote {
+  border-color: #fcd34d;
+  background: #fffbeb;
+}
+
+.rental-stepper {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--cust-radius-md);
+  background: var(--cust-subtle);
+  border: 1px solid var(--cust-border);
+}
+.rental-stepper-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.rental-stepper-num {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+  flex-shrink: 0;
+  background: #e2e8f0;
+  color: var(--cust-muted);
+}
+.rental-stepper-item.is-done .rental-stepper-num {
+  background: var(--cust-emerald);
+  color: #ffffff;
+}
+.rental-stepper-item.is-current .rental-stepper-num {
+  background: var(--cust-primary);
+  color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.16);
+}
+.rental-stepper-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.rental-stepper-copy strong {
+  font-size: 0.83rem;
+  color: var(--cust-ink);
+  line-height: 1.25;
+}
+.rental-stepper-item.is-upcoming .rental-stepper-copy strong {
+  color: var(--cust-muted);
+  font-weight: 600;
+}
+.rental-stepper-copy span {
+  font-size: 0.75rem;
+  color: var(--cust-muted);
+}
+.rental-countdown-track {
+  margin-top: 10px;
+  height: 7px;
+  border-radius: 999px;
+  background: #fde68a;
+  overflow: hidden;
+  max-width: 340px;
+}
+.rental-countdown-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #d97706;
+  transition: width 0.5s linear;
+}
+
+@media (max-width: 768px) {
+.rental-stepper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}

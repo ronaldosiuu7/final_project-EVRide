@@ -2,7 +2,7 @@ import hashlib
 import json
 import secrets
 from datetime import datetime, timedelta, timezone
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from cryptography.fernet import InvalidToken
 from fastapi import HTTPException
@@ -10,6 +10,8 @@ from sqlalchemy import func, select, text
 
 from app.core.auth_config import REFRESH_DAYS, GRACE_SECONDS, REPLAY_CIPHER
 from app.core.dependencies import problem
+from app.core.login_guard import DUMMY_PASSWORD_HASH, login_guard
+from app.core.rate_limit import endpoint_rate_limiter, env_int
 from app.core.security import create_access_token, hash_password, verify_password
 from app.database import SessionLocal
 from app.models import User, UserSession, RefreshToken
@@ -90,12 +92,20 @@ def grant_for(user, session, generation, raw, at):
 
 
 def login_session(email, password, user_agent=None, ip_address=None):
+    normalized_email = email.strip().lower()
+    login_guard.check_before_db(normalized_email, password, ip_address)
+
     def operation(db):
         user = db.scalar(
-            select(User).where(User.email == email.strip().lower()).with_for_update()
+            select(User).where(User.email == normalized_email).with_for_update()
             .execution_options(populate_existing=True)
         )
-        if user is None or not password_matches(password, user.password):
+        if user is None:
+            password_matches(password, DUMMY_PASSWORD_HASH)
+            login_guard.record_failed_login(normalized_email, ip_address)
+            raise problem(401, "INVALID_CREDENTIALS", "Email hoặc mật khẩu không đúng.")
+        if not password_matches(password, user.password):
+            login_guard.record_failed_login(normalized_email, ip_address)
             raise problem(401, "INVALID_CREDENTIALS", "Email hoặc mật khẩu không đúng.")
         if user.status != "ACTIVE":
             raise problem(403, "ACCOUNT_DISABLED", "Tài khoản không hoạt động.")
@@ -113,7 +123,10 @@ def login_session(email, password, user_agent=None, ip_address=None):
             created_at=at, expires_at=session.expires_at,
         ))
         return grant_for(user, session, 0, raw, at)
-    return transaction(operation)
+
+    grant = transaction(operation)
+    login_guard.record_successful_login(normalized_email, ip_address)
+    return grant
 
 
 def locate(db, sid):
@@ -210,13 +223,35 @@ def logout_session(sid, candidates):
 
 
 def change_session_password(uid, sid, current_password, new_password):
+    max_failures = env_int("CHANGE_PASSWORD_RATE_LIMIT_MAX_ATTEMPTS", 5)
+    window_seconds = env_int("CHANGE_PASSWORD_RATE_LIMIT_WINDOW_SECONDS", 60)
+    fail_subject = f"user:{uid}|sid:{sid}"
+
     def operation(db):
         user = lock_users(db, [uid]).get(uid)
         sessions = lock_sessions(db, [uid])
         current = next((s for s in sessions if s.id == sid), None)
         require_live(user, current, now())
         if not password_matches(current_password, user.password):
+            count, retry_after = endpoint_rate_limiter.record(
+                "change_password_fail", fail_subject, window_seconds=window_seconds
+            )
+            if count >= max_failures and endpoint_rate_limiter.enabled:
+                revoke(current, now(), "CHANGE_PASSWORD_BRUTE_FORCE")
+                db.commit()
+                endpoint_rate_limiter.reset("change_password_fail", fail_subject)
+                raise HTTPException(
+                    status_code=429,
+                    detail={
+                        "code": "RATE_LIMITED",
+                        "message": "Nhập sai mật khẩu hiện tại quá nhiều lần. Phiên đã bị thu hồi.",
+                    },
+                    headers={"Retry-After": str(max(1, retry_after))},
+                )
             raise problem(401, "INVALID_CREDENTIALS", "Mật khẩu hiện tại không đúng.")
+        endpoint_rate_limiter.reset("change_password_fail", fail_subject)
+        if new_password == current_password or password_matches(new_password, user.password):
+            raise problem(422, "VALIDATION_ERROR", "Mật khẩu mới phải khác mật khẩu hiện tại.")
         user.password = hash_password(new_password)
         at = now()
         for session in sessions:

@@ -642,12 +642,12 @@ def require_demo_gps():
     ).strip().lower()
 
     if not enabled or environment not in {
-        "development", "test", "demo"
+        "development", "test"
     }:
         fail(
             503,
             "FEATURE_NOT_ENABLED",
-            "GPS mô phỏng chưa được bật cho môi trường này.",
+            "Chức năng cập nhật tọa độ GPS hiện chưa được bật cho môi trường này.",
         )
 
 

@@ -129,3 +129,294 @@
 .customer-app .kyc-steps li.is-done .kyc-step-dot, .rent-steps li.is-done { background: var(--primary-soft); border-color: var(--c-line-strong); color: var(--primary-soft-ink); }
 @media (max-width: 520px) { .customer-app .kyc-steps li { font-size: .75rem; gap: 6px; } }
 
+
+/* ===== Ported from develop customer.css (merge Phase 3, T4) ===== */
+/* /* ===== Home Page: Editorial Hero, Workflow Strip & Active Trip Bar ===== */ */
+.active-rental-highlight {
+  padding: 16px 20px;
+  border-radius: var(--cust-radius-md);
+  background: var(--cust-surface);
+  border: 1px solid var(--cust-mint-border);
+  border-left: 4px solid var(--cust-primary);
+  box-shadow: var(--cust-shadow-sm);
+}
+.active-rental-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.active-rental-info {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.active-rental-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--cust-mint-bg);
+  color: var(--cust-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.customer-hero-banner {
+  background: var(--cust-surface);
+  border: 1px solid var(--cust-border);
+  border-radius: var(--cust-radius-lg);
+  padding: 36px 40px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(320px, 0.95fr);
+  align-items: center;
+  gap: 36px;
+  box-shadow: var(--cust-shadow-sm);
+}
+.customer-hero-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--cust-mint-bg);
+  border: 1px solid var(--cust-mint-border);
+  color: var(--cust-primary);
+  font-size: 0.78rem;
+  font-weight: 700;
+  margin-bottom: 14px;
+}
+.customer-hero-banner h1 {
+  font-size: 2.05rem;
+  font-weight: 800;
+  color: var(--cust-ink);
+  line-height: 1.22;
+  letter-spacing: -0.025em;
+  margin-bottom: 12px;
+  max-width: 24ch;
+}
+.customer-hero-desc {
+  font-size: 0.98rem;
+  color: var(--cust-body);
+  line-height: 1.6;
+  margin-bottom: 22px;
+  max-width: 58ch;
+}
+.customer-hero-search {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  max-width: 580px;
+  margin-bottom: 14px;
+}
+.customer-search-input-wrap {
+  position: relative;
+  flex: 1 1 260px;
+  display: flex;
+  align-items: center;
+}
+.customer-search-icon {
+  position: absolute;
+  left: 13px;
+  color: var(--cust-muted);
+  pointer-events: none;
+  display: inline-flex;
+}
+.customer-hero-search input {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 14px 10px 40px;
+  border-radius: var(--cust-radius-sm);
+  border: 1px solid var(--cust-border-strong);
+  background: var(--cust-subtle);
+  font: inherit;
+  font-size: 0.94rem;
+  color: var(--cust-ink);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.customer-hero-search input:focus {
+  background: var(--cust-surface);
+  border-color: var(--cust-primary);
+}
+.customer-hero-search .btn {
+  min-height: 46px;
+  padding-inline: 20px;
+  flex-shrink: 0;
+}
+.customer-hero-quick-links {
+  display: flex;
+  align-items: center;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+  color: var(--cust-muted);
+}
+.customer-quick-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--cust-border);
+  background: var(--cust-subtle);
+  color: var(--cust-body);
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+.customer-quick-pill:hover {
+  border-color: var(--cust-primary);
+  background: var(--cust-mint-bg);
+  color: var(--cust-primary-hover);
+  text-decoration: none;
+}
+.customer-hero-showcase {
+  background: linear-gradient(160deg, #f0fdfa 0%, #f8fafc 100%);
+  border: 1px solid #d1fae5;
+  border-radius: var(--cust-radius-md);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.customer-hero-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid #d1fae5;
+}
+.customer-hero-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.customer-hero-fact dt {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--cust-muted);
+}
+.customer-hero-fact dd {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--cust-ink);
+}
+/* /* Dải quy trình 3 bước (Architectural Strip — không lặp lại khối card giống trạm) */ */
+.customer-workflow-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  border-top: 1px solid var(--cust-border);
+  border-bottom: 1px solid var(--cust-border);
+  padding: 20px 0;
+}
+/* /* ===== Home Page: Editorial Hero, Workflow Strip & Active Trip Bar ===== */ */
+.customer-workflow-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 4px 22px;
+  border-right: 1px solid var(--cust-border);
+}
+.customer-workflow-step:first-child {
+  padding-left: 0;
+}
+.customer-workflow-step:last-child {
+  padding-right: 0;
+  border-right: none;
+}
+.customer-workflow-num {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--cust-mint-bg);
+  border: 1px solid var(--cust-mint-border);
+  color: var(--cust-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  font-weight: 800;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.customer-workflow-body h3 {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--cust-ink);
+  margin-bottom: 3px;
+}
+.customer-workflow-body p {
+  font-size: 0.85rem;
+  color: var(--cust-muted);
+  line-height: 1.5;
+}
+.customer-workflow-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--cust-primary);
+}
+.customer-section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.customer-section-head h2 {
+  font-size: 1.35rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: var(--cust-ink);
+}
+
+.customer-hero-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+@media (max-width: 960px) {
+.customer-hero-banner {
+    grid-template-columns: 1fr;
+    padding: 28px 24px;
+    gap: 24px;
+  }
+.customer-workflow-strip {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+.customer-workflow-step {
+    padding: 0 0 14px;
+    border-right: none;
+    border-bottom: 1px solid var(--cust-border);
+  }
+.customer-workflow-step:last-child {
+    padding-bottom: 0;
+    border-bottom: none;
+  }
+}
+
+@media (max-width: 768px) {
+.customer-hero-banner {
+    padding: 22px 18px;
+  }
+.customer-hero-banner h1 {
+    font-size: 1.55rem;
+  }
+.customer-hero-search {
+    flex-direction: column;
+  }
+}
