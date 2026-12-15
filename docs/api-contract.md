@@ -1,6 +1,6 @@
 # EVRide V1 — Hợp đồng API
 
-Ngày soạn: **21/10/2026**. Cập nhật đồng bộ backend: **25/11/2026** theo [v1-decisions.md](v1-decisions.md).
+Ngày soạn: **21/10/2026**. Cập nhật đồng bộ backend: **15/12/2026** (sau PR #47, #48) theo [v1-decisions.md](v1-decisions.md).
 Base URL: `/api/v1` (`backend/app/api/v1/`). Định dạng: JSON, UTF-8.
 
 Tài liệu này là nguồn hợp đồng API chính của EVRide V1, đối chiếu cùng [Thiết kế database](database.md), [Phạm vi nghiệp vụ](requirements.md), [Kiến trúc hệ thống](architecture.md) và [Đặc tả báo cáo](dac_ta_quan_tri_bao_cao.md).
@@ -87,7 +87,7 @@ Giá, cọc, điều kiện CCCD/tuổi, ngưỡng pin và quy trình trả xe �
 
 ID và tiền luôn được serialize thành JSON string; enum viết hoa; timestamp API là RFC 3339 UTC; ngày báo cáo/UI diễn giải theo `Asia/Ho_Chi_Minh`. Không dùng HTTP 402 cho lỗi số dư: thiếu số dư trả `409 INSUFFICIENT_BALANCE` theo envelope lỗi chung.
 
-Body phải là object. Từ chối trường không được khai báo bằng `422`; không cho phép client đặt `id`, `created_at`, chủ sở hữu hoặc trạng thái nghiệp vụ trực tiếp. PATCH: trường bị bỏ qua giữ nguyên; `null` chỉ hợp lệ với trường nullable. Chuỗi bắt buộc phải có nội dung sau trim. Giới hạn mặc định cho note/comment/description là 2.000 ký tự, email 100, tên người/xe 100, tên trạm 120, tiêu đề sự cố 200. Mật khẩu không trim.
+Body phải là object (trần JSON body **1 MiB** qua `SafeAPIRoute`, vượt trả `413 PAYLOAD_TOO_LARGE`). Mọi path/query/JSON chứa ký tự NUL (`\x00`/`%00`) bị từ chối `422` (`NullByteGuardMiddleware`). Mọi path/query/body ID nằm trong `1..9223372036854775807` (`MAX_BIGINT`). Từ chối trường không được khai báo bằng `422`; không cho phép client đặt `id`, `created_at`, chủ sở hữu hoặc trạng thái nghiệp vụ trực tiếp. PATCH: trường bị bỏ qua giữ nguyên; `null` chỉ hợp lệ với trường nullable. Chuỗi bắt buộc phải có nội dung sau trim. Giới hạn mặc định cho note/comment/description là 2.000 ký tự, email 100, tên người/xe 100, tên trạm 120, tiêu đề sự cố 200. Mật khẩu không trim.
 
 ### 2.2. Response
 
@@ -103,7 +103,7 @@ Response một đối tượng:
 }
 ```
 
-Danh sách dùng `page` mặc định 1, `page_size` mặc định 20, tối đa 100; giá trị không hợp lệ trả 422. Sắp mặc định `created_at DESC, id DESC`; tài nguyên không có `created_at` dùng `id DESC`. Chỉ hỗ trợ bộ lọc/sort nêu tại từng endpoint.
+Danh sách dùng `page` mặc định 1 (tối đa `2147483647`), `page_size` mặc định 20 (tối đa `100`); giá trị không hợp lệ trả `422`. Sắp mặc định `created_at DESC, id DESC`; tài nguyên không có `created_at` dùng `id DESC`. Chỉ hỗ trợ bộ lọc/sort nêu tại từng endpoint (`q`/`model` có giới hạn độ dài, bộ lọc enum như `role`/`status` ở `GET /users` trả `422` nếu không hợp lệ).
 
 ```json
 {
@@ -147,12 +147,12 @@ Frontend xử lý theo `error.code`, không so sánh `message`. Không trả sta
 | 409 | `EMAIL_EXISTS`, `VEHICLE_UNAVAILABLE`, `STATION_FULL`, `STATION_UNAVAILABLE`, `REFRESH_RETRY_UNAVAILABLE` | Xung đột tài nguyên hoặc không thể replay kết quả refresh cũ trong grace |
 | 409 | `RESERVATION_EXPIRED`, `INVALID_RENTAL_STATE`, `PICKUP_STATION_MISMATCH` | Sai trạng thái hoặc hết hạn |
 | 409 | `WALLET_UNAVAILABLE`, `INSUFFICIENT_BALANCE`, `PROMOTION_INVALID`, `PROMOTION_EXHAUSTED`, `ALREADY_REVIEWED` | Điều kiện nghiệp vụ không đáp ứng hoặc đã hết lượt dùng |
-| 409 | `IDEMPOTENCY_CONFLICT`, `IDEMPOTENCY_IN_PROGRESS`, `STALE_QUOTE`, `INVALID_STATE_TRANSITION` | Request lặp khác nội dung, đang xử lý hoặc dữ liệu đã thay đổi |
+| 409 | `IDEMPOTENCY_CONFLICT`, `IDEMPOTENCY_IN_PROGRESS`, `STALE_QUOTE`, `INVALID_STATE_TRANSITION`, `FILE_ALREADY_ATTACHED` | Request lặp khác nội dung, đang xử lý, dữ liệu đã thay đổi hoặc tệp đã được gắn cho tài nguyên khác |
 | 409 | `ACTIVE_RENTAL_EXISTS`, `DAILY_CANCELLATION_LIMIT_REACHED` | Đã có chuyến chưa giải quyết hoặc đã đủ 3 lượt hủy/hết hạn trong ngày |
-| 413 | `FILE_TOO_LARGE` | File upload vượt 10 MiB |
-| 415 | `UNSUPPORTED_MEDIA_TYPE` | File không phải JPEG/PNG/WebP |
-| 422 | `VALIDATION_ERROR` | Sai kiểu/enum, thiếu trường, số âm, trường lạ; details.fields là mảng `{field, message}` |
-| 429 | `RATE_LIMITED` | Vượt giới hạn; kèm `Retry-After` |
+| 413 | `FILE_TOO_LARGE`, `PAYLOAD_TOO_LARGE` | File upload vượt 10 MiB (hoặc 10 MiB + 256 KiB multipart) hoặc JSON body vượt 1 MiB |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | File không phải ảnh tĩnh JPEG/PNG/WebP hợp lệ (hoặc sai `Content-Type` yêu cầu) |
+| 422 | `VALIDATION_ERROR` | Sai kiểu/enum, thiếu trường, ký tự NUL, số âm/vượt `MAX_BIGINT`, trường lạ; details.fields là mảng `{field, message}` |
+| 429 | `RATE_LIMITED` | Vượt giới hạn tần suất (login, register, refresh, change-password, upload, analytics, chatbot); kèm `Retry-After` (được expose qua CORS) |
 | 503 | `POLICY_NOT_CONFIGURED`, `FEATURE_NOT_ENABLED`, `DEPENDENCY_UNAVAILABLE` | Chính sách/tích hợp chưa sẵn sàng |
 | 500 | `INTERNAL_ERROR` | Lỗi bất ngờ; trả request_id để tra cứu |
 
@@ -163,12 +163,14 @@ Frontend xử lý theo `error.code`, không so sánh `message`. Không trả sta
 - **Grace Replay & Reuse Detection:** Mỗi lần refresh thành công đánh dấu `used_at` cho token cũ, tạo token `generation + 1` và kéo dài hạn phiên/token mới thành `now + 30 ngày` (rolling, không có absolute lifetime). Trong thời gian ân hạn `REFRESH_GRACE_SECONDS` (mặc định 15 giây tính từ `used_at` đầu tiên), nếu client retry cùng token vừa dùng và token kế tiếp vẫn chưa dùng/còn hạn, server giải mã `replay_ciphertext` (Fernet) trong chính dòng `refresh_tokens` đó để trả lại nguyên kết quả mà không xoay vòng tiếp hay kéo dài grace. Ngoài grace, việc gửi lại token đã dùng bị coi là reuse (`401 REFRESH_REUSED`) và thu hồi nguyên tử phiên đó (`revoke_reason = "REFRESH_REUSE"`).
 - **Thu hồi phiên (Revocation):**
   - `POST /auth/logout` thu hồi phiên hiện tại (`LOGOUT`) và xóa các cookie của phiên đó trong request.
-  - `POST /users/me/change-password` và `PATCH /users/{id}` khi chuyển trạng thái tài khoản khỏi `ACTIVE` thu hồi **mọi phiên** của tài khoản trong cùng transaction. Mở khóa lại tài khoản không hồi sinh phiên đã thu hồi.
+  - `POST /users/me/change-password` và `PATCH /users/{id}` khi chuyển trạng thái tài khoản khỏi `ACTIVE` thu hồi **mọi phiên** của tài khoản trong cùng transaction. Nhập sai `current_password` đủ ngưỡng (mặc định 5 lần/60s) tại `/users/me/change-password` tự động thu hồi phiên hiện tại (`CHANGE_PASSWORD_BRUTE_FORCE`) và trả `429 RATE_LIMITED`. Mở khóa lại tài khoản không hồi sinh phiên đã thu hồi.
   - Thứ tự kiểm tra trên protected API: `ACCOUNT_DISABLED` (403) → `SESSION_REVOKED` (401) → `SESSION_EXPIRED` (401) → `TOKEN_EXPIRED` (401). Chỉ `TOKEN_EXPIRED` mới được phép kích hoạt refresh tự động phía frontend.
-- **CSRF, CORS và phối hợp phía Frontend:**
-  - Các endpoint `/auth/login`, `/auth/refresh`, `/auth/logout` và `/users/me/change-password` bắt buộc `Origin` nằm trong allowlist `AUTH_ORIGINS` (không dùng `*`), header `X-EVRide-CSRF: 1` và `Content-Type: application/json`.
+- **CSRF, CORS, Security Headers, Rate Limiting và phối hợp phía Frontend:**
+  - Các endpoint `/auth/login`, `/auth/refresh`, `/auth/logout` và `/users/me/change-password` bắt buộc `Origin` nằm trong allowlist `AUTH_ORIGINS` (không dùng `*`), header `X-EVRide-CSRF: 1` và `Content-Type: application/json`. CORS expose header `Retry-After`.
   - `/auth/refresh` và `/auth/logout` bắt buộc header `X-Session-ID: <session_uuid>` và body `{}`.
-  - Mọi response auth và lỗi auth đều đặt `Cache-Control: no-store`.
+  - `SecurityHeadersMiddleware` gắn `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `CSP: default-src 'none'; frame-ancestors 'none'` và `HSTS` (ở `production`). Response auth & lỗi đặt `Cache-Control: no-store`; các nhóm tài nguyên nhạy cảm/xác thực (`/users`, `/user-documents`, `/wallets`, `/wallet-topup-requests`, `/rentals`, `/rental-incidents`, `/rental-check-ins`, `/support-tickets`, `/maintenance-orders`, `/promotions`, `/files`, `/analytics`, `/vehicles/{id}/move-history`) đặt `Cache-Control: private, no-store`.
+  - `TrustedHostMiddleware` lọc `Host` theo `ALLOWED_HOSTS` (bắt buộc ở `production`, cấm `*`); `/docs`, `/redoc`, `/openapi.json` tự động tắt (`404`) ở `production`.
+  - Giới hạn tần suất (`429 RATE_LIMITED` + `Retry-After`, dùng Lua nguyên tử trên Redis + fallback RAM): `/auth/login` (5 theo IP+email / 20 theo IP / 15 theo email trong 60s), `/auth/register` (10/60s theo IP), `/auth/refresh` (30/60s theo IP), `/users/me/change-password` (5/60s theo user+IP), `/files/upload` (20/60s theo user+IP), `/analytics/*` (30/60s theo user+IP), `/chatbot/messages` (30/60s theo user+IP).
   - Frontend chỉ giữ `access_token` trong bộ nhớ (RAM), chỉ lưu `session_id` và trạng thái không bí mật trong `localStorage`, đồng thời dùng Web Locks (`evride-auth`) kết hợp BroadcastChannel để điều phối liên tab.
 
 Ký hiệu quyền trong bảng endpoint:
@@ -257,15 +259,15 @@ Với `file_attachments`, `owner_id` là trường response suy ra từ đúng m
 | POST `/users` | M | `{name, email, password, role}`; role STAFF hoặc MANAGER | 201 User |
 | PATCH `/users/{id}` | M | `{name?, status?, role?}` | User |
 
-Đăng ký luôn tạo CUSTOMER ACTIVE và ví ACTIVE số dư `"0.00"` trong cùng giao dịch. Email chuẩn hóa trim/lowercase và unique; trùng trả 409. Đề xuất mật khẩu 12–128 ký tự, lưu hash, login lỗi không tiết lộ email có tồn tại. Thay mật khẩu cần mật khẩu hiện tại, cập nhật mật khẩu và thu hồi toàn bộ phiên (`user_sessions`) của tài khoản trong cùng một transaction (`PASSWORD_CHANGED`); sau đó frontend gọi `/auth/logout` để dọn cookie ở đường dẫn `/api/v1/auth` rồi yêu cầu đăng nhập lại. Khi MANAGER khóa tài khoản (`status != "ACTIVE"`), toàn bộ phiên của tài khoản bị thu hồi nguyên tử (`ACCOUNT_DISABLED`).
+Đăng ký luôn tạo CUSTOMER ACTIVE và ví ACTIVE số dư `"0.00"` trong cùng giao dịch. Email chuẩn hóa trim/lowercase và unique; trùng trả 409 (`EMAIL_EXISTS`, bắt cả race condition `IntegrityError`). Mật khẩu mới (trên `register`, `change-password`, `POST /users`) bắt buộc 12–128 ký tự, **≤ 72 byte UTF-8** (giới hạn `bcrypt`), không chỉ gồm khoảng trắng, có ≥ 4 ký tự phân biệt và không nằm trong danh sách mật khẩu yếu phổ biến; mật khẩu đăng nhập/`current_password` tối đa 128 ký tự; login lỗi không tiết lộ email có tồn tại. Thay mật khẩu cần mật khẩu hiện tại, bắt buộc `new_password != current_password` (`422`), cập nhật mật khẩu và thu hồi toàn bộ phiên (`user_sessions`) của tài khoản trong cùng một transaction (`PASSWORD_CHANGED`); nhập sai `current_password` đủ ngưỡng tự thu hồi phiên hiện tại (`CHANGE_PASSWORD_BRUTE_FORCE`); sau khi đổi thành công frontend gọi `/auth/logout` để dọn cookie ở đường dẫn `/api/v1/auth` rồi yêu cầu đăng nhập lại. Khi MANAGER khóa tài khoản (`status != "ACTIVE"`), toàn bộ phiên của tài khoản bị thu hồi nguyên tử (`ACCOUNT_DISABLED`).
 
 M không tự khóa/hạ quyền tài khoản MANAGER cuối cùng; không đổi CUSTOMER thành nhân viên bằng PATCH để tránh nhập nhằng quyền sở hữu dữ liệu. Tạo nhân viên dùng POST `/users`. Không có DELETE tài khoản trong V1.
 
-Giấy tờ chỉ nhận loại CCCD/PASSPORT/DRIVER_LICENSE. `front_file_id` và `back_file_id` phải trỏ tới file READY do luồng upload của hệ thống cấp; không nhận URL tùy ý để backend tải về. Endpoint sensitive trả URL tải ký ngắn hạn, không cache, ghi audit truy cập; các API danh sách không trả ảnh hoặc số đầy đủ. S/M không tự duyệt giấy tờ của mình. Nộp lại giấy tờ tạo bản PENDING mới, không sửa bằng chứng đã duyệt.
+Giấy tờ chỉ nhận loại CCCD/PASSPORT/DRIVER_LICENSE. `front_file_id` và `back_file_id` phải là **2 ID khác nhau**, cùng trỏ tới file ảnh `READY` thuộc chính người dùng đang đăng nhập (`uploaded_by == current_user.id`) và chưa đính kèm cho tài nguyên nào khác (`409 FILE_ALREADY_ATTACHED`); không nhận URL tùy ý để backend tải về. Endpoint `/sensitive` trả đường dẫn tải có xác thực `/api/v1/files/{id}/download` kèm `Cache-Control: private, no-store` (chưa trả presigned URL và chưa ghi `AuditLog` khi đọc ở bản hiện tại); các API danh sách không trả ảnh hoặc số đầy đủ. S/M không tự duyệt giấy tờ của mình. Nộp lại giấy tờ tạo bản PENDING mới, không sửa bằng chứng đã duyệt.
 
-Khi POST giấy tờ, backend gắn các file đã upload với tài liệu mới bằng `USER_DOCUMENT_FRONT`/`USER_DOCUMENT_BACK` trong cùng transaction; client không gửi URL file hoặc ID tài liệu do mình chọn.
+Khi POST giấy tờ, backend khóa các bản ghi `StoredFile` theo thứ tự ID tăng dần rồi gắn với tài liệu mới bằng `USER_DOCUMENT_FRONT`/`USER_DOCUMENT_BACK` trong cùng transaction; client không gửi URL file hoặc ID tài liệu do mình chọn.
 
-Các trường ngày sinh/hạn giấy tờ đầu vào là thông tin khai báo; chỉ dùng ngày sinh và hạn CCCD đã được S/M xác minh để xét thuê. Xác minh CCCD thành VERIFIED bắt buộc có `verified_birth_date` và `expires_on`; server ghi `verified_by`, `verified_at`. Đề xuất endpoint kỹ thuật bổ sung: POST `/user-documents/{id}/revoke` (S/M, I), body `{reason}`, trả Document; lưu `revoked_at`, người thu hồi/lý do trong audit, không xóa lịch sử. Không tự xác minh/thu hồi hồ sơ của mình.
+Các trường ngày sinh/hạn giấy tờ đầu vào là thông tin khai báo; chỉ dùng ngày sinh và hạn CCCD đã được S/M xác minh để xét thuê. Xác minh CCCD thành VERIFIED bắt buộc có `verified_birth_date` (trong khoảng `1900-01-01` đến hôm nay theo giờ Việt Nam) và `expires_on` (`>= hôm nay` và `> verified_birth_date`); server ghi `verified_by`, `verified_at`. Đề xuất endpoint kỹ thuật bổ sung: POST `/user-documents/{id}/revoke` (S/M, I), body `{reason}`, trả Document; lưu `revoked_at`, người thu hồi/lý do trong audit, không xóa lịch sử. Không tự xác minh/thu hồi hồ sơ của mình.
 
 CCCD hợp lệ khi VERIFIED, chưa thu hồi và ngày hiện tại tại Asia/Ho_Chi_Minh không sau expires_on. Khách đủ 16 tuổi ở cả ngày giữ và ngày nhận. Không bắt buộc GPLX/PASSPORT; bản CCCD VERIFIED cũ còn hạn vẫn có hiệu lực khi nộp bản mới PENDING. Đây là chính sách demo, không phải kết luận pháp lý về mọi loại xe máy điện.
 
@@ -316,7 +318,7 @@ Vehicle có trường `model` để chỉ mẫu xe; không có trường `type`.
 - Bảng giá được quản lý **theo từng xe**. `POST /vehicles` tạo phiên bản giá đầu tiên; `POST /prices` thêm phiên bản tiếp theo, không sửa/xóa phiên bản cũ. Trong một transaction, khóa xe, ghi `vehicle_pricing_history` với version tăng đơn điệu và giá/cọc cũ-mới, cập nhật giá hiện tại trên `vehicles`, rồi trả version mới. Snapshot của rental hiện có không thay đổi.
 - `GET /prices` mặc định trả phiên bản mới nhất của mỗi xe; khi có `vehicle_id`, trả lịch sử xe đó theo `version_number DESC`. Trang lịch sử là append-only, thứ tự phụ khi cần là `id DESC`. Giá/cọc là chuỗi tiền; ID là chuỗi.
 - Quyền mọi trạm của STAFF không bỏ qua việc điều chuyển: khóa trạm nguồn/đích theo ID tăng dần, sau đó khóa xe; kiểm tra status, capacity và quan hệ rental trước ghi. Cập nhật `vehicles.current_station_id` và append `vehicle_move_audits` cùng transaction. Ghi station nguồn/đích, actor, thời điểm server, note và idempotency record. Replay cùng key không tạo audit thứ hai.
-- Upload chỉ nhận JPEG/PNG/WebP tối đa 10 MiB/file. Ở bản triển khai cục bộ hiện tại (`POST /files/upload`), backend đọc nội dung, tính SHA-256, lưu vào `backend/uploads/` và tạo `StoredFile` ở trạng thái `READY`. Ở bản mở rộng object storage (`upload-intents` / `complete`), client dùng URL ký ngắn hạn.
+- Upload chỉ nhận **ảnh tĩnh** JPEG/PNG/WebP tối đa 10 MiB/file (`UploadSizeLimitMiddleware` chặn sớm request vượt `10 MiB + 256 KiB` multipart; đọc stream từng chunk 1 MiB). Backend kiểm tra trước header nhị phân/CRC32/magic bytes khớp `Content-Type`, giải mã kiểm định bằng Pillow (`<= 8192×8192 px`, `<= 16 MP` chống decompression bomb, từ chối APNG/WebP động), chuẩn hóa `original_filename` (≤ 255 ký tự), tính SHA-256, lưu vào `backend/uploads/` (tự xóa file vật lý nếu ghi DB lỗi) và tạo `StoredFile` trạng thái `READY`. Khi tải xuống (`GET /files/{id}/download`), backend kiểm tra path containment trong `UPLOAD_DIR`, trả `FileResponse` kèm `X-Content-Type-Options: nosniff` và `Cache-Control: private, no-store`. Ở bản mở rộng object storage (`upload-intents` / `complete`), client dùng URL ký ngắn hạn.
 - `POST /files/{id}/attachments` gắn `StoredFile` ở trạng thái `READY` với tài nguyên cha trong `file_attachments`; mỗi file chỉ attach một lần. Giấy tờ eKYC (`POST /users/me/documents`) tự gắn `front_file_id`/`back_file_id` với `USER_DOCUMENT_FRONT`/`USER_DOCUMENT_BACK` trong cùng transaction.
 - `GET /files/attachments` chỉ liệt kê metadata của tệp gắn với owner được phép xem; kiểm tra quyền trên tài nguyên cha trước khi trả kết quả.
 
@@ -788,14 +790,14 @@ GPS mô phỏng đã có code operations, chỉ ghi khi DEMO_GPS_ENABLED bật v
 | GET `/rentals/{id}/gps` | Owner/S/M | `from?, to?`, phân trang | GpsPoint[] sắp recorded_at ASC, id ASC |
 | POST `/rentals/{id}/gps` | S/M, chỉ demo, I | `{latitude, longitude, recorded_at}` | 201 GpsPoint |
 | GET /faq | Public | — | Danh sách 12 câu FAQ hiện có và sources |
-| GET /faq/sources/{source_id} | Public | — | text/plain UTF-8 tài liệu thuộc allowlist, ngoại lệ envelope JSON |
+| GET /faq/sources/{source_id} | Public | — | `text/plain; charset=utf-8` nội dung chính sách công khai (`PUBLIC_POLICY_SOURCES`: `decisions`, `contract`, `overview`), ngoại lệ envelope JSON |
 | POST `/chatbot/messages` | C | `{message}` | `{reply, sources: [{title, url}], mode: "FAQ"}` |
 
 GPS demo chỉ nhận rental IN_RENT; recorded_at không trước actual_start_time hoặc vượt giờ server quá 30 giây. `latest` chọn recorded_at lớn nhất; không có point thì is_stale=true. Code cảnh báo dữ liệu cũ khi quá 60 giây; frontend hiện thời điểm cập nhật, không giả định xe đang di chuyển từ dữ liệu cũ. C không được ghi tọa độ thay cho thiết bị xe.
 
 GPS thật cần danh tính thiết bị, xác thực và chống replay riêng, chưa nằm trong hợp đồng 15 bảng. Endpoint demo tắt khi chạy thật; vượt phạm vi demo trả 503 `FEATURE_NOT_ENABLED`.
 
-Chatbot FAQ không lưu lịch sử hội thoại DB, message 1–2.000 ký tự. Code faq.py có 12 câu và allowlist nguồn nội bộ: v1-decisions, API contract, README. GET /faq trả danh sách, GET /faq/sources/{source_id} trả nguồn, POST /chatbot/messages trả đáp án khớp. Không khớp/khớp nhiều thì hướng dẫn hỏi rõ, không bịa đáp án; thiếu file nguồn trả DEPENDENCY_UNAVAILABLE. Không đặt xe, chuyển tiền hoặc quyết định trách nhiệm sự cố qua chatbot.
+Chatbot FAQ không lưu lịch sử hội thoại DB, message 1–2.000 ký tự (rate limit 30/60s theo user+IP). Code `faq.py` có 12 câu và nguồn trích dẫn công khai rút gọn `PUBLIC_POLICY_SOURCES` (`decisions`, `contract`, `overview`) nhúng trực tiếp trong mã nguồn — **không** đọc hoặc lộ tài liệu kỹ thuật nội bộ trên đĩa (`docs/`, `README.md`). `GET /faq` trả danh sách, `GET /faq/sources/{source_id}` trả nội dung `text/plain` (mã lạ trả `404 NOT_FOUND`), `POST /chatbot/messages` trả đáp án khớp. Không khớp/khớp nhiều thì hướng dẫn hỏi rõ, không bịa đáp án. Không đặt xe, chuyển tiền hoặc quyết định trách nhiệm sự cố qua chatbot.
 
 ## 11. Báo cáo
 
@@ -932,6 +934,7 @@ Migration phải bảo toàn nghĩa dữ liệu lịch sử. Nếu giá cũ chư
   - Ticket hỗ trợ, upload/download file cục bộ, đính kèm bằng chứng ticket, bảo trì dùng chung (`/maintenance-orders` với `incident_id` tùy chọn), GPS demo, đánh giá chuyến và 12 câu FAQ có nguồn.
   - Danh sách cần kiểm tra 24 giờ (`/rental-check-ins`) và phân hệ sự cố thu gọn (`rental_incidents`, `INCIDENT_PENDING`, `CLOSED_INCIDENT`, giải phóng xe độc lập công nợ khách, quyết toán thuê/hoàn cọc dư, ghi nhận bồi thường ngoài hệ thống qua `POST /compensation/external-settlement`).
   - 3 API báo cáo doanh thu và tổng hợp tài chính (`/analytics/revenue`, `/analytics/financial-summary`, `/analytics/revenue-details`).
+  - Gia cố bảo mật & Rate Limiting (PR #47, #48): kiểm định ảnh tĩnh bằng Pillow + magic bytes, streaming upload + giới hạn multipart/JSON 1 MiB, chặn NUL byte & tràn `MAX_BIGINT`/`MAX_PAGE`, kiểm tra quyền sở hữu tệp eKYC, `SecurityHeadersMiddleware`, `TrustedHostMiddleware`, tắt Swagger ở `production`, global `500 INTERNAL_ERROR` handler, `PUBLIC_POLICY_SOURCES` cho FAQ, Redis Bloom Filter + Rate Limiter nguyên tử (Lua script + fallback RAM) cho login và các endpoint nhạy cảm.
 - **Phần mở rộng / chưa triển khai ở Backend:**
   - Luồng presigned URL với object storage bên ngoài (`POST /files/upload-intents`, `POST /files/{id}/complete`) và đính kèm ảnh qua API cho mọi loại owner ngoài ticket/eKYC.
   - Tích hợp cổng thanh toán thật và thiết bị GPS phần cứng (nằm ngoài phạm vi V1 demo).

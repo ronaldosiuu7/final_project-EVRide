@@ -76,7 +76,7 @@ Quản lý phiên đăng nhập Rolling Session (mỗi lần đăng nhập tạo
 | `last_used_at` | `timestamptz` | NOT NULL (`CHECK (last_used_at >= created_at)`) |
 | `expires_at` | `timestamptz` | NOT NULL (`CHECK (expires_at > created_at)`) |
 | `revoked_at` | `timestamptz` | NULL |
-| `revoke_reason` | `varchar(40)` | NULL (`LOGOUT`, `PASSWORD_CHANGED`, `ACCOUNT_DISABLED`, `REFRESH_REUSE`) |
+| `revoke_reason` | `varchar(40)` | NULL (`LOGOUT`, `PASSWORD_CHANGED`, `ACCOUNT_DISABLED`, `REFRESH_REUSE`, `CHANGE_PASSWORD_BRUTE_FORCE`) |
 | `user_agent` | `varchar(512)` | NULL |
 | `ip_address` | `varchar(64)` | NULL |
 
