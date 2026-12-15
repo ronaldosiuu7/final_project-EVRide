@@ -24,7 +24,7 @@ function PromotionsSectionInner() {
   const promotionsQuery = useAsync(
     ({ signal }) => api.promotions(undefined, { signal }),
     [status],
-    { enabled: status === 'authenticated' },
+    { enabled: status === 'authenticated' && (user?.role === 'CUSTOMER' || user?.role === 'MANAGER') },
   );
   useEffect(() => {
     if (status !== 'authenticated') setClaimNotice(null);

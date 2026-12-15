@@ -3,7 +3,6 @@ import {
   api,
   applyUser,
   captureIdentity,
-  clearSession,
   getSnapshot,
   isSameIdentity,
   subscribe,
@@ -41,9 +40,6 @@ async function changePassword({ currentPassword, newPassword } = {}) {
     }
     return result?.data ?? { changed: true, reauthenticate: true };
   } catch (error) {
-    if (isSameIdentity(identity) && error?.status === 401 && error?.code === 'TOKEN_EXPIRED') {
-      clearSession();
-    }
     throw error;
   }
 }

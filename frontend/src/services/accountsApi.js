@@ -12,18 +12,6 @@ export function updateMyProfile(payload) {
   });
 }
 
-export function changeMyPassword(payload) {
-  return apiRequest('/users/me/change-password', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-EVRide-CSRF': '1',
-    },
-    body: payload,
-    credentials: 'include',
-  });
-}
-
 const EMPLOYEES_CACHE_TTL_MS = 60 * 1000;
 let activeEmployeesCache = null;
 

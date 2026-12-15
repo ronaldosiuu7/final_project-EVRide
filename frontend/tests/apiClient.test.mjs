@@ -370,7 +370,8 @@ test('apiClient refreshes once on TOKEN_EXPIRED for non-POST and never auto-retr
     assert.equal(seenHeaders[1].auth, 'Bearer fresh_jwt_gen_1');
 
     // POST is never blind-retried after TOKEN_EXPIRED: no refresh, one attempt,
-    // and the matching session is cleared locally.
+    // and the (non-terminal) token is retained — only TERMINAL_AUTH_ERROR_CODES
+    // in src/lib/transport.js clear the session (TOKEN_EXPIRED is not one).
     grantExpired();
     refreshCalls = 0;
     seenHeaders.length = 0;
@@ -388,9 +389,10 @@ test('apiClient refreshes once on TOKEN_EXPIRED for non-POST and never auto-retr
     assert.equal(seenHeaders.length, 1);
     assert.equal(seenHeaders[0].idem, 'idem-topup-token-expired-0001');
     assert.equal(seenHeaders[0].auth, 'Bearer expired_jwt');
-    assert.equal(getAccessToken(), null);
+    assert.equal(getAccessToken(), 'expired_jwt');
 
-    // If retry STILL returns TOKEN_EXPIRED, must stop after 1 retry (no infinite loop) and clear the session
+    // If retry STILL returns TOKEN_EXPIRED, must stop after 1 retry (no infinite
+    // loop); TOKEN_EXPIRED is non-terminal, so the refreshed token is retained.
     grantExpired();
     refreshCalls = 0;
 
@@ -399,7 +401,7 @@ test('apiClient refreshes once on TOKEN_EXPIRED for non-POST and never auto-retr
       (err) => err instanceof ApiError && err.code === 'TOKEN_EXPIRED'
     );
     assert.equal(refreshCalls, 1);
-    assert.equal(getAccessToken(), null);
+    assert.equal(getAccessToken(), 'fresh_jwt_gen_1');
 
     // Non-recoverable 401 SESSION_REVOKED must NOT trigger a refresh
     grantExpired();

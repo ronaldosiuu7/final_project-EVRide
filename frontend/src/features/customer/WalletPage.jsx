@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { api } from '../../lib/api.js';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { api, captureIdentity, isSameIdentity } from '../../lib/api.js';
 import { useAsync } from '../../lib/useAsync.js';
 import { useSubmit } from '../../lib/useSubmit.js';
 import { invalidateForEvent, useWallet, useWalletTransactions } from '../../lib/customerResources.js';
@@ -39,6 +39,7 @@ export default function WalletPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [voucherOpen, setVoucherOpen] = useState(false);
+  const identityRef = useRef(null);
 
   // Overview's "Áp dụng mã ưu đãi" deep-links here via #vouchers.
   useEffect(() => {
@@ -82,7 +83,13 @@ export default function WalletPage() {
   }, [tx, search]);
 
   const topUpForm = useSubmit(
-    () => api.topUpWallet({ amount: Number(amount).toFixed(2) }, { scope: 'topup:me' }),
+    async () => {
+      const data = await api.topUpWallet({ amount: Number(amount).toFixed(2) }, { scope: 'topup:me' });
+      if (!isSameIdentity(identityRef.current)) {
+        throw Object.assign(new Error('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'), { code: 'IDENTITY_CHANGED' });
+      }
+      return data;
+    },
     {
       onSuccess: (data) => {
         // Grouped event busts wallet + every transactions filter/page
@@ -91,7 +98,11 @@ export default function WalletPage() {
         setNotice({ tone: 'success', text: `Đã nạp demo ${formatMoney(data?.wallet_transaction?.amount || Number(amount).toFixed(2))}.` });
         setPage(1);
       },
-      messageForError: (error) => (error?.code === 'FEATURE_NOT_ENABLED'
+      messageForError: (error) => (!isSameIdentity(identityRef.current)
+        ? 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'
+        : error?.code === 'IDENTITY_CHANGED'
+        ? error.message
+        : error?.code === 'FEATURE_NOT_ENABLED'
         ? 'Nạp tiền demo đang bị tắt ở máy chủ. Liên hệ quản trị để bật DEMO_PAYMENTS_ENABLED.'
         : error?.message || 'Không nạp được tiền. Bấm lại để retry với cùng khóa an toàn.'),
     },
@@ -102,6 +113,7 @@ export default function WalletPage() {
       topUpForm.setFormError(error);
       return undefined;
     }
+    identityRef.current = captureIdentity();
     setNotice(null);
     return topUpForm.submit();
   };

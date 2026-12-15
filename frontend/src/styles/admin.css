@@ -71,6 +71,7 @@
 
 .admin-main {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
 }
@@ -88,6 +89,7 @@
 .admin-content {
   padding: 24px;
   flex: 1;
+  min-width: 0;
 }
 
 .admin-container .stats-grid {
@@ -121,6 +123,7 @@
   border-radius: 8px;
   border: 1px solid var(--line);
   margin-top: 16px;
+  min-width: 0;
   overflow-x: auto;
 }
 
@@ -1072,4 +1075,11 @@
 .admin-container .hbar-row {
     grid-template-columns: 120px 1fr 64px;
   }
+}
+
+@media (max-width: 480px) {
+  .admin-container .filter-fields { min-width: 0; }
+  .admin-container .filter-fields .form-field { flex: 1 1 100%; min-width: 0; }
+  .admin-container .filter-fields .form-field input,
+  .admin-container .filter-fields .form-field select { width: 100%; min-width: 0; }
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { api } from '../../lib/api.js';
+import { api, captureIdentity, isSameIdentity } from '../../lib/api.js';
 import { useSubmit } from '../../lib/useSubmit.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import StationMap from '../map/StationMap.jsx';
@@ -13,6 +13,7 @@ export default function ReturnFlow({ rental, onQuote, initialStationId = null, s
   const [selected, setSelected] = useState(null);
   const [quote, setQuote] = useState(null);
   const listRef = useRef(null);
+  const identityRef = useRef(captureIdentity());
 
   // Preselect the station confirmed in the return Alert Dialog, if any.
   useEffect(() => {
@@ -29,13 +30,23 @@ export default function ReturnFlow({ rental, onQuote, initialStationId = null, s
   };
 
   const form = useSubmit(
-    () => api.requestReturnQuote(rental.id, { return_station_id: String(selected.id) }),
+    async () => {
+      const res = await api.requestReturnQuote(rental.id, { return_station_id: String(selected.id) });
+      if (!isSameIdentity(identityRef.current)) {
+        throw Object.assign(new Error('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'), { code: 'IDENTITY_CHANGED' });
+      }
+      return res;
+    },
     {
       onSuccess: ({ data }) => {
         setQuote(data);
         onQuote?.(data);
       },
-      messageForError: (error, fields) => Object.values(fields).join(' ') || error?.message || 'Không lấy được báo giá.',
+      messageForError: (error, fields) => (!isSameIdentity(identityRef.current)
+        ? 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'
+        : error?.code === 'IDENTITY_CHANGED'
+        ? error.message
+        : Object.values(fields).join(' ') || error?.message || 'Không lấy được báo giá.'),
     },
   );
   const busy = form.busy;
@@ -43,6 +54,7 @@ export default function ReturnFlow({ rental, onQuote, initialStationId = null, s
 
   const askQuote = () => {
     if (!selected) return undefined;
+    if (!isSameIdentity(identityRef.current)) { form.setFormError('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return undefined; }
     return form.submit();
   };
 

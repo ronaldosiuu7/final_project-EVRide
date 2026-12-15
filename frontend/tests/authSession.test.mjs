@@ -7,6 +7,7 @@ import {
   resetPlatformApi,
 } from '../src/integrations/apiClient.js';
 import { api } from '../src/lib/api.js';
+import { ApiError as LibApiError } from '../src/lib/transport.js';
 import {
   applyGrant,
   clearSession,
@@ -16,7 +17,12 @@ import {
   refreshSession,
   restoreSession,
 } from '../src/lib/session.js';
-import { changeMyPassword } from '../src/services/accountsApi.js';
+// changeMyPassword was deleted from services/accountsApi.js. Its successor,
+// lib/auth.jsx changePassword, is module-private (only exposed via React
+// context in .jsx) and cannot be imported from this node .mjs harness, so
+// REGRESSION #2 exercises its delegate api.changePassword (lib/api facade,
+// same endpoint/snake_case payload) instead. The auth.jsx wrapper's own
+// success-logout / TOKEN_EXPIRED handling is NOT covered here.
 
 // integrations/authSession.js was deleted (T3 5B): session ownership now lives
 // in the lib/session singleton (wired into lib/transport via
@@ -378,7 +384,7 @@ test('reload restores session via /auth/refresh and interrupted logout stays ano
   }
 });
 
-test('concurrent 401 TOKEN_EXPIRED requests refresh ONCE; POST topup is never blind-retried and clears the matching session', async () => {
+test('concurrent 401 TOKEN_EXPIRED requests refresh ONCE; POST topup is never blind-retried and the non-terminal token is retained', async () => {
   beginTest();
   const originalFetch = globalThis.fetch;
   const storage = globalThis.localStorage;
@@ -460,8 +466,9 @@ test('concurrent 401 TOKEN_EXPIRED requests refresh ONCE; POST topup is never bl
     );
 
     // POST with 401 TOKEN_EXPIRED is never blind-retried: one attempt, no
-    // refresh, CSRF header (never X-Requested-With), and the matching session
-    // is cleared locally (apiClient fail-closed for TOKEN_EXPIRED).
+    // refresh, CSRF header (never X-Requested-With), and the session is
+    // retained — TOKEN_EXPIRED is not in TERMINAL_AUTH_ERROR_CODES
+    // (src/lib/transport.js), so only terminal codes clear it.
     clearSession(false);
     applyGrant(
       {
@@ -488,9 +495,9 @@ test('concurrent 401 TOKEN_EXPIRED requests refresh ONCE; POST topup is never bl
     assert.equal(topupAttempts[0].csrf, '1');
     assert.equal(topupAttempts[0].xrw, undefined);
     assert.equal(refreshCount, refreshCountBeforePost);
-    assert.equal(getAccessToken(), null);
-    assert.equal(getSnapshot().status, 'anonymous');
-    assert.equal(readStoredMeta(storage)?.logged_out, true);
+    assert.equal(getAccessToken(), 'expired_token_gen_0');
+    assert.equal(getSnapshot().status, 'authenticated');
+    assert.equal(readStoredMeta(storage)?.logged_out, false);
 
     // NOTE (coverage delta, product unchanged per scope): the deleted manager
     // exposed refreshAccessToken({ failedToken }) so a delayed 401 carrying an
@@ -619,7 +626,7 @@ test('REGRESSION #1: in-flight requests from Session A never refresh/retry with 
   }
 });
 
-test('REGRESSION #2: changePassword on expired token is never blind-retried (no refresh, session invalidated) and late changePassword from Session A never logs out Session B', async () => {
+test('REGRESSION #2: changePassword on expired token is never blind-retried (no refresh, non-terminal session retained) and late changePassword from Session A never logs out Session B', async () => {
   beginTest();
   const originalFetch = globalThis.fetch;
   const storage = globalThis.localStorage;
@@ -630,7 +637,8 @@ test('REGRESSION #2: changePassword on expired token is never blind-retried (no 
   });
 
   // Part A: Token expired right before changePassword (POST) -> never
-  // blind-retried: no refresh, exactly one attempt, session cleared locally.
+  // blind-retried: no refresh, exactly one attempt, and the session survives
+  // (TOKEN_EXPIRED is non-terminal; only TERMINAL_AUTH_ERROR_CODES clear it).
   let refreshedOnce = false;
   let changePasswordAttempts = 0;
   const logoutSids = [];
@@ -681,18 +689,20 @@ test('REGRESSION #2: changePassword on expired token is never blind-retried (no 
     await api.login({ email: DEMO_CUSTOMER_A.email, password: 'OldPassword123!' });
     await assert.rejects(
       () =>
-        changeMyPassword({
+        api.changePassword({
           current_password: 'OldPassword123!',
           new_password: '  NewPassword456!  ',
         }),
-      (err) => err instanceof ApiError && err.code === 'TOKEN_EXPIRED'
+      // lib/api throws transport's ApiError class, distinct from integrations'.
+      (err) =>
+        (err instanceof ApiError || err instanceof LibApiError) && err.code === 'TOKEN_EXPIRED'
     );
 
     assert.equal(refreshedOnce, false);
     assert.equal(changePasswordAttempts, 1);
     assert.deepEqual(logoutSids, []);
-    assert.equal(getSnapshot().status, 'anonymous');
-    assert.equal(getAccessToken(), null);
+    assert.equal(getSnapshot().status, 'authenticated');
+    assert.equal(getAccessToken(), 'expired_pwd_jwt_gen_0');
 
     // Part B: Slow changePassword from Session A resolves AFTER user switched to Session B.
     let resolveSlowPwdChange;
@@ -730,7 +740,7 @@ test('REGRESSION #2: changePassword on expired token is never blind-retried (no 
     };
 
     await api.login({ email: DEMO_CUSTOMER_A.email, password: '  NewPassword456!  ' });
-    const slowPwdPromise = changeMyPassword({
+    const slowPwdPromise = api.changePassword({
       current_password: '  NewPassword456!  ',
       new_password: 'AnotherPassword789!',
     });
@@ -761,7 +771,7 @@ test('REGRESSION #2: changePassword on expired token is never blind-retried (no 
   }
 });
 
-test('REGRESSION #3: refresh errors fail closed (lib/session clears the session on any refresh failure); terminal REFRESH_REUSED also wipes session', async () => {
+test('REGRESSION #3: transient refresh errors keep the session (lib/session rethrows without clearing); terminal REFRESH_REUSED also wipes session', async () => {
   beginTest();
   const originalFetch = globalThis.fetch;
   const storage = globalThis.localStorage;
@@ -833,17 +843,18 @@ test('REGRESSION #3: refresh errors fail closed (lib/session clears the session 
   };
 
   try {
-    // Aligned to actual lib/session.refreshSession(): its catch block calls
-    // clearSession() before rethrowing, so transient refresh failures fail
-    // closed instead of keeping the old session alive (old manager kept it).
-    // This is asserted as-is per scope; flagged for Master/T1 in the report.
+    // Aligned to lib/session.refreshSession(): its catch rethrows transient
+    // failures without clearing, so token/meta survive for a later retry;
+    // only TERMINAL_AUTH_ERROR_CODES (src/lib/transport.js) clear the
+    // session. This supersedes the Phase 5C-A fail-closed-on-any-error
+    // alignment for transient errors.
     //
     // NOTE: lib/transport rawRequest() applies no timeoutMs to internal
     // refresh requests (timeout coverage for public apiRequest lives in
     // apiClient.test.mjs), so the old TIMEOUT refresh scenario has no lib
-    // equivalent; NETWORK_ERROR + 503 cover transient fail-closed behavior.
+    // equivalent; NETWORK_ERROR + 503 cover transient retained-session cases.
 
-    // 1. NETWORK_ERROR during refresh -> session cleared fail-closed.
+    // 1. NETWORK_ERROR during refresh -> session kept for a later retry.
     resetExpired();
     refreshMode = 'NETWORK_ERROR';
     let resetsBefore = sessionResetCount;
@@ -851,13 +862,13 @@ test('REGRESSION #3: refresh errors fail closed (lib/session clears the session 
       () => apiRequest('/wallets/me'),
       (err) => err instanceof ApiError && err.code === 'NETWORK_ERROR'
     );
-    assert.ok(sessionResetCount > resetsBefore);
-    assert.equal(getSnapshot().status, 'anonymous');
-    assert.equal(getAccessToken(), null);
-    assert.equal(readStoredMeta(storage)?.logged_out, true);
-    assert.equal(readStoredMeta(storage)?.session_id, undefined);
+    assert.equal(sessionResetCount, resetsBefore);
+    assert.equal(getSnapshot().status, 'authenticated');
+    assert.equal(getAccessToken(), 'expired_jwt_0');
+    assert.equal(readStoredMeta(storage)?.logged_out, false);
+    assert.equal(readStoredMeta(storage)?.session_id, SESSION_UUID_A);
 
-    // 2. 503 DEPENDENCY_UNAVAILABLE during refresh -> session cleared fail-closed.
+    // 2. 503 DEPENDENCY_UNAVAILABLE during refresh -> session kept.
     resetExpired();
     refreshMode = 'SERVER_503';
     resetsBefore = sessionResetCount;
@@ -865,10 +876,10 @@ test('REGRESSION #3: refresh errors fail closed (lib/session clears the session 
       () => apiRequest('/wallets/me'),
       (err) => err instanceof ApiError && err.status === 503
     );
-    assert.ok(sessionResetCount > resetsBefore);
-    assert.equal(getSnapshot().status, 'anonymous');
-    assert.equal(getAccessToken(), null);
-    assert.equal(readStoredMeta(storage)?.logged_out, true);
+    assert.equal(sessionResetCount, resetsBefore);
+    assert.equal(getSnapshot().status, 'authenticated');
+    assert.equal(getAccessToken(), 'expired_jwt_0');
+    assert.equal(readStoredMeta(storage)?.logged_out, false);
 
     // 3. Network recovers -> a fresh session refreshes and succeeds seamlessly.
     resetExpired();

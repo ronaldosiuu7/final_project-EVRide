@@ -3,10 +3,6 @@
    Scoped to the app surfaces only — never :root. /admin receives the
    variables only (font/typography remain owned by admin.css). */
 
-/* Drop the UA 8px body margin so full-bleed surfaces (e.g. the customer
-   sidebar) sit flush against the viewport edges with no white frame. */
-body { margin: 0; }
-
 .landing, .overlay, .customer-app, .ev-map, .ev-explorer, .admin-container, .toast, .status-page, .route-loading {
   /* Palette synced to the landing hero artwork: deep navy ink, forest
      greens from the scooters/meadow, electric lime accent, pale grass tints. */

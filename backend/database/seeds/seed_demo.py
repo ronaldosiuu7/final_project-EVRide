@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
@@ -772,6 +773,13 @@ def seed_demo_data() -> None:
 
 
 def main() -> None:
+    # Chỉ chặn ở entrypoint CLI: APP_ENV=production không bao giờ được seed
+    # dữ liệu demo (tài khoản/mật khẩu demo). Các fixture importable giữ nguyên.
+    if os.getenv("APP_ENV", "").strip().lower() == "production":
+        raise SystemExit(
+            "Refusing to seed demo data: APP_ENV=production. "
+            "Demo seeding is only allowed outside production."
+        )
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--allow-demo-seed",
@@ -782,7 +790,6 @@ def main() -> None:
     _verify_database_target(arguments.allow_demo_seed)
     seed_demo_data()
     print("Demo seed complete. All records are fictional and safe to reseed.")
-    print(f"Demo login password for all fixture users: {DEMO_PASSWORD}")
 
 
 if __name__ == "__main__":

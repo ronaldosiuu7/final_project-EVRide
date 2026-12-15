@@ -4,7 +4,7 @@
 // are cleared through reset hooks so this module never imports the intent
 // store. Dependency graph: transport <- session <- idempotency <- endpoints.
 
-import { ApiError, rawRequest, registerAuthHooks } from './transport.js';
+import { ApiError, isTerminalAuthError, rawRequest, registerAuthHooks } from './transport.js';
 import { newRandomId } from './id.js';
 
 const SESSION_KEY = 'evride.session';
@@ -161,6 +161,18 @@ function resetSessionState() {
   state.status = 'anonymous';
 }
 
+// The live grant as this tab sees it right now, used when a refresh response
+// turns out to be stale: callers resume with the session that won, never with
+// the superseded grant.
+function currentGrant() {
+  if (!state.accessToken) return null;
+  return {
+    access_token: state.accessToken,
+    session_id: state.sessionId || readMeta().session_id || null,
+    user: state.user,
+  };
+}
+
 export function clearSession(broadcast = true) {
   const previousEpoch = state.epoch;
   const previousUserId = state.user?.id ?? null;
@@ -222,7 +234,7 @@ export function refreshSession() {
   refreshPromise = withAuthLock(async () => {
     // Another tab may have rotated the session while we waited for the lock.
     if (state.accessToken && state.accessToken !== tokenBeforeLock) {
-      return { access_token: state.accessToken, session_id: state.sessionId, user: state.user };
+      return currentGrant();
     }
     // Recheck fresh meta too: a broadcast may have been missed (no channel,
     // or a peer that wrote meta without this tab ever joining in time).
@@ -249,15 +261,60 @@ export function refreshSession() {
       clearSession();
       throw new ApiError(401, 'SESSION_INVALID', 'Không tìm thấy phiên đăng nhập.');
     }
+
+    // Pin the exact grant this POST is allowed to replace. A response that
+    // answers a superseded request must never overwrite a newer session.
+    const pinned = {
+      token: state.accessToken,
+      sessionId: String(sessionId),
+      epoch: state.epoch || freshMeta.epoch || null,
+    };
+
+    let result;
     try {
-      const result = await rawRequest('/auth/refresh', { method: 'POST', body: {}, csrf: true, session: true });
-      applyGrant(result.data, true);
-      if (!state.user) await syncUser();
-      return result.data;
+      result = await rawRequest('/auth/refresh', { method: 'POST', body: {}, csrf: true, session: true });
     } catch (error) {
+      // Transient failures (network, timeout, 5xx, 429, 409
+      // REFRESH_RETRY_UNAVAILABLE) keep the session and its meta for a later
+      // retry; only a terminal code may end it (and broadcast the logout).
+      if (!isTerminalAuthError(error)) throw error;
+      if (error.code === 'REFRESH_REUSED') {
+        // Reuse detection already revoked the session server-side; one
+        // csrf+session POST drops the stale refresh cookie. Best effort only:
+        // never retried, and its own failure must not mask the terminal error.
+        try {
+          await rawRequest('/auth/logout', { method: 'POST', body: {}, csrf: true, session: true });
+        } catch { /* best effort */ }
+      }
       clearSession();
       throw error;
     }
+
+    // Post-response identity check: while the POST was in flight a peer may
+    // have rotated or replaced the session, or this tab may have signed out.
+    const postMeta = readMeta();
+    const superseded = state.accessToken !== pinned.token
+      || (state.sessionId != null && String(state.sessionId) !== pinned.sessionId)
+      || (postMeta.session_id != null && String(postMeta.session_id) !== pinned.sessionId)
+      || (pinned.epoch != null && state.epoch != null && state.epoch !== pinned.epoch)
+      || (pinned.epoch != null && postMeta.epoch != null && String(postMeta.epoch) !== String(pinned.epoch));
+    if (superseded) {
+      if (postMeta.logged_out) {
+        clearSession(false);
+        throw new ApiError(401, 'SESSION_INVALID', 'Không tìm thấy phiên đăng nhập.');
+      }
+      const live = currentGrant();
+      if (live) return live;
+      throw new ApiError(401, 'SESSION_INVALID', 'Phiên đăng nhập đã thay đổi.');
+    }
+
+    if (!result?.data?.access_token) {
+      clearSession();
+      throw new ApiError(401, 'SESSION_INVALID', 'Phiên đăng nhập không hợp lệ.');
+    }
+    applyGrant(result.data, true);
+    if (!state.user) await syncUser();
+    return result.data;
   }).finally(() => { refreshPromise = null; });
   return refreshPromise;
 }
@@ -280,13 +337,25 @@ export async function restoreSession() {
   try {
     await refreshSession();
     if (state.status === 'authenticated' && !state.user) await syncUser();
-  } catch { /* clearSession already ran */ }
+  } catch (error) {
+    // A transient refresh failure must not refuse the stored session: the
+    // meta stays intact so the next request (or reload) can retry restore.
+    // Terminal errors already cleared the session inside refreshSession.
+    if (!isTerminalAuthError(error) && state.status === 'restoring') {
+      state.status = 'anonymous';
+      emit();
+    }
+  }
 }
 
 registerAuthHooks({
   getState: () => ({
     accessToken: state.accessToken,
     sessionId: state.sessionId || readMeta().session_id,
+    // Request-time identity for the transport's pre-retry recheck: a retry
+    // must run only if the same session/epoch/user is still signed in here.
+    epoch: state.epoch || readMeta().epoch || null,
+    userId: state.user?.id != null ? String(state.user.id) : null,
   }),
   refresh: refreshSession,
   clearSession,

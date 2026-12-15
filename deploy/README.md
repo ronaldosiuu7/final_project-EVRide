@@ -144,7 +144,7 @@ COPY database/migrations ./database/migrations
 RUN mkdir -p uploads && chown -R evride:evride /srv/evride
 USER evride
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--proxy-headers", "--forwarded-allow-ips", "${VM1_PRIVATE_IP}", "--no-access-log"]
 ```
 
 `backend/.dockerignore`:
@@ -163,6 +163,7 @@ Sinh 2 khóa độc lập cho `JWT_SECRET_KEY` và `REFRESH_REPLAY_KEYS`, sau đ
 ```dotenv
 APP_NAME=EVRide
 APP_ENV=production
+TRUST_PROXY_HEADERS=true
 JWT_SECRET_KEY=<chuỗi_ngẫu_nhiên_tối_thiểu_32_byte>
 JWT_ISSUER=evride-api
 JWT_AUDIENCE=evride-web
@@ -317,8 +318,20 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/thuexedien.me/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
     root /usr/share/nginx/html;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Permissions-Policy "geolocation=(), camera=(), microphone=()" always;
     location / { try_files $uri $uri/ /index.html; }
-    location = /index.html { add_header Cache-Control "no-cache"; }
+    location = /index.html {
+        add_header Cache-Control "no-cache";
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header Permissions-Policy "geolocation=(), camera=(), microphone=()" always;
+    }
 }
 
 server {

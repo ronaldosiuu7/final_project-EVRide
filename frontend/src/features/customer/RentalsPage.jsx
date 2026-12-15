@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api } from '../../lib/api.js';
+import { api, captureIdentity, isSameIdentity } from '../../lib/api.js';
 import { useSubmit } from '../../lib/useSubmit.js';
 import { invalidateForEvent, useDocuments, useInvoice, useRentals, useWallet } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
@@ -45,6 +45,7 @@ export default function RentalsPage() {
   const [confirmStationId, setConfirmStationId] = useState(null);
   const [returnStationId, setReturnStationId] = useState(null);
   const [checklist, setChecklist] = useState(RETURN_CHECKLIST_STEPS.map(() => false));
+  const identityRef = useRef(null);
 
   const rentalsQuery = useRentals();
   const rentalsList = rentalsQuery.data ?? [];
@@ -123,11 +124,13 @@ export default function RentalsPage() {
         { vehicle_id: String(targetVehicle), pickup_station_id: String(pickupStation) },
         { scope: `rental:${targetVehicle}` },
       );
+      if (!isSameIdentity(identityRef.current)) { setMessage({ text: 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.', tone: 'error' }); return; }
       invalidateForEvent('rental-created');
       setMessage({ text: 'Đã giữ xe 30 phút. Vui lòng đến trạm nhận xe.', tone: 'success' });
     },
     {
       messageForError: (error) => {
+        if (!isSameIdentity(identityRef.current)) { setMessage({ text: 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.', tone: 'error' }); return null; }
         const conflict = messageForRentalError(error);
         // Known conflicts render through `message` (they carry a follow-up
         // link); suppress the plain form error for those.
@@ -141,10 +144,13 @@ export default function RentalsPage() {
   );
   const cancelForm = useSubmit(
     async () => {
+      if (!isSameIdentity(identityRef.current)) { setMessage({ text: 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.', tone: 'error' }); return; }
       await api.cancelRental(rental.id);
+      if (!isSameIdentity(identityRef.current)) { setMessage({ text: 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.', tone: 'error' }); return; }
       setCancelOpen(false);
       invalidateForEvent('rental-cancelled');
     },
+    { messageForError: () => (!isSameIdentity(identityRef.current) ? 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.' : undefined) },
   );
   const displayMessage = message
     ?? (reserveForm.formError ? { text: reserveForm.formError, tone: 'error' }
@@ -167,6 +173,7 @@ export default function RentalsPage() {
       setMessage({ text: blocked.text, link: blocked.href, tone: 'error' });
       return undefined;
     }
+    identityRef.current = captureIdentity();
     return reserveForm.submit();
   };
 
@@ -202,12 +209,14 @@ export default function RentalsPage() {
   };
 
   const openReturnConfirm = () => {
+    identityRef.current = captureIdentity();
     setConfirmStationId(nearestReturnStations[0]?.station?.id ?? null);
     setReturnConfirmOpen(true);
   };
 
   const confirmReturnStation = () => {
     if (!confirmStation) return;
+    if (!isSameIdentity(identityRef.current)) { setMessage({ text: 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.', tone: 'error' }); return; }
     setReturnStationId(confirmStation.id);
     setReturnConfirmOpen(false);
     setReturnOpen(true);
@@ -336,7 +345,7 @@ export default function RentalsPage() {
             <button type="button" className="rent-primary" disabled title="Nhân viên tại trạm sẽ bàn giao và mở khóa xe cho bạn">
               <Icon name="key" size={16} /> Mở khóa tại trạm khi nhận xe
             </button>
-            <button type="button" className="rent-secondary" onClick={() => setCancelOpen(true)}>Hủy giữ xe</button>
+            <button type="button" className="rent-secondary" onClick={() => { identityRef.current = captureIdentity(); setCancelOpen(true); }}>Hủy giữ xe</button>
           </div>
         </section>
       )}

@@ -14,11 +14,18 @@ import {
   sanitizeErrorDetails,
 } from '../utils/errorMessages.js';
 import { recordServerTime } from '../utils/format.js';
-import { ApiError as LibApiError, transportFetch } from '../lib/transport.js';
 import {
+  ApiError as LibApiError,
+  TERMINAL_AUTH_ERROR_CODES,
+  isTerminalAuthError,
+  transportFetch,
+} from '../lib/transport.js';
+import {
+  captureIdentity,
   clearSession,
   getAccessToken as getLibAccessToken,
   getSessionContext as getLibSessionContext,
+  isSameIdentity,
   refreshSession,
 } from '../lib/session.js';
 
@@ -143,48 +150,10 @@ export function extractPagination(meta) {
   };
 }
 
-const AUTH_TERMINAL_401_CODES = new Set([
-  'UNAUTHENTICATED',
-  'SESSION_INVALID',
-  'SESSION_EXPIRED',
-  'SESSION_REVOKED',
-  'REFRESH_INVALID',
-  'REFRESH_EXPIRED',
-  'REFRESH_REUSED',
-]);
-
-/**
- * Danh sách mã lỗi xác nhận phiên hoặc tài khoản đã thực sự chấm dứt hiệu lực.
- * Các lỗi mạng (NETWORK_ERROR), timeout (REQUEST_TIMEOUT), 5xx, 429 hoặc 409 tạm thời KHÔNG nằm trong tập này.
- */
-export const TERMINAL_AUTH_ERROR_CODES = new Set([
-  ...AUTH_TERMINAL_401_CODES,
-  'ACCOUNT_DISABLED',
-  'SESSION_SELECTION_REQUIRED',
-  'TOO_MANY_AUTH_COOKIES',
-]);
-
-export function isTerminalAuthError(error) {
-  if (!error || isAbortError(error)) return false;
-  if (error.kind === 'network' || error.kind === 'timeout' || error.kind === 'server') {
-    return false;
-  }
-  const status = Number(error.status) || 0;
-  if (status === 0 || status >= 500 || status === 429) {
-    return false;
-  }
-  const code = error.code || '';
-  if (status === 401 && AUTH_TERMINAL_401_CODES.has(code)) {
-    return true;
-  }
-  if (status === 403 && code === 'ACCOUNT_DISABLED') {
-    return true;
-  }
-  if (status === 400 && (code === 'SESSION_SELECTION_REQUIRED' || code === 'TOO_MANY_AUTH_COOKIES')) {
-    return true;
-  }
-  return false;
-}
+// Terminal-session classification lives in lib/transport (single source for
+// both stacks: which backend codes prove a session/account is really gone).
+// Re-exported here so existing adapter imports keep working.
+export { TERMINAL_AUTH_ERROR_CODES, isTerminalAuthError };
 
 const AUTH_ENDPOINT_PATTERNS = [
   /^\/?(?:api\/v1\/)?auth\/(login|register|refresh|logout)(?:$|\?)/i,
@@ -209,6 +178,7 @@ function toClientApiError(error) {
   if (error instanceof LibApiError) {
     const mapped = new ApiError(error.status, error.code, error.message, {
       details: error.details || null,
+      kind: error.kind || null,
     });
     mapped.fieldErrors = error.fieldErrors || {};
     return mapped;
@@ -631,6 +601,7 @@ async function executeSingleRequest(path, options, _retriedAfterRefresh = false)
       !isAuthEndpointPath(path);
 
     if (canSilentRefresh) {
+      const identityBeforeRefresh = captureIdentity();
       let refreshedToken = null;
       try {
         // lib/session owns refresh (lock, peer adoption, stale-session checks);
@@ -643,6 +614,14 @@ async function executeSingleRequest(path, options, _retriedAfterRefresh = false)
 
       if (callerSignal?.aborted) {
         throw createCallerAbortError();
+      }
+
+      // 401 TOKEN_EXPIRED alone never ends a session. If the identity changed
+      // while refresh was in flight (logout / another account / a peer
+      // rotation this tab did not adopt), surface the original 401: never
+      // clear and never retry into the newer session.
+      if (!isSameIdentity(identityBeforeRefresh)) {
+        throw apiError;
       }
 
       // Kiểm tra lại lần nữa sau khi chờ refresh: nếu người dùng vừa logout hoặc chuyển sang phiên B thì KHÔNG retry!
@@ -661,16 +640,15 @@ async function executeSingleRequest(path, options, _retriedAfterRefresh = false)
         );
       }
 
-      if (!skipAuthCallback && doesRequestMatchActiveSession(requestAuthContext)) {
-        clearSession();
-      }
       throw apiError;
     }
 
     if (!skipAuthCallback) {
+      // Only codes that prove the session/account is gone clear the session;
+      // transient refresh/token errors (TOKEN_EXPIRED, network, timeout, 5xx,
+      // 429, 409 REFRESH_RETRY_UNAVAILABLE) leave it in place.
       const isAuthFailureOnRequest =
-        Boolean(requestAuthContext.sentToken) &&
-        ((response.status === 401 && code === 'TOKEN_EXPIRED') || isTerminalAuthError(apiError));
+        Boolean(requestAuthContext.sentToken) && isTerminalAuthError(apiError);
 
       // lib/session owns invalidation now (same matching-session guard as before).
       if (isAuthFailureOnRequest && matchesCurrentSession) {

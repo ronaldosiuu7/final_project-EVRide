@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, applyUser, getSnapshot } from './api.js';
-import { installTransport, jsonResponse, makeGrant, makeUser, resetWebStorage } from './test-utils.js';
+import { createDeferred, installTransport, jsonResponse, makeGrant, makeUser, resetWebStorage } from './test-utils.js';
 
 // Same-name fake BroadcastChannel bus: instances deliver synchronously to
 // every other instance, standing in for a peer tab. The api module keeps a
@@ -44,6 +44,7 @@ let restoreTransport;
 let nextLoginGrant = GRANT_A;
 let refreshGate = null;
 let deferredMe = null;
+let deferredTopup = null;
 let topupStatus = 500;
 
 function handler(url, init) {
@@ -67,6 +68,11 @@ function handler(url, init) {
     return jsonResponse(200, { data: auth.includes('tokB') ? USER_B : USER_A });
   }
   if (url.includes('/wallets/me/topups')) {
+    if (deferredTopup) {
+      const gate = deferredTopup;
+      deferredTopup = null;
+      return gate.promise;
+    }
     return topupStatus === 200
       ? jsonResponse(200, { data: { id: 'top1' } })
       : jsonResponse(500, { error: { code: 'SERVER_ERROR', message: 'boom' } });
@@ -103,6 +109,7 @@ beforeAll(() => {
 beforeEach(async () => {
   refreshGate = null;
   deferredMe = null;
+  deferredTopup = null;
   topupStatus = 500;
   nextLoginGrant = GRANT_A;
   await api.logout().catch(() => {});
@@ -252,6 +259,30 @@ describe('idempotency intents across identity change', () => {
     await expect(api.topUpWallet({ amount: '10.00' }, { scope: 'topup:session-test' }))
       .rejects.toMatchObject({ status: 500 });
     expect(calls.at(-1).init.headers['Idempotency-Key']).not.toBe(keyA);
+  });
+
+  it('a late success for the previous account does not clear the new account fresh intent', async () => {
+    await loginAs(GRANT_A);
+    const gateA = createDeferred();
+    deferredTopup = gateA;
+    const lateTopupA = api.topUpWallet({ amount: '10.00' }, { scope: 'topup:race-test' });
+    // Let A topup reach the deferred transport before switching accounts.
+    for (let i = 0; i < 10 && deferredTopup; i += 1) await Promise.resolve();
+
+    await loginAs(GRANT_B);
+    await expect(api.topUpWallet({ amount: '10.00' }, { scope: 'topup:race-test' }))
+      .rejects.toMatchObject({ status: 500 });
+    const keyB = calls.at(-1).init.headers['Idempotency-Key'];
+    expect(intentKeys()).toHaveLength(1);
+
+    gateA.resolve(jsonResponse(200, { data: { id: 'topA' } }));
+    await expect(lateTopupA).resolves.toEqual({ id: 'topA' });
+
+    // B retry must reuse B key: A success must not have deleted B intent.
+    expect(intentKeys()).toHaveLength(1);
+    await expect(api.topUpWallet({ amount: '10.00' }, { scope: 'topup:race-test' }))
+      .rejects.toMatchObject({ status: 500 });
+    expect(calls.at(-1).init.headers['Idempotency-Key']).toBe(keyB);
   });
 
   it('clears intents on the restore logged_out branch', async () => {

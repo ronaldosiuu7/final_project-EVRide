@@ -20,6 +20,7 @@ from app.core.rate_limit import (
     ATOMIC_INCR_EXPIRE_LUA,
     EndpointRateLimiter,
     InMemoryRateLimiter,
+    client_ip,
     enforce_user_rate_limit,
     make_ip_rate_limit_dependency,
 )
@@ -62,8 +63,9 @@ class FlakyAddRedis(FakeRedis):
 
 
 class FakeRequest:
-    def __init__(self, ip: str = "203.0.113.10") -> None:
+    def __init__(self, ip: str = "203.0.113.10", headers: dict | None = None) -> None:
         self.client = SimpleNamespace(host=ip)
+        self.headers = headers or {}
 
 
 class PT05RateLimitingTests(unittest.TestCase):
@@ -223,6 +225,51 @@ class PT05RateLimitingTests(unittest.TestCase):
                 req, 42, scope="file_upload", max_requests=2, window_seconds=60, limiter=limiter
             )
         self.assertEqual(ctx2.exception.status_code, 429)
+
+    def test_multi_dimension_user_bucket_blocks_rotating_ip(self):
+        # B-05: cùng user xoay IP vẫn bị bucket "user" chặn ở ngưỡng.
+        limiter = EndpointRateLimiter(None, enabled=True)
+        kwargs = dict(
+            scope="file_upload", max_requests=2, window_seconds=60, limiter=limiter,
+            dimensions=("pair", "user", "ip"),
+        )
+        enforce_user_rate_limit(FakeRequest("198.51.100.1"), 7, **kwargs)
+        enforce_user_rate_limit(FakeRequest("198.51.100.2"), 7, **kwargs)
+        with self.assertRaises(HTTPException) as ctx:
+            enforce_user_rate_limit(FakeRequest("198.51.100.3"), 7, **kwargs)
+        self.assertEqual(ctx.exception.status_code, 429)
+        self.assertEqual(ctx.exception.detail["code"], "RATE_LIMITED")
+        self.assertIn("Retry-After", ctx.exception.headers)
+
+    def test_multi_dimension_ip_bucket_blocks_other_users(self):
+        # B-05: nhiều user sau cùng IP vẫn bị bucket "ip" chặn ở ngưỡng.
+        limiter = EndpointRateLimiter(None, enabled=True)
+        kwargs = dict(
+            scope="analytics", max_requests=2, window_seconds=60, limiter=limiter,
+            dimensions=("pair", "user", "ip"),
+        )
+        enforce_user_rate_limit(FakeRequest("198.51.100.9"), 1, **kwargs)
+        enforce_user_rate_limit(FakeRequest("198.51.100.9"), 2, **kwargs)
+        with self.assertRaises(HTTPException) as ctx:
+            enforce_user_rate_limit(FakeRequest("198.51.100.9"), 3, **kwargs)
+        self.assertEqual(ctx.exception.status_code, 429)
+        self.assertEqual(ctx.exception.detail["code"], "RATE_LIMITED")
+
+    def test_client_ip_ignores_forwarded_for_by_default(self):
+        # B-06: mặc định (safe OFF) bỏ qua XFF, dùng socket host như trước.
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("TRUST_PROXY_HEADERS", None)
+            req = FakeRequest("10.0.0.1", headers={"x-forwarded-for": "203.0.113.99"})
+            self.assertEqual(client_ip(req), "10.0.0.1")
+
+    def test_client_ip_honors_forwarded_for_only_when_trusted(self):
+        # B-06: bật TRUST_PROXY_HEADERS=true -> lấy entry đầu của XFF; vắng mặt -> socket host.
+        with patch.dict(os.environ, {"TRUST_PROXY_HEADERS": "true"}, clear=False):
+            req = FakeRequest(
+                "10.0.0.1", headers={"x-forwarded-for": "203.0.113.99, 70.41.3.18"}
+            )
+            self.assertEqual(client_ip(req), "203.0.113.99")
+            self.assertEqual(client_ip(FakeRequest("10.0.0.2")), "10.0.0.2")
 
     def test_password_schemas_reject_oversized_input_for_login_and_change_password(self):
         huge_password = "A" * 129

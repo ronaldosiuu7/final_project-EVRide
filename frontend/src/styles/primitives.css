@@ -6,6 +6,10 @@
    (shared.jsx Pagination/StatusBadge, overlay auth form) — surface CSS
    layers (customer chunks, landing chunks) override these bases. */
 
+/* Drop the UA 8px body margin so full-bleed surfaces (e.g. the customer
+   sidebar) sit flush against the viewport edges with no white frame. */
+body { margin: 0; }
+
 /* Shared buttons — same radii, shadow and tactile response everywhere. */
 .btn, .customer-save, .wal-primary, .wal-pagination button, .hist-primary,
 .rent-primary, .rent-secondary, .rent-direction, .customer-doc-actions button,

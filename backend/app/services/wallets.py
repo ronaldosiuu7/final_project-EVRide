@@ -18,6 +18,7 @@ from app.models import (
     WalletTopupRequest,
     WalletTransaction,
 )
+from app.core.rate_limit import env_int
 from app.services.errors import ServiceError
 from app.services.payment_provider import get_payment_provider
 
@@ -300,6 +301,27 @@ def create_topup_request(
         raise ServiceError(404, "NOT_FOUND", "Ví không tồn tại.")
     if wallet.status != "ACTIVE":
         raise ServiceError(409, "WALLET_UNAVAILABLE", "Ví không ở trạng thái ACTIVE.")
+
+    # Đếm PENDING trong cùng khóa user -> wallet (FOR UPDATE ở trên) nên không
+    # có race tạo vượt trần pending khi hai request đồng thời.
+    pending_count = (
+        session.scalar(
+            select(func.count())
+            .select_from(WalletTopupRequest)
+            .where(
+                WalletTopupRequest.wallet_id == wallet.id,
+                WalletTopupRequest.status == "PENDING",
+            )
+        )
+        or 0
+    )
+    if pending_count >= env_int("WALLET_TOPUP_MAX_PENDING", 5):
+        raise ServiceError(
+            409,
+            "TOPUP_PENDING_LIMIT_EXCEEDED",
+            "Bạn đã có quá nhiều yêu cầu nạp tiền đang chờ xử lý. "
+            "Vui lòng chờ xử lý xong rồi thử lại.",
+        )
 
     now = _clock(session)
     topup_request = WalletTopupRequest(
