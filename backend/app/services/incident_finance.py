@@ -513,3 +513,12 @@ def rent_preview(db, context):
         "additional_wallet_payment": money(values["additional_payment"]),
         "deposit_remaining_held": money(values["deposit_refund"]),
     }
+
+def get_rent_preview(db, incident_id):
+    """Đọc nhất quán ước tính tiền thuê sự cố dưới khóa và luôn nhả khóa ở finally."""
+    try:
+        context = lock_context(db, incident_id)
+        return rent_preview(db, context)
+    finally:
+        # Giải phóng khóa của lần đọc nhất quán.
+        db.rollback()
