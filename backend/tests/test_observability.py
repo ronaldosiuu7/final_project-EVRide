@@ -24,6 +24,7 @@ from app.api.v1 import documents as documents_api
 from app.api.v1 import files as files_api
 from app.api.v1 import users as users_api
 from app.services import auth as auth_service
+from app.services import files as files_service
 from app.services import users as users_service
 from app.core import audit as audit_mod
 from app.core import auth_sessions as auth_sessions_mod
@@ -483,8 +484,8 @@ def test_r6_audit_actions_persisted_with_request_id(audit_db_env, monkeypatch):
     # 8. Documents & File download by staff
     fake_file_path = tmp_path / "sample.png"
     fake_file_path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
-    monkeypatch.setattr(files_api, "BACKEND_DIR", tmp_path)
-    monkeypatch.setattr(files_api, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(files_service, "BACKEND_DIR", tmp_path)
+    monkeypatch.setattr(files_service, "UPLOAD_DIR", tmp_path)
 
     with SessionFactory.begin() as db:
         cust_id = db.scalar(select(User.id).where(User.email == "cust-obs@example.com"))
