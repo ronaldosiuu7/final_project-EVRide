@@ -23,6 +23,7 @@ from app.api.v1 import auth as auth_api
 from app.api.v1 import documents as documents_api
 from app.api.v1 import files as files_api
 from app.api.v1 import users as users_api
+from app.services import auth as auth_service
 from app.services import users as users_service
 from app.core import audit as audit_mod
 from app.core import auth_sessions as auth_sessions_mod
@@ -231,7 +232,7 @@ class RequestIdAndLoggingTests(unittest.TestCase):
                 email="unit-reg@example.com",
                 password=f"Valid-{secrets.token_hex(4)}",
             )
-            with patch.object(auth_api.login_guard, "register_email"):
+            with patch.object(auth_service.login_guard, "register_email"):
                 auth_api.register(reg_body, db=db)
             added = [call.args[0] for call in db.add.call_args_list if isinstance(call.args[0], AuditLog)]
             self.assertTrue(any(e.action == "AUTH_REGISTER" and e.request_id == "req_unit_audit1" for e in added))
