@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from app.core.audit import record_audit
 from app.core.dependencies import get_current_user, require_role
 from app.core.login_guard import login_guard
 from app.core.rate_limit import enforce_user_rate_limit, env_int
@@ -20,6 +21,7 @@ from app.schemas.user import (
 )
 from app.core.auth_http import require_web_request, clear_session_cookies
 from app.core.auth_sessions import change_session_password, update_account
+from app.core.errors import ServiceError
 router = APIRouter(tags=["Users"], route_class=SafeAPIRoute)
 
 USER_ROLES = {"CUSTOMER", "STAFF", "MANAGER"}
@@ -35,12 +37,10 @@ def _validate_enum_filter(value: str | None, allowed: set[str], field: str) -> s
         return None
     normalized = value.strip().upper()
     if normalized not in allowed:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail={
-                "code": "VALIDATION_ERROR",
-                "message": f"Giá trị lọc {field} không hợp lệ.",
-            },
+        raise ServiceError(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "VALIDATION_ERROR",
+            f"Giá trị lọc {field} không hợp lệ.",
         )
     return normalized
 # ── Hồ sơ cá nhân ────────────────────────────────────────
@@ -134,9 +134,10 @@ def get_user(
     """S/M xem chi tiết một tài khoản."""
     user = db.get(User, user_id)
     if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "NOT_FOUND", "message": "Người dùng không tồn tại."},
+        raise ServiceError(
+            status.HTTP_404_NOT_FOUND,
+            "NOT_FOUND",
+            "Người dùng không tồn tại.",
         )
     return make_response(UserOut.from_model(user).model_dump())
 # ── Tạo tài khoản nhân viên (M) ──────────────────────────
@@ -150,9 +151,10 @@ def create_staff(
     email = body.email.strip().lower()
     exists = db.scalars(select(User).where(User.email == email)).first()
     if exists:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "EMAIL_EXISTS", "message": "Email đã được sử dụng."},
+        raise ServiceError(
+            status.HTTP_409_CONFLICT,
+            "EMAIL_EXISTS",
+            "Email đã được sử dụng.",
         )
     user = User(
         name=body.name.strip(),
@@ -163,13 +165,23 @@ def create_staff(
     )
     try:
         db.add(user)
+        db.flush()
+        record_audit(
+            db,
+            actor_id=current_user.id,
+            action="USER_STAFF_CREATED",
+            resource_type="USER",
+            resource_id=str(user.id) if user.id is not None else None,
+            after_data={"role": user.role, "status": user.status},
+        )
         db.commit()
     except IntegrityError as exc:
         db.rollback()
         if is_email_unique_violation(exc):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={"code": "EMAIL_EXISTS", "message": "Email đã được sử dụng."},
+            raise ServiceError(
+                status.HTTP_409_CONFLICT,
+                "EMAIL_EXISTS",
+                "Email đã được sử dụng.",
             ) from exc
         raise
     login_guard.register_email(email)

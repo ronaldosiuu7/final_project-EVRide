@@ -3,21 +3,18 @@ from typing import Annotated
 from uuid import UUID
 
 import jwt
-from fastapi import Depends, Header, HTTPException, Request
+from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.request_context import set_current_user_id
 from app.core.security import decode_access_token
 from app.database import get_db
 from app.models import User, UserSession
+from app.core.errors import ServiceError, BEARER_CHALLENGE
 
 bearer_scheme = HTTPBearer(auto_error=False)
-
-
-def problem(status: int, code: str, message: str) -> HTTPException:
-    return HTTPException(status, detail={"code": code, "message": message},
-                         headers={"WWW-Authenticate": "Bearer"} if status == 401 else None)
 
 
 def get_current_user(
@@ -26,11 +23,11 @@ def get_current_user(
     db: Session = Depends(get_db),
 ) -> User:
     if credentials is None:
-        raise problem(401, "UNAUTHENTICATED", "Thiếu access token.")
+        raise ServiceError(401, "UNAUTHENTICATED", "Thiếu access token.", headers=BEARER_CHALLENGE)
     try:
         payload = decode_access_token(credentials.credentials)
     except jwt.InvalidTokenError:
-        raise problem(401, "UNAUTHENTICATED", "Access token không hợp lệ.")
+        raise ServiceError(401, "UNAUTHENTICATED", "Access token không hợp lệ.", headers=BEARER_CHALLENGE)
     row = db.execute(
         select(User, UserSession)
         .join(UserSession, UserSession.user_id == User.id)
@@ -38,17 +35,19 @@ def get_current_user(
         .execution_options(populate_existing=True)
     ).first()
     if row is None:
-        raise problem(401, "SESSION_INVALID", "Phiên không hợp lệ.")
+        raise ServiceError(401, "SESSION_INVALID", "Phiên không hợp lệ.", headers=BEARER_CHALLENGE)
     user, session = row
     if user.status != "ACTIVE":
-        raise problem(403, "ACCOUNT_DISABLED", "Tài khoản không hoạt động.")
+        raise ServiceError(403, "ACCOUNT_DISABLED", "Tài khoản không hoạt động.")
     if session.revoked_at is not None:
-        raise problem(401, "SESSION_REVOKED", "Phiên đã thu hồi.")
+        raise ServiceError(401, "SESSION_REVOKED", "Phiên đã thu hồi.", headers=BEARER_CHALLENGE)
     if session.expires_at <= datetime.now(timezone.utc):
-        raise problem(401, "SESSION_EXPIRED", "Phiên đã hết hạn.")
+        raise ServiceError(401, "SESSION_EXPIRED", "Phiên đã hết hạn.", headers=BEARER_CHALLENGE)
     if payload["expired"]:
-        raise problem(401, "TOKEN_EXPIRED", "Access token đã hết hạn.")
+        raise ServiceError(401, "TOKEN_EXPIRED", "Access token đã hết hạn.", headers=BEARER_CHALLENGE)
     request.state.auth_sid = session.id
+    request.state.user_id = user.id
+    set_current_user_id(user.id)
     return user
 
 
@@ -65,7 +64,7 @@ def get_optional_current_user(
 def require_role(*allowed_roles: str):
     def checker(current_user: User = Depends(get_current_user)) -> User:
         if current_user.role not in allowed_roles:
-            raise problem(403, "FORBIDDEN", "Không đủ quyền.")
+            raise ServiceError(403, "FORBIDDEN", "Không đủ quyền.")
         return current_user
     return checker
 

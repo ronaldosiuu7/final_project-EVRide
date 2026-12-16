@@ -8,7 +8,7 @@ Trình duyệt (React)
         | HTTP / JSON (REST API + HttpOnly Refresh Cookie)
         v
 Middleware Bảo mật & Kiểm soát đầu vào (core/middleware.py, core/validation.py)
-  SecurityHeaders -> TrustedHost -> CORS -> UploadSizeLimit -> NullByteGuard -> SafeAPIRoute
+  RequestId -> SecurityHeaders -> TrustedHost -> CORS -> UploadSizeLimit -> NullByteGuard -> SafeAPIRoute
         |
         v
 API (FastAPI — backend/app/api/v1/) <---> Redis (Bloom Filter & Atomic Rate Limiter + RAM Fallback)
@@ -57,6 +57,7 @@ Mã nguồn backend hiện tổ chức tại `backend/app/api/v1/` (routers, kh�
   - `EndpointRateLimiter` bảo vệ các endpoint nhạy cảm (`/auth/register`, `/auth/refresh`, `/users/me/change-password`, `/files/upload`, `/analytics/*`, `/chatbot/messages`), trả `429 RATE_LIMITED` kèm `Retry-After` (được expose qua CORS). Khi Redis tạm gián đoạn, tự động chuyển sang `InMemoryRateLimiter` có giới hạn bộ nhớ (`max_keys=10_000`). Trong `APP_ENV=production`, thiếu `REDIS_URL` sẽ dừng khởi động trừ khi bật tường minh `ALLOW_IN_MEMORY_RATE_LIMIT=true`.
   - Đổi mật khẩu sai `current_password` đủ ngưỡng (mặc định 5 lần/60s) tự động thu hồi phiên hiện tại với lý do `CHANGE_PASSWORD_BRUTE_FORCE`.
 - **Chuỗi Middleware bảo mật & Kiểm soát đầu vào (`app/core/middleware.py`, `app/core/validation.py`, đăng ký tại `app/main.py`):**
+  - `RequestIdMiddleware` đặt ngoài cùng: nhận `X-Request-ID` hợp lệ (`^[A-Za-z0-9_-]{8,64}$`) hoặc sinh `req_<12 hex>`, lưu vào `ContextVar` (`app/core/request_context.py`) và `request.state.request_id`, echo lại header `X-Request-ID` (đã expose qua CORS) và ghi access log JSON không chứa query string.
   - `SecurityHeadersMiddleware` gắn `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `CSP: default-src 'none'; frame-ancestors 'none'`, `HSTS` ở `production`, và `Cache-Control: private, no-store` cho toàn bộ nhóm endpoint chứa dữ liệu người dùng/tài chính/file.
   - `TrustedHostMiddleware` kiểm tra `Host` theo `ALLOWED_HOSTS` (bắt buộc ở `production`, cấm wildcard `*`); tắt `/docs`, `/redoc`, `/openapi.json` khi `APP_ENV=production`.
   - `UploadSizeLimitMiddleware` (10 MiB + 256 KiB multipart), `NullByteGuardMiddleware` (chặn `\x00`/`%00`), `SafeAPIRoute` (trần JSON body 1 MiB, kiểm tra `MAX_BIGINT`/`MAX_PAGE`), và global `Exception` handler chuẩn hóa lỗi `500 INTERNAL_ERROR` không lộ stack trace.
@@ -69,3 +70,20 @@ Backend hiện duy trì 4 tác vụ CLI chạy từ thư mục `backend/`:
 2. `python -m app.expire_reservations`: Quét theo lô các lượt `RESERVED` đã quá hạn `expires_at` để chuyển sang `EXPIRED` và giải phóng xe sớm (bổ trợ cho cơ chế Lazy Expiration trong từng request đặt/nhận xe).
 3. `python -m app.cleanup_idempotency`: Dọn các bản ghi `idempotency_records` đã quá hạn TTL (`expires_at`).
 4. `python -m app.sync_login_bloom`: Đồng bộ email đang hoạt động từ PostgreSQL vào Redis Bloom Filter (khi bật `REDIS_URL` cho cơ chế Login Guard).
+
+## 5. Xử lý lỗi thống nhất (Error Handling)
+
+- Toàn bộ lỗi nghiệp vụ trong `services/`, `core/` và `api/v1/` đều dùng duy nhất **`ServiceError`** (`app/core/errors.py`, re-export tại `app/services/errors.py` để giữ tương thích test). Ngoại lệ duy nhất ở tầng framework là `SafeAPIRoute` (`app/core/validation.py`) và các phản hồi sớm ASGI trong `app/core/middleware.py`.
+- `ServiceError` kế thừa `fastapi.HTTPException` (hỗ trợ tham số `headers`, ví dụ `BEARER_CHALLENGE` cho `401` và `Retry-After` cho `429`), giúp tương thích ngược với code/test bắt `HTTPException` và bảo toàn hành vi `return ServiceError(...)` trong `core/auth_sessions.py` (commit thu hồi phiên trước khi raise lỗi `REFRESH_REUSED`).
+- **Quy ước bắt buộc khi dùng `ServiceError`:**
+  - Luôn đọc `.code`, `.message` hoặc `.detail`; không dùng `str(error)`.
+  - Nếu cần bắt riêng `HTTPException`, phải đặt `except ServiceError` trước vì `ServiceError` là lớp con của `HTTPException`.
+  - Handler `ServiceError` trong `app/main.py` trả nguyên `exc.headers` kèm `Cache-Control: no-store`, `Pragma: no-cache` và JSON envelope `{error: {code, message}, meta: {request_id, server_time}}`.
+
+## 6. Quan sát hệ thống, Logging & AuditLog (Observability)
+
+- **Request ID xuyên suốt:** `RequestIdMiddleware` gán một `request_id` duy nhất cho mỗi HTTP request (lưu trong `request_id_var` và `request.state.request_id`). `make_response()`, `make_list_response()`, các middleware lỗi sớm (`413`/`422`) và mọi exception handler (kể cả `500`) đều dùng chung giá trị này.
+- **Structured JSON Logging (`app/core/logging.py`):** Dùng thư viện chuẩn `logging` + `JsonFormatter` xuất 1 dòng JSON/bản ghi (`ts`, `level`, `logger`, `msg`, `request_id`, kèm `method`, `path`, `status`, `duration_ms`, `user_id` cho access log). Mức log cấu hình qua `LOG_LEVEL` (mặc định `INFO`). Hàm `redact()` che đệ quy mật khẩu, token, `Bearer ...`, `Cookie`, `document_number` và thông tin xác thực trong `REDIS_URL` trước khi ghi log hoặc lưu `AuditLog`.
+- **AuditLog đầy đủ (`app/core/audit.py`, `app/models.py`):**
+  - Cột `AuditLog.request_id` được tự động điền từ `current_request_id()` qua SQLAlchemy event `before_insert` khi còn `None` (giá trị gán tay được ưu tiên; ngoài ngữ cảnh HTTP/CLI là `NULL`; nếu dùng Core bulk `insert(AuditLog)` phải tự truyền).
+  - Các sự kiện bảo mật được ghi đầy đủ: `AUTH_LOGIN_SUCCESS`, `AUTH_LOGIN_FAILED` (ghi trên session độc lập, `actor_id = NULL`, chỉ lưu `email_hash` SHA-256 24 ký tự), `AUTH_LOGIN_LOCKED`, `AUTH_REFRESH_REUSE`, `AUTH_LOGOUT`, `AUTH_REGISTER`, `AUTH_PASSWORD_CHANGED`, `USER_STAFF_CREATED`, `USER_UPDATED`, `DOCUMENT_SENSITIVE_VIEWED`, `DOCUMENT_VERIFIED`, `DOCUMENT_REJECTED` (không lưu `document_number`) và `FILE_DOWNLOADED_BY_STAFF`.

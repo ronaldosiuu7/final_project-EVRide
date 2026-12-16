@@ -60,6 +60,7 @@ Toàn bộ cấu hình backend được nạp, ép kiểu và kiểm tra hợp l
 | --- | --- | --- |
 | `APP_NAME` | Tên ứng dụng hiển thị trên Swagger UI. | `EVRide`; mặc định trong ứng dụng cũng là `EVRide`. |
 | `APP_ENV` | Môi trường chạy (`development`, `test`, `production`). | `development` ở local; `production` bắt buộc HTTPS origin, cookie `Secure`, `ALLOWED_HOSTS`, `REDIS_URL` (hoặc `ALLOW_IN_MEMORY_RATE_LIMIT=true`), **cấm bật `DEMO_PAYMENTS_ENABLED`/`DEMO_GPS_ENABLED`**, bật `HSTS` và tắt `/docs`/`/redoc`/`/openapi.json`. |
+| `LOG_LEVEL` | Mức log JSON có cấu trúc (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`). | Mặc định `INFO`. |
 | `DB_HOST` | Địa chỉ máy chủ PostgreSQL. | `localhost` (hoặc `127.0.0.1`) nếu database chạy trên máy đang chạy backend. |
 | `DB_PORT` | Cổng PostgreSQL. | `5432`, cổng mặc định của PostgreSQL. |
 | `DB_NAME` | Tên database PostgreSQL cần kết nối. | Mặc định mẫu `evride_db`; thay bằng tên database đã tạo. |

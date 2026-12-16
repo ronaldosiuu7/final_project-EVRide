@@ -163,4 +163,4 @@ class SettingsTests(unittest.TestCase):
         settings_fields = {f.name for f in fields(Settings)}
         missing = [k for k in keys if k.lower() not in settings_fields]
         self.assertEqual(missing, [], f"Thiếu field trong Settings cho các key .env.example: {missing}")
-        self.assertEqual(len(keys), 32)
+        self.assertEqual(len(keys), 33)

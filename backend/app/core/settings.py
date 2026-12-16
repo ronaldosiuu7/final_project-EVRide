@@ -17,6 +17,7 @@ load_dotenv(BACKEND_DIR / ".env")
 
 _TRUTHY_VALUES = frozenset({"1", "true", "yes"})
 _VALID_APP_ENVS = frozenset({"development", "test", "production"})
+_VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 _WEAK_JWT_SECRETS = frozenset({
     "your-super-secret-key-change-in-production",
     "dev-secret-change-me",
@@ -139,6 +140,7 @@ class Settings:
 
     app_name: str
     app_env: str
+    log_level: str
 
     # Database
     db_host: str
@@ -213,6 +215,10 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     app_env = env_str("APP_ENV", "development", env=src)
     if app_env not in _VALID_APP_ENVS:
         raise RuntimeError("APP_ENV không hợp lệ")
+
+    log_level = env_str("LOG_LEVEL", "INFO", env=src).strip().upper() or "INFO"
+    if log_level not in _VALID_LOG_LEVELS:
+        raise RuntimeError("LOG_LEVEL không hợp lệ")
 
     # Database
     required_db_names = ("DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD")
@@ -293,6 +299,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     return Settings(
         app_name=app_name,
         app_env=app_env,
+        log_level=log_level,
         db_host=db_host,
         db_port=db_port,
         db_name=db_name,

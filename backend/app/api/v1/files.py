@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from app.core.audit import record_audit
 from app.core.dependencies import get_current_user
 from app.core.middleware import (
     MAX_FILE_SIZE,
@@ -516,6 +517,20 @@ def download_file(
             "NOT_FOUND",
             "File vật lý không tìm thấy trên hệ thống lưu trữ.",
         )
+
+    if is_staff_or_manager and not (is_uploader or is_document_owner):
+        record_audit(
+            db,
+            actor_id=current_user.id,
+            action="FILE_DOWNLOADED_BY_STAFF",
+            resource_type="STORED_FILE",
+            resource_id=str(stored_file.id),
+            after_data={
+                "uploaded_by": str(stored_file.uploaded_by),
+                "viewer_role": current_user.role,
+            },
+        )
+        db.commit()
 
     return FileResponse(
         path=file_path,

@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.audit import record_audit
 from app.core.dependencies import get_current_user, require_role
 from app.core.responses import make_list_response, make_response
 from app.core.validation import PageQuery, PathID, SafeAPIRoute
@@ -20,6 +21,7 @@ from app.schemas.document import (
     DocumentOut,
     VerifyDocumentRequest,
 )
+from app.core.errors import ServiceError
 
 router = APIRouter(tags=["Documents"], route_class=SafeAPIRoute)
 ALLOWED_DOCUMENT_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
@@ -36,42 +38,34 @@ def _validate_verification_dates(
 ) -> None:
     if document_type == "CCCD":
         if verified_birth_date is None or expires_on is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail={
-                    "code": "VALIDATION_ERROR",
-                    "message": "Duyệt CCCD cần có verified_birth_date và expires_on.",
-                },
+            raise ServiceError(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "VALIDATION_ERROR",
+                "Duyệt CCCD cần có verified_birth_date và expires_on.",
             )
     if verified_birth_date is not None:
         if verified_birth_date > local_today or verified_birth_date < MIN_BIRTH_DATE:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail={
-                    "code": "VALIDATION_ERROR",
-                    "message": "Ngày sinh xác minh không hợp lệ (không được ở tương lai).",
-                },
+            raise ServiceError(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "VALIDATION_ERROR",
+                "Ngày sinh xác minh không hợp lệ (không được ở tương lai).",
             )
     if expires_on is not None:
         if expires_on < local_today:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail={
-                    "code": "VALIDATION_ERROR",
-                    "message": "Không thể duyệt giấy tờ đã hết hạn.",
-                },
+            raise ServiceError(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "VALIDATION_ERROR",
+                "Không thể duyệt giấy tờ đã hết hạn.",
             )
     if (
         verified_birth_date is not None
         and expires_on is not None
         and expires_on <= verified_birth_date
     ):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail={
-                "code": "VALIDATION_ERROR",
-                "message": "Ngày hết hạn giấy tờ phải sau ngày sinh.",
-            },
+        raise ServiceError(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "VALIDATION_ERROR",
+            "Ngày hết hạn giấy tờ phải sau ngày sinh.",
         )
 
 
@@ -122,12 +116,10 @@ def create_document(
       trong cùng một transaction.
     """
     if body.front_file_id == body.back_file_id:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail={
-                "code": "VALIDATION_ERROR",
-                "message": "Ảnh mặt trước và mặt sau phải là hai tệp khác nhau.",
-            },
+        raise ServiceError(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "VALIDATION_ERROR",
+            "Ảnh mặt trước và mặt sau phải là hai tệp khác nhau.",
         )
 
     # Khóa các bản ghi StoredFile theo thứ tự ID tăng dần để tránh race condition khi đính kèm.
@@ -150,12 +142,10 @@ def create_document(
         or front_file.uploaded_by != current_user.id
         or front_file.content_type not in ALLOWED_DOCUMENT_IMAGE_TYPES
     ):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail={
-                "code": "VALIDATION_ERROR",
-                "message": "Ảnh mặt trước (front_file_id) không hợp lệ hoặc chưa sẵn sàng.",
-            },
+        raise ServiceError(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "VALIDATION_ERROR",
+            "Ảnh mặt trước (front_file_id) không hợp lệ hoặc chưa sẵn sàng.",
         )
 
     # 2. Kiểm tra file ảnh mặt sau (bắt buộc, đúng chủ sở hữu và định dạng ảnh)
@@ -166,12 +156,10 @@ def create_document(
         or back_file.uploaded_by != current_user.id
         or back_file.content_type not in ALLOWED_DOCUMENT_IMAGE_TYPES
     ):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail={
-                "code": "VALIDATION_ERROR",
-                "message": "Ảnh mặt sau (back_file_id) không hợp lệ hoặc chưa sẵn sàng.",
-            },
+        raise ServiceError(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "VALIDATION_ERROR",
+            "Ảnh mặt sau (back_file_id) không hợp lệ hoặc chưa sẵn sàng.",
         )
 
     # 2b. Đảm bảo hai file chưa được gắn vào bất kỳ tài nguyên nào khác
@@ -181,12 +169,10 @@ def create_document(
         .limit(1)
     )
     if already_attached is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": "FILE_ALREADY_ATTACHED",
-                "message": "Ảnh đã được gắn vào tài nguyên khác.",
-            },
+        raise ServiceError(
+            status.HTTP_409_CONFLICT,
+            "FILE_ALREADY_ATTACHED",
+            "Ảnh đã được gắn vào tài nguyên khác.",
         )
 
     # 3. Tạo UserDocument PENDING
@@ -223,12 +209,10 @@ def create_document(
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": "FILE_ALREADY_ATTACHED",
-                "message": "Ảnh đã được gắn vào tài nguyên khác.",
-            },
+        raise ServiceError(
+            status.HTTP_409_CONFLICT,
+            "FILE_ALREADY_ATTACHED",
+            "Ảnh đã được gắn vào tài nguyên khác.",
         ) from exc
     db.refresh(doc)
     return make_response(DocumentOut.from_model(doc).model_dump())
@@ -253,32 +237,30 @@ def verify_document(
         .with_for_update()
     )
     if doc is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "NOT_FOUND", "message": "Giấy tờ không tồn tại."},
+        raise ServiceError(
+            status.HTTP_404_NOT_FOUND,
+            "NOT_FOUND",
+            "Giấy tờ không tồn tại.",
         )
 
     # Chỉ duyệt/từ chối giấy tờ đang PENDING
     if doc.verified_status != "PENDING":
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": "INVALID_STATE_TRANSITION",
-                "message": f"Giấy tờ đang ở trạng thái {doc.verified_status}, không thể duyệt lại.",
-            },
+        raise ServiceError(
+            status.HTTP_409_CONFLICT,
+            "INVALID_STATE_TRANSITION",
+            f"Giấy tờ đang ở trạng thái {doc.verified_status}, không thể duyệt lại.",
         )
 
     # Không tự duyệt của mình
     if doc.user_id == current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code": "FORBIDDEN",
-                "message": "Không được tự duyệt giấy tờ của chính mình.",
-            },
+        raise ServiceError(
+            status.HTTP_403_FORBIDDEN,
+            "FORBIDDEN",
+            "Không được tự duyệt giấy tờ của chính mình.",
         )
 
     now = datetime.now(timezone.utc)
+    before_status = doc.verified_status
 
     if body.verified_status == "VERIFIED":
         local_today = now.astimezone(LOCAL_TZ).date()
@@ -313,6 +295,15 @@ def verify_document(
         doc.verified_by = current_user.id
         doc.verified_at = now
 
+    record_audit(
+        db,
+        actor_id=current_user.id,
+        action="DOCUMENT_VERIFIED" if doc.verified_status == "VERIFIED" else "DOCUMENT_REJECTED",
+        resource_type="USER_DOCUMENT",
+        resource_id=str(doc.id),
+        before_data={"verified_status": before_status},
+        after_data={"verified_status": doc.verified_status, "document_type": doc.document_type},
+    )
     db.commit()
     db.refresh(doc)
     return make_response(DocumentOut.from_model(doc).model_dump())
@@ -331,9 +322,10 @@ def get_sensitive_document(
     """
     doc = db.get(UserDocument, doc_id)
     if doc is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "NOT_FOUND", "message": "Giấy tờ không tồn tại."},
+        raise ServiceError(
+            status.HTTP_404_NOT_FOUND,
+            "NOT_FOUND",
+            "Giấy tờ không tồn tại.",
         )
 
     # Kiểm tra quyền: chủ sở hữu hoặc S/M
@@ -341,9 +333,10 @@ def get_sensitive_document(
     is_staff_or_manager = current_user.role in ("STAFF", "MANAGER")
 
     if not is_owner and not is_staff_or_manager:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "NOT_FOUND", "message": "Giấy tờ không tồn tại."},
+        raise ServiceError(
+            status.HTTP_404_NOT_FOUND,
+            "NOT_FOUND",
+            "Giấy tờ không tồn tại.",
         )
 
     # Lấy các file đính kèm mặt trước/mặt sau
@@ -359,6 +352,20 @@ def get_sensitive_document(
             front_download_url = f"/api/v1/files/{att.file_id}/download"
         elif att.purpose == "USER_DOCUMENT_BACK":
             back_download_url = f"/api/v1/files/{att.file_id}/download"
+
+    record_audit(
+        db,
+        actor_id=current_user.id,
+        action="DOCUMENT_SENSITIVE_VIEWED",
+        resource_type="USER_DOCUMENT",
+        resource_id=str(doc.id),
+        after_data={
+            "document_type": doc.document_type,
+            "owner_id": str(doc.user_id),
+            "viewer_role": current_user.role,
+        },
+    )
+    db.commit()
 
     return make_response({
         "id": str(doc.id),

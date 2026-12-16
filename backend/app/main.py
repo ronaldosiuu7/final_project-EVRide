@@ -10,18 +10,21 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.v1.router import api_router
 from app.core.auth_config import ALLOWED_HOSTS, APP_ENV, ORIGINS
+from app.core.errors import ServiceError
+from app.core.logging import configure_logging
 from app.core.login_guard import login_guard
 from app.core.middleware import (
     NullByteGuardMiddleware,
+    RequestIdMiddleware,
     SecurityHeadersMiddleware,
     UploadSizeLimitMiddleware,
     base_security_headers,
 )
+from app.core.request_context import get_or_create_request_id
 from app.core.responses import make_response
 from app.core.settings import get_settings
 from app.core.validation import SafeAPIRoute
 from app.database import SessionLocal
-from app.core.errors import ServiceError
 
 logger = logging.getLogger(__name__)
 
@@ -43,9 +46,11 @@ def create_app(
     allowed_hosts: tuple[str, ...] = ALLOWED_HOSTS,
     origins: tuple[str, ...] = ORIGINS,
 ) -> FastAPI:
+    settings = get_settings()
+    configure_logging(settings.log_level)
     is_production = app_env == "production"
     application = FastAPI(
-        title=get_settings().app_name,
+        title=settings.app_name,
         version="0.1.0",
         lifespan=lifespan,
         docs_url=None if is_production else "/docs",
@@ -55,7 +60,7 @@ def create_app(
     application.router.route_class = SafeAPIRoute
 
     # Thứ tự thực thi khi nhận request (ngoài -> trong):
-    # SecurityHeadersMiddleware -> TrustedHostMiddleware -> CORSMiddleware -> UploadSizeLimitMiddleware -> NullByteGuardMiddleware -> Router
+    # RequestIdMiddleware -> SecurityHeadersMiddleware -> TrustedHostMiddleware -> CORSMiddleware -> UploadSizeLimitMiddleware -> NullByteGuardMiddleware -> Router
     application.add_middleware(NullByteGuardMiddleware)
     application.add_middleware(UploadSizeLimitMiddleware)
     application.add_middleware(
@@ -69,14 +74,16 @@ def create_app(
             "X-EVRide-CSRF",
             "X-Session-ID",
             "Idempotency-Key",
+            "X-Request-ID",
         ],
-        expose_headers=["Retry-After"],
+        expose_headers=["Retry-After", "X-Request-ID"],
     )
     application.add_middleware(
         TrustedHostMiddleware,
         allowed_hosts=list(allowed_hosts),
     )
     application.add_middleware(SecurityHeadersMiddleware, app_env=app_env)
+    application.add_middleware(RequestIdMiddleware)
 
     # ── Error handlers ────────────────────────────────────
     @application.exception_handler(ServiceError)
@@ -128,15 +135,19 @@ def create_app(
 
     @application.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception):
+        req_id = getattr(request.state, "request_id", None) or get_or_create_request_id()
         meta = make_response(None)["meta"]
+        meta["request_id"] = req_id
         logger.exception(
             "Unhandled server error [request_id=%s] %s %s",
-            meta["request_id"],
+            req_id,
             request.method,
             request.url.path,
+            extra={"request_id": req_id},
         )
         headers = {
             **base_security_headers(app_env=app_env, path=request.url.path),
+            "X-Request-ID": req_id,
             "Cache-Control": "no-store",
             "Pragma": "no-cache",
         }

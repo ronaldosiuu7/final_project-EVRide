@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 import re
+import time
 from urllib.parse import unquote_plus
 
 from fastapi import status
@@ -10,7 +12,16 @@ from fastapi.responses import JSONResponse
 from starlette.routing import get_route_path
 
 from app.core.auth_config import APP_ENV
+from app.core.request_context import (
+    current_user_id,
+    generate_request_id,
+    is_valid_request_id,
+    request_id_var,
+    user_id_var,
+)
 from app.core.responses import make_response
+
+access_logger = logging.getLogger("app.access")
 
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MiB (theo contract mục 2 và CHECK constraint)
 MAX_UPLOAD_REQUEST_BYTES = MAX_FILE_SIZE + 256 * 1024  # 10 MiB file + tối đa 256 KiB multipart overhead
@@ -242,3 +253,63 @@ class SecurityHeadersMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_with_security_headers)
+
+
+class RequestIdMiddleware:
+    """Pure ASGI middleware đặt ngoài cùng: gán/echo X-Request-ID, lưu ContextVar và ghi access log JSON."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        incoming: str | None = None
+        for raw_name, raw_value in scope.get("headers") or ():
+            if raw_name.lower() == b"x-request-id":
+                try:
+                    incoming = raw_value.decode("latin-1").strip()
+                except Exception:
+                    incoming = None
+                break
+
+        req_id = incoming if is_valid_request_id(incoming) else generate_request_id()
+        scope.setdefault("state", {})["request_id"] = req_id
+
+        req_token = request_id_var.set(req_id)
+        user_token = user_id_var.set(None)
+        started = time.perf_counter()
+        status_code = 500
+
+        async def send_with_request_id(message):
+            nonlocal status_code
+            if message.get("type") == "http.response.start":
+                status_code = int(message.get("status", 500))
+                raw_headers = [
+                    (k, v)
+                    for k, v in (message.get("headers") or ())
+                    if k.lower() != b"x-request-id"
+                ]
+                raw_headers.append((b"x-request-id", req_id.encode("latin-1")))
+                message = {**message, "headers": raw_headers}
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_with_request_id)
+        finally:
+            duration_ms = round((time.perf_counter() - started) * 1000, 2)
+            access_logger.info(
+                "http_request",
+                extra={
+                    "request_id": req_id,
+                    "method": scope.get("method", ""),
+                    "path": scope.get("path", ""),
+                    "status": status_code,
+                    "duration_ms": duration_ms,
+                    "user_id": scope.get("state", {}).get("user_id") or current_user_id(),
+                },
+            )
+            user_id_var.reset(user_token)
+            request_id_var.reset(req_token)
