@@ -20,7 +20,7 @@ WORKDIR /srv/evride/backend
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" \
-    UVICORN_WORKERS=2 \
+    UVICORN_WORKERS=1 \
     FORWARDED_ALLOW_IPS=127.0.0.1
 
 COPY --from=builder /opt/venv /opt/venv
@@ -41,4 +41,5 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD ["python", "-c", "import urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3); assert r.status == 200"]
 
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${UVICORN_WORKERS:-2} --proxy-headers --forwarded-allow-ips ${FORWARDED_ALLOW_IPS:-127.0.0.1} --no-server-header --no-access-log"]
+# UVICORN_WORKERS mặc định 1 (khớp .github/workflows/deploy.yml); chỉ tăng khi đã cấu hình REDIS_URL.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${UVICORN_WORKERS:-1} --proxy-headers --forwarded-allow-ips ${FORWARDED_ALLOW_IPS:-127.0.0.1} --no-server-header --no-access-log"]

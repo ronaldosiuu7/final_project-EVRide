@@ -21,6 +21,8 @@ Tài liệu này hướng dẫn chi tiết cách đóng gói và triển khai h�
 
 ## 2. Kiến trúc mạng, DNS và Tường lửa (Azure NSG)
 
+> **Ghi chú triển khai thực tế:** Các mục 2–3 bên dưới trình bày cấu hình tham chiếu với tên miền tách `api.thuexedien.me` và thư mục `/opt/...`. Hệ thống thực tế đang vận hành theo mô hình **same-origin** (`https://thuexedien.me/api/v1`, không dùng subdomain `api.`), triển khai dưới thư mục `/home/azureuser/evride-*` kèm Redis trên VM2 (chi tiết tại Mục 5).
+
 ### 2.1. Sơ đồ kết nối 3 VM trên Azure
 
 ```text
@@ -73,7 +75,7 @@ Do Azure NSG mặc định có rule `AllowVNetInBound`, bạn phải tạo **rul
 | Máy | Rule Allow Inbound | Rule Deny Inbound (đặt trước AllowVNetInBound) |
 | --- | --- | --- |
 | **VM1** | TCP `80`, `443` từ `Internet`; TCP `22` từ IP quản trị / Bastion | TCP `22` từ mọi nguồn khác |
-| **VM2** | TCP `8000` từ `VM1_PRIVATE_IP/32`; TCP `22` từ mạng quản trị | TCP `8000` và `6379` từ `Any` (chặn VM3 và các máy khác trong VNet; Redis chỉ chạy nội bộ Docker trên VM2) |
+| **VM2** | TCP `8000` từ `VM1_PRIVATE_IP/32`; TCP `22` từ mạng quản trị và `VM1_PRIVATE_IP/32` *(nếu dùng CI/CD Runner trên VM1)* | TCP `8000` và `6379` từ `Any` (chặn VM3 và các máy khác trong VNet; Redis chỉ chạy nội bộ Docker trên VM2) |
 | **VM3** | TCP `5432` từ `VM2_PRIVATE_IP/32`; cổng storage từ `VM2_PRIVATE_IP/32` | TCP `5432` và cổng storage từ `Any` (chặn VM1 gọi thẳng DB) |
 
 > **Lưu ý Docker:** Docker tự thêm rule vào `iptables` và có thể đi vòng qua `ufw`. Vì vậy trong mọi file `compose.yaml` của VM2 và VM3, bắt buộc phải **bind rõ Private IP** vào cấu hình `ports` (ví dụ `"${VM2_PRIVATE_IP}:8000:8000"`).
@@ -81,6 +83,8 @@ Do Azure NSG mặc định có rule `AllowVNetInBound`, bạn phải tạo **rul
 ---
 
 ## 3. Triển khai trên từng Máy ảo
+
+> *(Với bố cục thư mục `/home/azureuser/evride-*`, dịch vụ `nginx` trên VM1, `api` + `redis` trên VM2 và `evride-db` trên VM3 của hạ tầng hiện tại, xem Mục 5.)*
 
 ### 3.1. Máy ảo VM3 — PostgreSQL 16 và Sao lưu
 
@@ -129,11 +133,12 @@ CREATE DATABASE evride OWNER evride_app;
 
 ### 3.2. Máy ảo VM2 — FastAPI Backend, Redis nội bộ, Migration và Cleanup
 
-**1. Đóng gói image từ `backend/Dockerfile` và `backend/.dockerignore` (đã có sẵn trong repo):**
+**1. Đóng gói Docker production (`backend/Dockerfile`, `backend/.dockerignore`, `frontend/Dockerfile`, `frontend/.dockerignore`, `frontend/nginx.conf` đã có sẵn trong repo; CI/CD build và đẩy image backend lên GHCR):**
 
 > **Lưu ý bảo mật nguồn FAQ & Header:**
-> - `backend/app/services/faq.py` phục vụ nội dung từ `PUBLIC_POLICY_SOURCES` được định nghĩa sẵn trong mã nguồn backend và **không** đọc file đĩa từ `docs/` hay `README.md` ở runtime, nên `backend/Dockerfile` chỉ copy `app/`, `database/migrations/`, `alembic.ini`, `requirements.txt`.
-> - Image dùng multi-stage (`python:3.12-slim`), chạy bằng user không phải root (`evride`, UID `10001`), có `HEALTHCHECK` tới `/api/v1/health`, và khởi chạy Uvicorn với `--proxy-headers --forwarded-allow-ips ${FORWARDED_ALLOW_IPS} --no-server-header --no-access-log` (không lộ header `server: uvicorn`).
+> - `backend/app/services/faq.py` phục vụ nội dung từ `PUBLIC_POLICY_SOURCES` được định nghĩa sẵn trong mã nguồn backend và **không** đọc file đĩa từ `docs/` hay `README.md` ở runtime, nên `backend/Dockerfile` chỉ copy `app/`, `database/migrations/`, `alembic.ini`, `requirements.txt`; `backend/.dockerignore` loại `tests/`, `.env*` (trừ `.env.example`), `database/seeds/`, `database/backups/`, `uploads/`.
+> - Image dùng multi-stage (`python:3.12-slim`), chạy bằng user không phải root (`evride`, UID `10001`), có `HEALTHCHECK` tới `/api/v1/health`, và khởi chạy Uvicorn với `--workers ${UVICORN_WORKERS} --proxy-headers --forwarded-allow-ips ${FORWARDED_ALLOW_IPS} --no-server-header --no-access-log` (không lộ header `server: uvicorn`).
+> - `UVICORN_WORKERS` mặc định `1` trong image; chỉ tăng (ví dụ `2`) khi `REDIS_URL` đã trỏ tới Redis dùng chung để Rate Limiter đồng nhất giữa các worker.
 
 **2. Chính sách Redis trên VM2 (mạng nội bộ Docker Compose):**
 - **Vị trí & mạng:** Redis 7 (`redis:7-alpine`) chạy cùng `compose.yaml` với `api` trên VM2 và **không khai báo `ports:` ra host/VNet** (chỉ container `api` trong cùng mạng Docker truy cập `redis:6379`). Nếu chạy Redis trực tiếp trên host VM2 thay vì Docker, bắt buộc cấu hình `bind 127.0.0.1 ::1` và `protected-mode yes`.
@@ -154,10 +159,11 @@ JWT_AUDIENCE=evride-web
 REFRESH_REPLAY_KEYS=<khóa_fernet_base64>
 REFRESH_GRACE_SECONDS=15
 AUTH_ORIGINS=https://thuexedien.me
-AUTH_COOKIE_SECURE=true
 ALLOWED_HOSTS=api.thuexedien.me
+AUTH_COOKIE_SECURE=true
 # Redis chạy cùng Docker Compose trên VM2 (mạng nội bộ, không mở port ra ngoài)
 REDIS_URL=redis://:<REDIS_PASSWORD>@redis:6379/0
+# Chỉ bật true nếu chạy 1 worker duy nhất và không triển khai Redis:
 ALLOW_IN_MEMORY_RATE_LIMIT=false
 DEMO_PAYMENTS_ENABLED=false
 DEMO_GPS_ENABLED=false
@@ -168,7 +174,7 @@ DB_USER=evride_app
 DB_PASSWORD=<mật_khẩu_evride_app>
 ```
 
-**4. Tạo file `compose.yaml` trên VM2 (tham chiếu mẫu thật tại `deploy/docker/compose.backend.yaml`):**
+**4. Tạo file `compose.yaml` trên VM2 (dùng image từ GHCR khi chạy CI/CD, hoặc thay `image:` bằng `build: ./source/backend` nếu build thủ công; mẫu chạy local tại `deploy/docker/compose.backend.yaml`):**
 ```yaml
 services:
   redis:
@@ -207,9 +213,7 @@ services:
       retries: 5
 
   api:
-    build:
-      context: ./source/backend
-      dockerfile: Dockerfile
+    image: "${BACKEND_IMAGE:-ghcr.io/ronaldosiuu7/final_project-evride-backend:latest}"
     restart: unless-stopped
     depends_on:
       redis:
@@ -226,9 +230,9 @@ volumes:
   uploads_compat:
 ```
 
-**5. Build, chạy Migration và khởi động Redis + API:**
+**5. Pull (hoặc build), chạy Migration và khởi động Redis + API:**
 ```bash
-docker compose build api
+docker compose pull api
 docker compose up -d redis
 docker compose run --rm api python -m alembic current
 docker compose run --rm api python -m alembic upgrade head
@@ -335,12 +339,23 @@ server {
 server {
     listen 443 ssl;
     server_name thuexedien.me;
+    server_tokens off;
     ssl_certificate /etc/letsencrypt/live/thuexedien.me/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/thuexedien.me/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     root /usr/share/nginx/html;
     location / { try_files $uri $uri/ /index.html; }
-    location = /index.html { add_header Cache-Control "no-cache"; }
+    location = /index.html {
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    }
 }
 
 server {
@@ -424,3 +439,104 @@ curl -i https://api.thuexedien.me/api/v1/health
 1. **Đồng bộ thời gian (NTP):** Đảm bảo cả 3 VM đều bật đồng bộ thời gian chuẩn UTC trước khi mở dịch vụ để không lệch thời hạn `expires_at` và `replay_until`.
 2. **Cutover:** Sao lưu DB trên VM3 $\rightarrow$ Chạy `alembic upgrade head` trên VM2 $\rightarrow$ Khởi động lại container API trên VM2 và cập nhật bản build Frontend trên VM1. Các JWT cũ không có `sid` sẽ tự động bị từ chối và yêu cầu người dùng đăng nhập lại.
 3. **Rollback:** Không chạy `alembic downgrade` làm xóa bảng `user_sessions` và `refresh_tokens`. Nếu cần quay lại phiên bản code trước đó, giữ nguyên 2 bảng mới trong DB; nếu quay về bản không kiểm tra bảng phiên thì phải đổi `JWT_SECRET_KEY` trong thời gian bảo trì để vô hiệu hóa toàn bộ token đang lưu hành.
+
+---
+
+## 5. Quy trình CI/CD với GitHub Actions cho 3 VM Azure
+
+> **Cấu hình thực tế đang chạy trên 3 VM Azure:**
+> - **Kiến trúc same-origin:** Frontend và API dùng chung tên miền `https://thuexedien.me` (`/api/v1` proxy nội bộ sang VM2, không dùng subdomain `api.thuexedien.me`, không cần CORS giữa các subdomain).
+> - **Thư mục trên các VM:** `/home/azureuser/evride-edge` (VM1 — service `nginx`, `certbot`), `/home/azureuser/evride-backend` (VM2 — service `api`, `redis`), `/home/azureuser/evride-db` (VM3 — PostgreSQL `evride-postgres`).
+> - **Crontab định kỳ:** VM1 tự động `certbot renew` và reload Nginx 2 lần/ngày; VM2 chạy `cleanup_auth`, `expire_reservations` (mỗi phút) và `cleanup_idempotency` (03:00 mỗi ngày).
+
+Hệ thống sử dụng 2 workflow trong `.github/workflows/`:
+
+1. **CI tự động ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)):**
+   - Tự động chạy trên máy `ubuntu-latest` của GitHub mỗi khi `push` hoặc mở `Pull Request` vào `main` / `develop`.
+   - Không phụ thuộc 3 VM Azure đang bật hay tắt (`Stop/Deallocate`).
+   - Gồm 5 job:
+     - `secret-scan`: Quét lộ mật khẩu/token/khóa bí mật bằng `gitleaks`.
+     - `backend-test`: Chạy `pytest` cùng dịch vụ `postgres:16` (kiểm tra cả migration Alembic trên schema sạch).
+     - `frontend-test-and-build`: Chạy `npm ci`, `npm test` và `vite build`.
+     - `docker-build-check`: Build thử cả `backend/Dockerfile` và `frontend/Dockerfile` để đảm bảo đóng gói Docker không lỗi.
+     - `dependency-audit`: Chạy `pip-audit` và `npm audit --omit=dev --audit-level=high`, xuất báo cáo vào Job Summary phục vụ minh chứng kiểm thử CVE.
+
+2. **CD bán tự động ([`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml)):**
+   - Kích hoạt khi đẩy **release tag** (`v*`, ví dụ `v0.1.0`, `v1.0.0`) hoặc bằng nút bấm trên web GitHub (`workflow_dispatch` — yêu cầu workflow đã nằm trên nhánh mặc định `main`).
+   - Phù hợp thói quen **Stop VM để tiết kiệm**: chỉ chạy khi bạn đã Start 3 VM.
+   - Các bước nặng (`pytest`, `npm run build`, `docker build` đẩy lên `ghcr.io`) chạy trên `ubuntu-latest`; bước deploy chạy qua **GitHub Self-Hosted Runner trên VM1** nên không cần mở SSH cổng `22` của VM1 ra Internet và giữ nguyên VM2/VM3 không có Public IP.
+
+### 5.1. Thiết lập một lần (One-time Setup)
+
+#### Bước 1: Tạo khóa SSH nội bộ từ VM1 sang VM2
+Trên **VM1** (đăng nhập bằng user chạy runner, ví dụ `azureuser`):
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/evride_vm2_deploy -N ""
+cat ~/.ssh/evride_vm2_deploy.pub
+```
+Copy nội dung public key vừa in ra, dán vào `~/.ssh/authorized_keys` trên **VM2** (của user `VM2_DEPLOY_USER`), sau đó trên **VM1** ghim host key của VM2 vào `known_hosts` và kiểm tra kết nối:
+```bash
+ssh-keyscan -H <VM2_PRIVATE_IP> >> ~/.ssh/known_hosts
+chmod 600 ~/.ssh/evride_vm2_deploy ~/.ssh/known_hosts
+ssh -i ~/.ssh/evride_vm2_deploy -o StrictHostKeyChecking=yes <VM2_DEPLOY_USER>@<VM2_PRIVATE_IP> "docker --version"
+```
+*(Đảm bảo Azure NSG của VM2 đã mở rule Inbound TCP `22` từ `VM1_PRIVATE_IP/32`).*
+
+#### Bước 2: Quyền kéo image GHCR trên VM2
+- Package `ghcr.io/ronaldosiuu7/final_project-evride-backend` được đặt ở chế độ **Public** (khớp với repository Public), nên **VM2** `docker compose pull api` trực tiếp không cần đăng nhập PAT.
+- *(Tùy chọn)* Nếu sau này chuyển package sang **Private**, tạo GitHub Personal Access Token (classic) chỉ có quyền `read:packages` và đăng nhập một lần trên **VM2**:
+  ```bash
+  echo "<GITHUB_READ_PACKAGES_PAT>" | docker login ghcr.io -u <GITHUB_USERNAME> --password-stdin
+  ```
+
+#### Bước 3: Cài GitHub Self-Hosted Runner trên VM1 (chạy nền cùng systemd)
+1. Trên GitHub repository: **Settings → Actions → Runners → New self-hosted runner** (chọn **Linux / x64**).
+2. Thực hiện tải và giải nén vào `~/actions-runner` (`/home/azureuser/actions-runner`) trên **VM1**, khi chạy `./config.sh` thêm nhãn **`evride-vm1`**:
+   ```bash
+   ./config.sh --url https://github.com/ronaldosiuu7/final_project-EVRide --token <RUNNER_TOKEN> --name evride-vm1 --labels evride-vm1
+   ```
+3. Cài thành service hệ thống để mỗi lần Start lại VM1 runner tự động online:
+   ```bash
+   sudo ./svc.sh install azureuser
+   sudo ./svc.sh start
+   sudo ./svc.sh status
+   ```
+4. Đảm bảo user chạy runner trên VM1 thuộc nhóm `docker` (`sudo usermod -aG docker $USER`) và có quyền ghi vào `/home/azureuser/evride-edge/frontend-dist`.
+
+#### Bước 4: Khai báo Variables & Environment trên GitHub
+Trên GitHub repository:
+1. Vào **Settings → Environments**, tạo environment tên **`production`** và bật *Required reviewers* (`ronaldosiuu7`) để duyệt thủ công trước khi đẩy lên VM thật.
+2. Vào **Settings → Secrets and variables → Actions → Variables**, thêm các biến sau:
+
+| Biến | Giá trị thực tế | Ghi chú |
+| --- | --- | --- |
+| `VITE_API_BASE_URL` | `/api/v1` | URL API same-origin gắn vào bản build React |
+| `VM2_PRIVATE_IP` | `172.16.0.5` | Private IP tĩnh của VM2 trong Azure VNet |
+| `VM2_DEPLOY_USER` | `azureuser` | User SSH trên VM2 |
+| `VM1_EDGE_DIR` | `/home/azureuser/evride-edge` | Thư mục Nginx & frontend trên VM1 |
+| `VM2_BACKEND_DIR` | `/home/azureuser/evride-backend` | Thư mục Compose (`api` + `redis`) trên VM2 |
+
+#### Bước 5: Crontab vận hành định kỳ trên VM1 và VM2
+- **Trên VM1** (`crontab -e`): tự động gia hạn chứng chỉ Let's Encrypt và reload Nginx 2 lần/ngày:
+  ```cron
+  17 3,15 * * * cd /home/azureuser/evride-edge && docker compose run --rm certbot renew --quiet --webroot -w /var/www/certbot && docker compose exec -T nginx nginx -s reload >/dev/null 2>&1
+  ```
+- **Trên VM2** (`crontab -e`): chạy 3 tác vụ bảo trì định kỳ cho service `api`:
+  ```cron
+  * * * * * cd /home/azureuser/evride-backend && docker compose exec -T api python -m app.cleanup_auth >/dev/null 2>&1
+  * * * * * cd /home/azureuser/evride-backend && docker compose exec -T api python -m app.expire_reservations >/dev/null 2>&1
+  0 3 * * * cd /home/azureuser/evride-backend && docker compose exec -T api python -m app.cleanup_idempotency >/dev/null 2>&1
+  ```
+
+### 5.2. Quy trình Deploy & Phát hành hằng ngày
+
+1. **Khi code hàng ngày (có thể tắt 3 VM):** Push nhánh / mở PR → `CI - Test, Build & Security` tự chạy và báo xanh/đỏ ngay trên Pull Request.
+2. **Khi muốn cập nhật lên Azure (sau khi Start VM3 → VM2 → VM1):**
+   - **Phát hành theo Release Tag (từ nhánh `develop` hoặc `main`):**
+     ```bash
+     git tag vX.Y.Z <commit_hoặc_origin/develop>
+     git push origin vX.Y.Z
+     ```
+     Workflow sẽ tự chạy test, build & đẩy image lên GHCR, sau đó tạm dừng chờ bạn bấm **Review deployments → Approve** trên GitHub Actions rồi mới đồng bộ frontend lên VM1, pull image trên VM2 (`api` + `redis`), đồng bộ Bloom filter và chạy smoke test.
+   - *(Khi workflow đã có trên nhánh mặc định `main`)* Có thể kích hoạt thủ công bằng nút **Actions → Deploy EVRide (Azure 3 VMs) → Run workflow** (`target`: `all` / `frontend` / `backend`; chỉ tick `run_migrations` sau khi đã backup DB trên VM3).
+3. **Minh chứng chấm điểm:** Lưu ảnh/link các lần chạy xanh của `CI - Test, Build & Security` (kèm Job Summary CVE audit) và `Deploy EVRide (Azure 3 VMs)` (kèm smoke test & tag release).
