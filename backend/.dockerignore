@@ -1,0 +1,14 @@
+.env
+.env.*
+.venv
+venv
+__pycache__
+.pytest_cache
+uploads
+tests
+database/backups
+database/seeds
+*.pyc
+*.pyo
+*.log
+.DS_Store
