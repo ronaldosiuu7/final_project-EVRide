@@ -23,6 +23,7 @@ from app.api.v1 import auth as auth_api
 from app.api.v1 import documents as documents_api
 from app.api.v1 import files as files_api
 from app.api.v1 import users as users_api
+from app.services import users as users_service
 from app.core import audit as audit_mod
 from app.core import auth_sessions as auth_sessions_mod
 from app.core.auth_config import ORIGINS
@@ -246,7 +247,7 @@ class RequestIdAndLoggingTests(unittest.TestCase):
                 password=f"Valid-{secrets.token_hex(4)}",
                 role="STAFF",
             )
-            with patch.object(users_api.login_guard, "register_email"):
+            with patch.object(users_service.login_guard, "register_email"):
                 users_api.create_staff(staff_body, current_user=manager, db=db2)
             added2 = [call.args[0] for call in db2.add.call_args_list if isinstance(call.args[0], AuditLog)]
             self.assertTrue(any(e.action == "USER_STAFF_CREATED" and e.request_id == "req_unit_audit1" for e in added2))
