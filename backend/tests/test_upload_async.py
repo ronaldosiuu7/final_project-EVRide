@@ -17,6 +17,7 @@ from PIL import Image
 from starlette.datastructures import Headers
 
 from app.api.v1 import files as files_api
+from app.services import files as files_service
 from app.core.dependencies import get_current_user
 from app.database import get_db
 from app.main import create_app
@@ -58,7 +59,7 @@ class AsyncUploadThreadpoolTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 tmp_dir = Path(tmp)
                 with (
-                    patch.object(files_api, "UPLOAD_DIR", tmp_dir),
+                    patch.object(files_service, "UPLOAD_DIR", tmp_dir),
                     patch.object(files_api, "enforce_user_rate_limit"),
                 ):
                     res = await files_api.upload_file(
@@ -93,7 +94,7 @@ class AsyncUploadThreadpoolTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 tmp_dir = Path(tmp)
                 with (
-                    patch.object(files_api, "UPLOAD_DIR", tmp_dir),
+                    patch.object(files_service, "UPLOAD_DIR", tmp_dir),
                     patch.object(files_api, "enforce_user_rate_limit"),
                 ):
                     with self.assertRaisesRegex(RuntimeError, "db commit failed"):
