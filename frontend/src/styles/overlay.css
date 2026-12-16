@@ -22,8 +22,8 @@
 .overlay.is-open .overlay-panel.sheet { transform: none; }
 
 /* Auth panel morphs from the header actions (top-right); centered on mobile below. */
-.overlay .overlay-panel.auth-panel { transform-origin: top right; }
-.overlay.is-open .overlay-panel.auth-panel.is-closing {
+.overlay .overlay-panel.auth-modal-panel { transform-origin: top right; }
+.overlay.is-open .overlay-panel.auth-modal-panel.is-closing {
   opacity: 0; transform: scale(.97) translateY(4px);
   transition: opacity 180ms ease, transform 200ms var(--ease-out);
 }
@@ -127,8 +127,8 @@
   position: absolute; inset: 0; border-radius: var(--radius-lg);
   border: 1px solid rgba(17, 94, 89, .5); opacity: 0; pointer-events: none;
 }
-.overlay .auth-panel.is-closing .auth-echo-1 { animation: authEcho 240ms var(--ease-out) both; }
-.overlay .auth-panel.is-closing .auth-echo-2 { animation: authEcho 240ms var(--ease-out) 70ms both; }
+.overlay .auth-modal-panel.is-closing .auth-echo-1 { animation: authEcho 240ms var(--ease-out) both; }
+.overlay .auth-modal-panel.is-closing .auth-echo-2 { animation: authEcho 240ms var(--ease-out) 70ms both; }
 @keyframes authEcho { from { opacity: .55; transform: scale(1); } to { opacity: 0; transform: scale(.93); } }
 
 /* Station drawer */
@@ -158,7 +158,7 @@
 @media (max-width: 760px) {
   .overlay { padding: 12px; }
   .overlay-panel { max-height: calc(100dvh - 24px); }
-  .overlay .overlay-panel.auth-panel { transform-origin: center; }
+  .overlay .overlay-panel.auth-modal-panel { transform-origin: center; }
   .overlay .auth-modal { padding: 22px 18px; }
   .overlay .detail-grid { grid-template-columns: 1fr; }
   .overlay-panel.sheet { justify-self: stretch; border-radius: var(--radius-lg) var(--radius-lg) 0 0; align-self: end; max-height: 92dvh; }
@@ -170,7 +170,7 @@
 @media (prefers-reduced-motion: reduce) {
   .overlay-panel { transform: none; }
   .overlay.is-open .overlay-panel { transform: none; }
-  .overlay .overlay-panel.auth-panel.is-closing { opacity: 0; transform: none; }
+  .overlay .overlay-panel.auth-modal-panel.is-closing { opacity: 0; transform: none; }
   .overlay .auth-wipe-grid span { animation: none; opacity: 1; transform: none; }
   .overlay .auth-wipe-badge, .overlay .auth-wipe-check { animation: none; }
   .overlay .auth-echo { animation: none; }

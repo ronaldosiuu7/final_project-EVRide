@@ -205,7 +205,7 @@ export default function AdminVehicleList() {
               placeholder="Mở nhanh ID xe (VD: 101)"
               value={lookupId}
               onChange={(e) => setLookupId(e.target.value)}
-              style={{ padding: '7px 10px', border: '1px solid #d1d5db', borderRadius: 6 }}
+              style={{ padding: '7px 10px', border: '1px solid var(--border-strong)', borderRadius: 6 }}
             />
             <Button type="submit" size="sm" disabled={!isPositiveIdString(lookupId)}>
               Xem xe

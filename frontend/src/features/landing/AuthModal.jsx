@@ -214,7 +214,7 @@ export default function AuthModal() {
   });
 
   return (
-    <Overlay open={modal.open} onClose={dismiss} className={`auth-panel${phase === 'closing' ? ' is-closing' : ''}`} label={isRegister ? 'Đăng ký tài khoản EVRide' : 'Đăng nhập EVRide'}>
+    <Overlay open={modal.open} onClose={dismiss} className={`auth-modal-panel${phase === 'closing' ? ' is-closing' : ''}`} label={isRegister ? 'Đăng ký tài khoản EVRide' : 'Đăng nhập EVRide'}>
       <div className={`auth-modal${wiping ? ' is-wiping' : ''}`} ref={modalRef}>
         <div className="modal-head">
           <div>

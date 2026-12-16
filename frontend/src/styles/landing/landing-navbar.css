@@ -27,6 +27,8 @@
 .landing .site-header.is-scrolled::before { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
   .landing .site-header::before { transition: none; }
+  .landing .nav-user { transition: none; }
+  .landing a.nav-user:active { transform: none; }
 }
 .landing .nav-inner {
   height: 68px; width: 100%;
@@ -124,9 +126,11 @@
   background: rgba(255, 255, 255, .16); color: #FFFFFF;
   border: 1px solid rgba(255, 255, 255, .28);
   font-size: .8125rem; font-weight: 700; max-width: 190px;
-  text-decoration: none;
+  text-decoration: none; cursor: pointer;
+  transition: transform 120ms cubic-bezier(.23, 1, .32, 1), background-color 160ms ease;
 }
 .landing .nav-user:hover { background: rgba(255, 255, 255, .26); }
+.landing a.nav-user:active { transform: scale(.97); }
 .landing .site-header.is-past-hero .nav-user { background: var(--primary-soft); color: var(--primary-soft-ink); border-color: transparent; }
 .landing .site-header.is-past-hero .nav-user:hover { background: #E3F3D3; }
 .landing .nav-toggle {

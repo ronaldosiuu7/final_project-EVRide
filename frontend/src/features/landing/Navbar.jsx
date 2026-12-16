@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Icon } from '../../lib/icons.jsx';
-import { useAuth, isCustomer } from '../../lib/auth.jsx';
+import { useAuth, isCustomer, isStaffOrManager } from '../../lib/auth.jsx';
 import { ThemeToggle } from '../../lib/theme.jsx';
 import { useModKeyFocus } from '../../lib/hooks.js';
 
@@ -51,15 +51,24 @@ function NavSearch({ inputId, inputRef, value, onChange, onSubmit, hint }) {
 }
 
 function AccountChip({ user }) {
-  if (isCustomer(user)) {
-    return (
-      <Link className="nav-user" to="/app">
-        <Icon name="user" size={16} />
-        <span>{shortName(user.name)}</span>
-      </Link>
-    );
+  const navigate = useNavigate();
+  const target = isCustomer(user) ? '/app' : isStaffOrManager(user) ? '/admin' : null;
+  if (!target) {
+    return <span className="nav-user"><Icon name="user" size={16} /><span>{shortName(user?.name)}</span></span>;
   }
-  return <span className="nav-user"><Icon name="user" size={16} /><span>{shortName(user?.name)}</span></span>;
+  // Links activate on Enter natively; add Space (button-like) without losing href.
+  const activateWithSpace = (event) => {
+    if (event.key === ' ') {
+      event.preventDefault();
+      navigate(target);
+    }
+  };
+  return (
+    <Link className="nav-user" to={target} onKeyDown={activateWithSpace}>
+      <Icon name="user" size={16} />
+      <span>{shortName(user.name)}</span>
+    </Link>
+  );
 }
 
 export default function Navbar({ onSearch }) {
