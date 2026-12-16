@@ -41,6 +41,7 @@
 }
 .ev-search-input .icon { color: var(--muted); flex: 0 0 auto; }
 .ev-search-input button { min-width: 44px; min-height: 44px; border: 0; background: transparent; cursor: pointer; color: var(--muted); }
+.ev-explorer .ev-search-input input:focus, .ev-explorer .ev-search-input input:focus-visible { outline: none; }
 .ev-search-dropdown {
   animation: ev-drop 180ms var(--ease-out) both; transform-origin: top center;
   position: absolute; top: 54px; left: 0; right: 0; z-index: 900;

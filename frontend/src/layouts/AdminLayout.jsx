@@ -355,6 +355,11 @@ export default function AdminLayout() {
       <div className="admin-main">
         <header className="admin-header">
           <div className="admin-header-title">
+            <Link className="admin-header-brand" to="/" aria-label="EVRide — về trang chủ">
+              <span className="admin-brand-mark" aria-hidden="true">
+                <BoltIcon size={18} />
+              </span>
+            </Link>
             <Button
               size="sm"
               className="menu-toggle"

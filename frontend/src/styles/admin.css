@@ -499,9 +499,36 @@
 .admin-container .btn-block {
   width: 100%;
 }
-.admin-container .btn-primary:hover:not(:disabled) {
+.admin-container .btn-primary, .admin-container .btn-teal {
+  color: var(--on-primary);
+}
+.admin-container .btn-primary:disabled, .admin-container .btn-teal:disabled {
+  opacity: .8;
+}
+.admin-container .btn-primary:hover:not(:disabled), .admin-container .btn-teal:hover:not(:disabled) {
   background: var(--brand-hover);
   border-color: var(--brand-hover);
+  color: var(--on-primary-hover);
+}
+.admin-container .admin-header-brand {
+  display: none;
+}
+@media (max-width: 768px) {
+  .admin-container .admin-header-brand {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    margin-right: 8px;
+    flex-shrink: 0;
+    vertical-align: middle;
+    text-decoration: none;
+  }
+  .admin-container .admin-header-brand .admin-brand-mark {
+    width: 34px;
+    height: 34px;
+  }
 }
 .admin-container .btn-danger {
   background: #b91c1c;

@@ -141,15 +141,9 @@ export default function CustomerLayout() {
 
       <div className="customer-body">
         <header className="customer-topbar">
-          <button
-            className="customer-menu-toggle"
-            type="button"
-            aria-label={drawerOpen ? 'Đóng menu' : 'Mở menu'}
-            aria-expanded={drawerOpen}
-            onClick={() => setDrawerOpen((value) => !value)}
-          >
-            <Icon name={drawerOpen ? 'close' : 'menu'} size={21} />
-          </button>
+          <Link className="customer-topbar-brand" to="/" aria-label="EVRide — về trang chủ">
+            <span className="customer-brand-mark" aria-hidden="true"><Icon name="bolt" size={21} /></span>
+          </Link>
           <span className="customer-topbar-actions">
             {activeRental && (
               <Link className="customer-active-chip" to="/app/rentals">
@@ -194,7 +188,7 @@ export default function CustomerLayout() {
             className={({ isActive }) => `customer-bottom-link ${item.to === '/app/rentals' ? 'is-emphasis' : ''} ${isActive ? 'is-active' : ''}`}
           >
             <Icon name={item.icon} size={21} />
-            <span>{item.short}</span>
+            <span className="customer-bottom-label">{item.short}</span>
             {item.to === '/app/rentals' && activeRental && <span className="customer-nav-dot" aria-hidden="true" />}
           </NavLink>
         ))}
@@ -205,7 +199,7 @@ export default function CustomerLayout() {
           onClick={() => setDrawerOpen(true)}
         >
           <Icon name="menu" size={21} />
-          <span>Thêm</span>
+          <span className="customer-bottom-label">Thêm</span>
         </button>
       </nav>
 
