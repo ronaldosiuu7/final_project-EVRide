@@ -19,10 +19,8 @@ import math
 from collections.abc import Iterable
 from uuid import uuid4
 
-from fastapi import HTTPException
 from sqlalchemy import select
 
-from app.core.dependencies import problem
 from app.core.rate_limit import (
     InMemoryRateLimiter,
     atomic_redis_incr,
@@ -31,6 +29,7 @@ from app.core.rate_limit import (
 from app.core.security import hash_password, verify_password
 from app.core.settings import load_rate_limit_settings
 from app.models import User
+from app.core.errors import ServiceError, BEARER_CHALLENGE
 
 try:
     import redis
@@ -327,12 +326,10 @@ class LoginGuard:
             allowed, retry_after = self._check_fallback(ip_address, email)
 
         if not allowed:
-            raise HTTPException(
-                status_code=429,
-                detail={
-                    "code": "RATE_LIMITED",
-                    "message": "Bạn đăng nhập sai quá nhiều lần. Vui lòng thử lại sau.",
-                },
+            raise ServiceError(
+                429,
+                "RATE_LIMITED",
+                "Bạn đăng nhập sai quá nhiều lần. Vui lòng thử lại sau.",
                 headers={"Retry-After": str(retry_after)},
             )
 
@@ -356,7 +353,7 @@ class LoginGuard:
                 verify_password(password, DUMMY_PASSWORD_HASH)
             except (ValueError, TypeError):
                 pass
-            raise problem(401, "INVALID_CREDENTIALS", "Email hoặc mật khẩu không đúng.")
+            raise ServiceError(401, "INVALID_CREDENTIALS", "Email hoặc mật khẩu không đúng.", headers=BEARER_CHALLENGE)
 
     def record_failed_login(self, email: str, ip_address: str | None = None) -> None:
         if not self.rate_limit_enabled:

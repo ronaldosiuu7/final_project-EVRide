@@ -5,23 +5,23 @@ from uuid import UUID
 from fastapi import Request, Response
 
 from app.core.auth_config import COOKIE_PATH, COOKIE_SECURE, COOKIE_SAMESITE, ORIGINS
-from app.core.dependencies import problem
+from app.core.errors import ServiceError
 
 
 def require_web_request(request: Request):
     if request.headers.get("origin") not in ORIGINS:
-        raise problem(403, "CSRF_REJECTED", "Origin không được phép.")
+        raise ServiceError(403, "CSRF_REJECTED", "Origin không được phép.")
     if request.headers.get("x-evride-csrf") != "1":
-        raise problem(403, "CSRF_REJECTED", "Thiếu header chống CSRF.")
+        raise ServiceError(403, "CSRF_REJECTED", "Thiếu header chống CSRF.")
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
-        raise problem(415, "UNSUPPORTED_MEDIA_TYPE", "Cần application/json.")
+        raise ServiceError(415, "UNSUPPORTED_MEDIA_TYPE", "Cần application/json.")
 
 
 def session_header(request: Request) -> UUID:
     try:
         return UUID(request.headers["x-session-id"])
     except (KeyError, ValueError, AttributeError):
-        raise problem(400, "SESSION_SELECTION_REQUIRED", "Cần X-Session-ID hợp lệ.")
+        raise ServiceError(400, "SESSION_SELECTION_REQUIRED", "Cần X-Session-ID hợp lệ.")
 
 
 def cookie_name(sid: UUID, generation: int) -> str:
@@ -36,7 +36,7 @@ def cookie_candidates(request: Request, sid: UUID) -> list[tuple[int, str]]:
         if match and re.fullmatch(r"[A-Za-z0-9_-]{43}", value):
             result.append((int(match[1]), value))
     if len(result) > 32:
-        raise problem(400, "TOO_MANY_AUTH_COOKIES", "Cần xóa cookie cũ và đăng nhập lại.")
+        raise ServiceError(400, "TOO_MANY_AUTH_COOKIES", "Cần xóa cookie cũ và đăng nhập lại.")
     return result
 
 

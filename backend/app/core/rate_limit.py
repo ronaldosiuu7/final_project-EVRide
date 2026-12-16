@@ -18,9 +18,10 @@ import threading
 import time
 from collections.abc import Callable
 
-from fastapi import HTTPException, Request
+from fastapi import Request
 
 from app.core.settings import env_int, load_rate_limit_settings  # noqa: F401 - re-export env_int
+from app.core.errors import ServiceError
 
 try:
     from redis.exceptions import RedisError
@@ -273,9 +274,10 @@ class EndpointRateLimiter:
             window_seconds=window_seconds,
         )
         if not allowed:
-            raise HTTPException(
-                status_code=429,
-                detail={"code": "RATE_LIMITED", "message": message},
+            raise ServiceError(
+                429,
+                "RATE_LIMITED",
+                message,
                 headers={"Retry-After": str(retry_after)},
             )
 

@@ -7,6 +7,7 @@ from app.models import Invoice, Transaction, WalletTransaction
 from app.services import incident_finance as finance
 from app.services import incidents as core
 from app.services import operations as ops
+from app.services.errors import ServiceError
 
 
 def deposit_sources(db, context):
@@ -35,7 +36,7 @@ def deposit_sources(db, context):
             continue
 
         if row.status != "SUCCESS":
-            ops.fail(
+            raise ServiceError(
                 409,
                 "PENDING_FINANCIAL_TRANSACTION",
                 "Chuyến còn giao dịch tài chính chưa hoàn tất.",
@@ -52,7 +53,7 @@ def deposit_sources(db, context):
             or row.incident_id is not None
             or row.invoice_id is not None
         ):
-            ops.fail(
+            raise ServiceError(
                 409,
                 "EXISTING_FINANCIAL_HISTORY",
                 "Đã có lịch sử thu/hoàn cần đối chiếu riêng; "
@@ -62,7 +63,7 @@ def deposit_sources(db, context):
         finance.checked_money(row.amount, "deposit_transaction")
 
         if row.amount <= finance.ZERO:
-            ops.fail(
+            raise ServiceError(
                 409,
                 "INVALID_DEPOSIT_TRANSACTION",
                 "Giao dịch cọc gốc phải lớn hơn 0.",
@@ -82,7 +83,7 @@ def deposit_sources(db, context):
             or wallet_entry.status != "SUCCESS"
             or wallet_entry.amount != row.amount
         ):
-            ops.fail(
+            raise ServiceError(
                 409,
                 "DEPOSIT_SOURCE_MISMATCH",
                 "Khoản cọc không khớp giao dịch trừ ví gốc.",
@@ -102,7 +103,7 @@ def deposit_sources(db, context):
             - wallet_entry.balance_after
             != row.amount
         ):
-            ops.fail(
+            raise ServiceError(
                 409,
                 "DEPOSIT_SOURCE_MISMATCH",
                 "Số dư trước/sau không khớp khoản cọc.",
@@ -116,7 +117,7 @@ def deposit_sources(db, context):
     )
 
     if collected != rental.deposit_held:
-        ops.fail(
+        raise ServiceError(
             409,
             "DEPOSIT_HELD_MISMATCH",
             "Cọc đang giữ không khớp tổng khoản cọc đã thu.",
@@ -130,7 +131,7 @@ def settle_rent(db, context, actor, body, idempotency_record):
     finance.require_case(context)
 
     if not demo_payments_enabled():
-        ops.fail(
+        raise ServiceError(
             503,
             "FEATURE_NOT_ENABLED",
             "Chức năng thanh toán ví hiện chưa được bật.",
@@ -141,28 +142,28 @@ def settle_rent(db, context, actor, body, idempotency_record):
     wallet = context["wallet"]
 
     if incident.rent_settled_at is not None:
-        ops.fail(
+        raise ServiceError(
             409,
             "RENT_ALREADY_SETTLED",
             "Tiền thuê đã được quyết toán.",
         )
 
     if incident.status != "CONFIRMED":
-        ops.fail(
+        raise ServiceError(
             409,
             "INVALID_INCIDENT_STATE",
             "Không thu tiền thuê mới trên hồ sơ đã đóng.",
         )
 
     if incident.billing_cutoff_at is None:
-        ops.fail(
+        raise ServiceError(
             409,
             "BILLING_CUTOFF_REQUIRED",
             "Chưa có mốc dừng cước để quyết toán.",
         )
 
     if wallet is None or wallet.status != "ACTIVE":
-        ops.fail(
+        raise ServiceError(
             409,
             "WALLET_UNAVAILABLE",
             "Ví khách không ở trạng thái ACTIVE.",
@@ -177,7 +178,7 @@ def settle_rent(db, context, actor, body, idempotency_record):
     )
 
     if existing_invoice is not None:
-        ops.fail(
+        raise ServiceError(
             409,
             "INVOICE_ALREADY_EXISTS",
             "Chuyến đã có hóa đơn; không tạo hoặc sửa đè.",
@@ -192,7 +193,7 @@ def settle_rent(db, context, actor, body, idempotency_record):
     additional = values["additional_payment"]
 
     if body.expected_rent_amount != total:
-        ops.fail(
+        raise ServiceError(
             409,
             "RENT_AMOUNT_CHANGED",
             "Số tiền không khớp kết quả tính hiện tại.",
@@ -201,7 +202,7 @@ def settle_rent(db, context, actor, body, idempotency_record):
     sources = deposit_sources(db, context)
 
     if wallet.balance < additional:
-        ops.fail(
+        raise ServiceError(
             409,
             "INSUFFICIENT_BALANCE",
             "Số dư không đủ thanh toán toàn bộ tiền thuê.",
@@ -258,7 +259,7 @@ def settle_rent(db, context, actor, body, idempotency_record):
         remaining_to_apply -= amount
 
     if remaining_to_apply != finance.ZERO:
-        ops.fail(
+        raise ServiceError(
             409,
             "DEPOSIT_ALLOCATION_FAILED",
             "Không phân bổ đủ cọc từ các khoản thu gốc.",

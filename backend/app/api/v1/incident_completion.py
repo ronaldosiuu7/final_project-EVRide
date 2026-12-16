@@ -20,6 +20,7 @@ from app.schemas.incident_finance import (
 from app.services import incident_completion as service
 from app.services import incident_finance as finance
 from app.services import operations as ops
+from app.core.errors import ServiceError
 
 
 router = APIRouter(
@@ -67,7 +68,7 @@ def finance_summary(
             and actor.id != owner_id
         )
     ):
-        ops.fail(404, "NOT_FOUND", "Không tìm thấy hồ sơ.")
+        raise ServiceError(404, "NOT_FOUND", "Không tìm thấy hồ sơ.")
 
     try:
         context = finance.lock_context(

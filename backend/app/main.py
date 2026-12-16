@@ -21,7 +21,7 @@ from app.core.responses import make_response
 from app.core.settings import get_settings
 from app.core.validation import SafeAPIRoute
 from app.database import SessionLocal
-from app.services.errors import ServiceError
+from app.core.errors import ServiceError
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +90,7 @@ def create_app(
                 },
                 "meta": make_response(None)["meta"],
             },
-            headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+            headers={**(exc.headers or {}), "Cache-Control": "no-store", "Pragma": "no-cache"},
         )
 
     @application.exception_handler(RequestValidationError)

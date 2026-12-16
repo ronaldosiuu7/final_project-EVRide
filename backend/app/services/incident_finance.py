@@ -18,6 +18,7 @@ from app.models import (
 from app.services import incidents as core
 from app.services import operations as ops
 from app.services import rentals as rental_service
+from app.services.errors import ServiceError
 
 
 ZERO = Decimal("0.00")
@@ -35,7 +36,7 @@ def checked_money(value, name):
         or value < ZERO
         or value > MAX_MONEY
     ):
-        ops.fail(
+        raise ServiceError(
             409,
             "INVALID_FINANCIAL_DATA",
             f"Dữ liệu tiền không hợp lệ: {name}.",
@@ -149,7 +150,7 @@ def lock_context(
     ).one_or_none()
 
     if preliminary is None:
-        ops.fail(404, "NOT_FOUND", "Không tìm thấy hồ sơ.")
+        raise ServiceError(404, "NOT_FOUND", "Không tìm thấy hồ sơ.")
 
     wallet = None
 
@@ -162,7 +163,7 @@ def lock_context(
         )
 
         if wallet is None:
-            ops.fail(404, "WALLET_NOT_FOUND", "Không tìm thấy ví khách.")
+            raise ServiceError(404, "WALLET_NOT_FOUND", "Không tìm thấy ví khách.")
 
     rental = ops.load(
         db,
@@ -182,7 +183,7 @@ def lock_context(
         incident.rental_id != rental.id
         or rental.customer_id != preliminary.customer_id
     ):
-        ops.fail(
+        raise ServiceError(
             409,
             "FINANCIAL_CONTEXT_CHANGED",
             "Thông tin chủ sở hữu hồ sơ đã thay đổi.",
@@ -202,7 +203,7 @@ def lock_context(
         )
 
         if ticket is None:
-            ops.fail(
+            raise ServiceError(
                 404,
                 "EVIDENCE_NOT_FOUND",
                 "Ticket bằng chứng không thuộc chuyến này.",
@@ -225,7 +226,7 @@ def require_case(context):
         or incident.verified_outcome
         not in {"LOSS_THEFT", "ABANDONMENT"}
     ):
-        ops.fail(
+        raise ServiceError(
             409,
             "INCIDENT_NOT_CONFIRMED",
             "Hồ sơ chưa được xác nhận xử lý theo luồng sự cố.",
@@ -242,7 +243,7 @@ def require_case(context):
     )
 
     if rental.status != expected:
-        ops.fail(
+        raise ServiceError(
             409,
             "INCIDENT_RENTAL_STATE_MISMATCH",
             "Trạng thái chuyến không phù hợp với hồ sơ.",
@@ -251,7 +252,7 @@ def require_case(context):
 
 def require_manager(actor):
     if actor.role != "MANAGER":
-        ops.fail(
+        raise ServiceError(
             403,
             "MANAGER_REQUIRED",
             "Chỉ MANAGER được duyệt nghiệp vụ này.",
@@ -262,7 +263,7 @@ def evidence(context, now):
     ticket = context["ticket"]
 
     if ticket is None:
-        ops.fail(422, "EVIDENCE_REQUIRED", "Thiếu ticket bằng chứng.")
+        raise ServiceError(422, "EVIDENCE_REQUIRED", "Thiếu ticket bằng chứng.")
 
     core.require_human_ticket(ticket, context["rental"], now)
     return ticket
@@ -280,7 +281,7 @@ def _ensure_no_compensation_ledger(db, incident):
     )
 
     if existing is not None:
-        ops.fail(
+        raise ServiceError(
             409,
             "COMPENSATION_LEDGER_EXISTS",
             "Hồ sơ đã có bút toán bồi thường trong hệ thống.",
@@ -299,7 +300,7 @@ def settle_external_compensation(db, context, actor, body):
     rental = context["rental"]
 
     if incident.status != "CONFIRMED":
-        ops.fail(
+        raise ServiceError(
             409,
             "INVALID_INCIDENT_STATE",
             "Chỉ ghi nhận kết quả bồi thường khi hồ sơ đang CONFIRMED.",
@@ -310,7 +311,7 @@ def settle_external_compensation(db, context, actor, body):
         or incident.compensation_assessed_amount is not None
         or incident.agreement_status != "PENDING"
     ):
-        ops.fail(
+        raise ServiceError(
             409,
             "COMPENSATION_ALREADY_SETTLED",
             "Kết quả bồi thường đã được chốt; không thể sửa âm thầm.",
@@ -322,7 +323,7 @@ def settle_external_compensation(db, context, actor, body):
 
     if amount == ZERO:
         if body.agreement_status != "NOT_REQUIRED":
-            ops.fail(
+            raise ServiceError(
                 422,
                 "INVALID_AGREEMENT_STATUS",
                 "Nghĩa vụ bằng 0 phải dùng NOT_REQUIRED.",
@@ -332,7 +333,7 @@ def settle_external_compensation(db, context, actor, body):
             or body.payment_reference is not None
             or body.paid_at is not None
         ):
-            ops.fail(
+            raise ServiceError(
                 422,
                 "UNEXPECTED_PAYMENT_DETAILS",
                 "Nghĩa vụ bằng 0 không được nhập thông tin thanh toán.",
@@ -342,7 +343,7 @@ def settle_external_compensation(db, context, actor, body):
             "AGREED",
             "AUTHORITY_DECISION",
         }:
-            ops.fail(
+            raise ServiceError(
                 422,
                 "AGREEMENT_REQUIRED",
                 "Nghĩa vụ dương cần thỏa thuận hoặc quyết định có thẩm quyền.",
@@ -352,7 +353,7 @@ def settle_external_compensation(db, context, actor, body):
             or body.payment_reference is None
             or body.paid_at is None
         ):
-            ops.fail(
+            raise ServiceError(
                 422,
                 "PAYMENT_DETAILS_REQUIRED",
                 "Khoản bồi thường dương cần payment_method, payment_reference và paid_at.",
@@ -364,7 +365,7 @@ def settle_external_compensation(db, context, actor, body):
     if body.paid_at is not None and not (
         rental.actual_start_time <= body.paid_at <= now
     ):
-        ops.fail(
+        raise ServiceError(
             422,
             "INVALID_PAYMENT_TIME",
             "Thời điểm thanh toán ngoài hệ thống không hợp lệ.",
@@ -424,7 +425,7 @@ def calculate_rent(db, context, now):
     )
 
     if snapshot is None:
-        ops.fail(
+        raise ServiceError(
             409,
             "PRICING_SNAPSHOT_REQUIRED",
             "Chuyến thiếu snapshot giá.",
@@ -440,7 +441,7 @@ def calculate_rent(db, context, now):
         or policy.get("extra_minute_rounding") != "CEIL"
         or policy.get("currency") != "VND"
     ):
-        ops.fail(
+        raise ServiceError(
             409,
             "UNSUPPORTED_PRICING_SNAPSHOT",
             "Snapshot thuộc chính sách chưa có bộ tính tương ứng.",
@@ -483,7 +484,7 @@ def rent_preview(db, context):
         )
 
         if invoice is None or invoice.status != "PAID":
-            ops.fail(
+            raise ServiceError(
                 409,
                 "RENT_LEDGER_INCONSISTENT",
                 "Mốc quyết toán không khớp hóa đơn.",

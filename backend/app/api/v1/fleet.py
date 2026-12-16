@@ -67,20 +67,19 @@ def _validate_enum_filter(value: str | None, allowed: set[str], field: str) -> s
         return None
     normalized = value.strip().upper()
     if normalized not in allowed:
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "code": "VALIDATION_ERROR",
-                "message": f"Giá trị lọc {field} không hợp lệ.",
-            },
+        raise ServiceError(
+            422,
+            "VALIDATION_ERROR",
+            f"Giá trị lọc {field} không hợp lệ.",
         )
     return normalized
 
 
 def _raise_service_error(error: ServiceError) -> None:
-    raise HTTPException(
-        status_code=error.status_code,
-        detail={"code": error.code, "message": error.message},
+    raise ServiceError(
+        error.status_code,
+        error.code,
+        error.message,
     ) from error
 
 
@@ -212,7 +211,7 @@ def get_station(
     station = db.get(Station, station_id)
     is_staff = current_user is not None and current_user.role in ("STAFF", "MANAGER")
     if station is None or (not is_staff and station.status != "ACTIVE"):
-        raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "Trạm không tồn tại."})
+        raise ServiceError(404, "NOT_FOUND", "Trạm không tồn tại.")
     return make_response(_station_view(db, station))
 
 
@@ -226,7 +225,7 @@ def list_station_vehicles(
 ):
     station = db.get(Station, station_id)
     if station is None or station.status != "ACTIVE":
-        raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "Trạm không tồn tại."})
+        raise ServiceError(404, "NOT_FOUND", "Trạm không tồn tại.")
     query = _public_vehicle_query().where(Vehicle.current_station_id == station_id)
     if model and model.strip():
         query = query.where(func.upper(Vehicle.model) == model.strip().upper())
@@ -260,12 +259,10 @@ def list_vehicles(
         and max_battery is not None
         and min_battery > max_battery
     ):
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "code": "VALIDATION_ERROR",
-                "message": "min_battery không được lớn hơn max_battery.",
-            },
+        raise ServiceError(
+            422,
+            "VALIDATION_ERROR",
+            "min_battery không được lớn hơn max_battery.",
         )
     query = _public_vehicle_query()
     is_staff = current_user is not None and current_user.role in ("STAFF", "MANAGER")
@@ -311,13 +308,13 @@ def get_vehicle(
     vehicle = db.get(Vehicle, vehicle_id)
     is_staff = current_user is not None and current_user.role in ("STAFF", "MANAGER")
     if vehicle is None:
-        raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "Xe không tồn tại."})
+        raise ServiceError(404, "NOT_FOUND", "Xe không tồn tại.")
     if not is_staff:
         public_vehicle = db.scalar(
             _public_vehicle_query().where(Vehicle.id == vehicle_id)
         )
         if public_vehicle is None:
-            raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "Xe không tồn tại."})
+            raise ServiceError(404, "NOT_FOUND", "Xe không tồn tại.")
     return make_response(vehicle_out(vehicle))
 
 
@@ -541,7 +538,7 @@ def list_move_history(
     db: Session = Depends(get_db),
 ):
     if db.get(Vehicle, vehicle_id) is None:
-        raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "Xe không tồn tại."})
+        raise ServiceError(404, "NOT_FOUND", "Xe không tồn tại.")
     query = select(VehicleMoveAudit).where(VehicleMoveAudit.vehicle_id == vehicle_id)
     count_query = select(func.count()).select_from(VehicleMoveAudit).where(
         VehicleMoveAudit.vehicle_id == vehicle_id
@@ -616,7 +613,7 @@ def get_price(
 ):
     row = db.get(VehiclePricingHistory, price_id)
     if row is None:
-        raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "Phiên bản giá không tồn tại."})
+        raise ServiceError(404, "NOT_FOUND", "Phiên bản giá không tồn tại.")
     return make_response(price_out(row))
 
 

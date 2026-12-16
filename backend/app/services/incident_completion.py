@@ -13,13 +13,10 @@ from app.models import (
 from app.services import incident_finance as finance
 from app.services import incidents as core
 from app.services import operations as ops
+from app.services.errors import ServiceError
 
 
 ZERO = Decimal("0.00")
-
-
-def fail(code, message):
-    ops.fail(409, code, message)
 
 
 def require_approved(incident):
@@ -29,7 +26,8 @@ def require_approved(incident):
         or incident.agreement_status
         not in {"AGREED", "AUTHORITY_DECISION", "NOT_REQUIRED"}
     ):
-        fail(
+        raise ServiceError(
+            409,
             "COMPENSATION_NOT_APPROVED",
             "Nghĩa vụ bồi thường chưa được ghi nhận hợp lệ.",
         )
@@ -37,7 +35,7 @@ def require_approved(incident):
 
 def cash_enabled(context):
     if not demo_payments_enabled():
-        ops.fail(
+        raise ServiceError(
             503,
             "FEATURE_NOT_ENABLED",
             "Chức năng thanh toán ví hiện chưa được bật.",
@@ -46,7 +44,7 @@ def cash_enabled(context):
     wallet = context["wallet"]
 
     if wallet is None or wallet.status != "ACTIVE":
-        fail("WALLET_UNAVAILABLE", "Ví phải ở trạng thái ACTIVE.")
+        raise ServiceError(409, "WALLET_UNAVAILABLE", "Ví phải ở trạng thái ACTIVE.")
 
     finance.checked_money(wallet.balance, "wallet_balance")
 
@@ -79,7 +77,8 @@ def load_ledger(db, context):
     ).all()
 
     if any(row.status == "PENDING" for row in all_rows):
-        fail(
+        raise ServiceError(
+            409,
             "PENDING_FINANCIAL_TRANSACTION",
             "Chuyến còn giao dịch tài chính chưa hoàn tất.",
         )
@@ -123,7 +122,7 @@ def load_ledger(db, context):
         finance.checked_money(row.amount, "transaction_amount")
 
         if row.amount <= ZERO:
-            fail("INVALID_LEDGER", "Bút toán tiền phải lớn hơn 0.")
+            raise ServiceError(409, "INVALID_LEDGER", "Bút toán tiền phải lớn hơn 0.")
 
         expected_wallet_type = None
         wallet_sign = 0
@@ -133,14 +132,15 @@ def load_ledger(db, context):
                 row.incident_id is not None
                 or row.invoice_id is not None
             ):
-                fail("INVALID_DEPOSIT_SOURCE", "Nguồn cọc không hợp lệ.")
+                raise ServiceError(409, "INVALID_DEPOSIT_SOURCE", "Nguồn cọc không hợp lệ.")
 
             expected_wallet_type = "RENTAL_DEPOSIT"
             wallet_sign = -1
 
         else:
             if row.incident_id != incident.id:
-                fail(
+                raise ServiceError(
+                    409,
                     "LEGACY_FINANCE_REVIEW_REQUIRED",
                     "Có giao dịch ngoài ledger sự cố cần đối chiếu riêng.",
                 )
@@ -149,13 +149,14 @@ def load_ledger(db, context):
                 if row.obligation_type not in {
                     "RENTAL_FEE", "COMPENSATION",
                 }:
-                    fail("INVALID_LEDGER", "Loại khoản thu không hợp lệ.")
+                    raise ServiceError(409, "INVALID_LEDGER", "Loại khoản thu không hợp lệ.")
 
                 if row.funding_source == "DEPOSIT":
                     source = deposits.get(row.source_transaction_id)
 
                     if source is None:
-                        fail(
+                        raise ServiceError(
+                            409,
                             "INVALID_DEPOSIT_SOURCE",
                             "Khoản cấn cọc thiếu giao dịch thu cọc gốc.",
                         )
@@ -164,7 +165,7 @@ def load_ledger(db, context):
 
                 elif row.funding_source == "WALLET":
                     if row.source_transaction_id is not None:
-                        fail("INVALID_LEDGER", "Khoản thu ví có nguồn sai.")
+                        raise ServiceError(409, "INVALID_LEDGER", "Khoản thu ví có nguồn sai.")
 
                     expected_wallet_type = (
                         "RENTAL_PAYMENT"
@@ -174,7 +175,7 @@ def load_ledger(db, context):
                     wallet_sign = -1
 
                 else:
-                    fail("INVALID_LEDGER", "Nguồn tiền không hợp lệ.")
+                    raise ServiceError(409, "INVALID_LEDGER", "Nguồn tiền không hợp lệ.")
 
                 if row.obligation_type == "RENTAL_FEE":
                     rent_paid += row.amount
@@ -187,7 +188,8 @@ def load_ledger(db, context):
                     source = deposits.get(row.source_transaction_id)
 
                     if source is None or row.funding_source != "DEPOSIT":
-                        fail(
+                        raise ServiceError(
+                            409,
                             "INVALID_DEPOSIT_REFUND",
                             "Khoản hoàn cọc thiếu nguồn cọc hợp lệ.",
                         )
@@ -202,7 +204,8 @@ def load_ledger(db, context):
                         source is None
                         or source.funding_source != row.funding_source
                     ):
-                        fail(
+                        raise ServiceError(
+                            409,
                             "INVALID_COMPENSATION_REFUND",
                             "Khoản hoàn không khớp khoản thu bồi thường gốc.",
                         )
@@ -212,7 +215,7 @@ def load_ledger(db, context):
                     expected_wallet_type = "COMPENSATION_REFUND"
 
                 else:
-                    fail("INVALID_LEDGER", "Loại khoản hoàn không hợp lệ.")
+                    raise ServiceError(409, "INVALID_LEDGER", "Loại khoản hoàn không hợp lệ.")
 
                 wallet_sign = 1
 
@@ -222,25 +225,26 @@ def load_ledger(db, context):
                     or row.funding_source is not None
                     or row.source_transaction_id is not None
                 ):
-                    fail("INVALID_LEDGER", "Bút toán điều chỉnh không hợp lệ.")
+                    raise ServiceError(409, "INVALID_LEDGER", "Bút toán điều chỉnh không hợp lệ.")
 
                 if row.adjustment_direction == "INCREASE":
                     adjustment_total += row.amount
                 elif row.adjustment_direction == "DECREASE":
                     adjustment_total -= row.amount
                 else:
-                    fail("INVALID_LEDGER", "Chiều điều chỉnh không hợp lệ.")
+                    raise ServiceError(409, "INVALID_LEDGER", "Chiều điều chỉnh không hợp lệ.")
 
                 adjustment_count += 1
 
             else:
-                fail("INVALID_LEDGER", "Ledger chứa loại giao dịch chưa hỗ trợ.")
+                raise ServiceError(409, "INVALID_LEDGER", "Ledger chứa loại giao dịch chưa hỗ trợ.")
 
         wallet_entry = wallet_by_transaction.get(row.id)
 
         if expected_wallet_type is None:
             if wallet_entry is not None:
-                fail(
+                raise ServiceError(
+                    409,
                     "UNEXPECTED_WALLET_ENTRY",
                     "Cấn cọc/điều chỉnh nghĩa vụ không được biến động ví.",
                 )
@@ -253,7 +257,8 @@ def load_ledger(db, context):
                 or wallet_entry.type != expected_wallet_type
                 or wallet_entry.amount != row.amount
             ):
-                fail(
+                raise ServiceError(
+                    409,
                     "WALLET_LEDGER_MISMATCH",
                     "Giao dịch không khớp bút toán ví.",
                 )
@@ -269,7 +274,8 @@ def load_ledger(db, context):
                 wallet_entry.balance_after - wallet_entry.balance_before
                 != wallet_sign * row.amount
             ):
-                fail(
+                raise ServiceError(
+                    409,
                     "WALLET_LEDGER_MISMATCH",
                     "Biến động số dư không khớp giao dịch.",
                 )
@@ -280,7 +286,8 @@ def load_ledger(db, context):
         left = source.amount - deposit_used[row_id]
 
         if left < ZERO:
-            fail(
+            raise ServiceError(
+                409,
                 "DEPOSIT_OVER_ALLOCATED",
                 "Một khoản cọc đã bị cấn/hoàn vượt số tiền thu gốc.",
             )
@@ -288,14 +295,16 @@ def load_ledger(db, context):
         deposit_left[row_id] = left
 
     if sum(deposit_left.values(), ZERO) != rental.deposit_held:
-        fail(
+        raise ServiceError(
+            409,
             "DEPOSIT_HELD_MISMATCH",
             "Cọc còn giữ không khớp ledger.",
         )
 
     for row_id, source in receipts.items():
         if refunded_by_receipt[row_id] > source.amount:
-            fail(
+            raise ServiceError(
+                409,
                 "COMPENSATION_OVER_REFUNDED",
                 "Khoản thu bồi thường đã bị hoàn vượt số thực thu.",
             )
@@ -314,12 +323,14 @@ def load_ledger(db, context):
             or rental.total_price != invoice.total_amount
             or any(row.invoice_id != invoice.id for row in rent_postings)
         ):
-            fail(
+            raise ServiceError(
+                409,
                 "RENT_LEDGER_MISMATCH",
                 "Tiền thuê đã quyết toán không khớp hóa đơn/ledger.",
             )
     elif invoice is not None or rent_postings:
-        fail(
+        raise ServiceError(
+            409,
             "RENT_LEDGER_MISMATCH",
             "Có hóa đơn/khoản thu nhưng thiếu mốc quyết toán tiền thuê.",
         )
@@ -329,7 +340,8 @@ def load_ledger(db, context):
         or compensation_refunded > ZERO
         or adjustment_count > 0
     ):
-        fail(
+        raise ServiceError(
+            409,
             "LEGACY_FINANCE_REVIEW_REQUIRED",
             "Hồ sơ chứa bút toán bồi thường nội bộ không thuộc luồng hiện hành.",
         )
@@ -456,7 +468,7 @@ def post(
     decision_ticket_id=None,
 ):
     if amount <= ZERO:
-        fail("INVALID_POSTING_AMOUNT", "Không tạo bút toán tiền bằng 0.")
+        raise ServiceError(409, "INVALID_POSTING_AMOUNT", "Không tạo bút toán tiền bằng 0.")
 
     transaction = Transaction(
         rental_id=context["rental"].id,
@@ -493,10 +505,10 @@ def post(
         after = before + delta
 
         if after < ZERO:
-            fail("INSUFFICIENT_BALANCE", "Ví không đủ tiền.")
+            raise ServiceError(409, "INSUFFICIENT_BALANCE", "Ví không đủ tiền.")
 
         if after > finance.MAX_MONEY:
-            fail("WALLET_LIMIT_EXCEEDED", "Số dư sau giao dịch vượt giới hạn.")
+            raise ServiceError(409, "WALLET_LIMIT_EXCEEDED", "Số dư sau giao dịch vượt giới hạn.")
 
         if obligation == "COMPENSATION":
             wallet_type = (
@@ -543,7 +555,8 @@ def refund_deposit(db, context, actor, body, record):
     state["before"] = finance.financial_snapshot(incident)
 
     if incident.rent_settled_at is None:
-        fail(
+        raise ServiceError(
+            409,
             "RENT_SETTLEMENT_REQUIRED",
             "Phải quyết toán tiền thuê trước khi hoàn cọc dư.",
         )
@@ -551,7 +564,7 @@ def refund_deposit(db, context, actor, body, record):
     amount = rental.deposit_held
 
     if body.expected_amount != amount:
-        fail("AMOUNT_CHANGED", "Số cọc còn giữ đã thay đổi.")
+        raise ServiceError(409, "AMOUNT_CHANGED", "Số cọc còn giữ đã thay đổi.")
 
     if amount == ZERO:
         return {"nothing_to_refund": True, **summary(context, state)}
@@ -559,7 +572,7 @@ def refund_deposit(db, context, actor, body, record):
     cash_enabled(context)
 
     if context["wallet"].balance + amount > finance.MAX_MONEY:
-        fail("WALLET_LIMIT_EXCEEDED", "Ví không đủ hạn mức nhận toàn bộ cọc dư.")
+        raise ServiceError(409, "WALLET_LIMIT_EXCEEDED", "Ví không đủ hạn mức nhận toàn bộ cọc dư.")
 
     for source in state["deposits"]:
         part = state["deposit_left"][source.id]
@@ -596,7 +609,8 @@ def close_incident(db, context, actor, body, record):
         return {"already_closed": True, **summary(context, state)}
 
     if not summary(context, state)["can_close"]:
-        fail(
+        raise ServiceError(
+            409,
             "INCIDENT_NOT_READY_TO_CLOSE",
             "Còn tiền thuê, cọc dư hoặc kết quả bồi thường ngoài hệ thống "
             "chưa giải quyết.",
