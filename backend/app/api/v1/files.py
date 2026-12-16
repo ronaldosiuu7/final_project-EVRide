@@ -30,6 +30,7 @@ from app.database import get_db
 from app.models import FileAttachment, StoredFile, User, UserDocument
 
 from app.models import Rental, SupportTicket
+from app.core.errors import ServiceError
 router = APIRouter(tags=["Files"], route_class=SafeAPIRoute)
 
 BACKEND_DIR = Path(__file__).resolve().parents[3]
@@ -331,6 +332,30 @@ def _sanitize_original_filename(raw_filename: str | None, fallback: str) -> str:
     return cleaned[:MAX_ORIGINAL_FILENAME_LEN]
 
 
+def _persist_stored_file(
+    db: Session,
+    file_path: Path,
+    chunks: bytearray,
+    stored_file: StoredFile,
+) -> StoredFile:
+    """Ghi file và gói trọn thao tác DB (add/commit/refresh, rollback + xóa file khi lỗi) trên threadpool."""
+    committed = False
+    try:
+        _write_bytes_to_path(file_path, chunks)
+        chunks.clear()
+        db.add(stored_file)
+        db.commit()
+        committed = True
+    except Exception:
+        chunks.clear()
+        if not committed:
+            db.rollback()
+            file_path.unlink(missing_ok=True)
+        raise
+    db.refresh(stored_file)
+    return stored_file
+
+
 @router.post("/files/upload", status_code=status.HTTP_201_CREATED)
 async def upload_file(
     request: Request,
@@ -354,12 +379,10 @@ async def upload_file(
         message="Bạn tải tệp lên quá nhiều lần. Vui lòng thử lại sau.",
     )
     if file.content_type not in ALLOWED_CONTENT_TYPES:
-        raise HTTPException(
-            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail={
-                "code": "UNSUPPORTED_MEDIA_TYPE",
-                "message": "Chỉ chấp nhận file ảnh định dạng JPEG, PNG hoặc WebP.",
-            },
+        raise ServiceError(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            "UNSUPPORTED_MEDIA_TYPE",
+            "Chỉ chấp nhận file ảnh định dạng JPEG, PNG hoặc WebP.",
         )
 
     chunks = bytearray()
@@ -371,34 +394,28 @@ async def upload_file(
             break
         size += len(chunk)
         if size > MAX_FILE_SIZE:
-            raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail={
-                    "code": "FILE_TOO_LARGE",
-                    "message": "Kích thước file phải từ 1 byte đến tối đa 10 MiB.",
-                },
+            raise ServiceError(
+                status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                "FILE_TOO_LARGE",
+                "Kích thước file phải từ 1 byte đến tối đa 10 MiB.",
             )
         chunks.extend(chunk)
         hasher.update(chunk)
 
     if size < 1:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail={
-                "code": "FILE_TOO_LARGE",
-                "message": "Kích thước file phải từ 1 byte đến tối đa 10 MiB.",
-            },
+        raise ServiceError(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            "FILE_TOO_LARGE",
+            "Kích thước file phải từ 1 byte đến tối đa 10 MiB.",
         )
 
     # Giải mã kiểm tra ảnh ngoài event loop để tránh nghẽn worker
     detected_content_type = await run_in_threadpool(_detect_image_content_type, chunks)
     if detected_content_type is None or detected_content_type != file.content_type:
-        raise HTTPException(
-            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail={
-                "code": "UNSUPPORTED_MEDIA_TYPE",
-                "message": "Nội dung tệp không phải ảnh JPEG, PNG hoặc WebP hợp lệ.",
-            },
+        raise ServiceError(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            "UNSUPPORTED_MEDIA_TYPE",
+            "Nội dung tệp không phải ảnh JPEG, PNG hoặc WebP hợp lệ.",
         )
 
     sha256_hash = hasher.hexdigest()
@@ -409,33 +426,18 @@ async def upload_file(
     original_filename = _sanitize_original_filename(file.filename, unique_filename)
     file_path = UPLOAD_DIR / unique_filename
 
-    # Ghi file ra đĩa và lưu metadata trong cùng khối dọn dẹp;
-    # chỉ xóa file vật lý nếu ghi đĩa lỗi hoặc transaction chưa commit thành công.
-    committed = False
-    try:
-        await run_in_threadpool(_write_bytes_to_path, file_path, chunks)
-        chunks.clear()
-        stored_file = StoredFile(
-            object_key=f"uploads/{unique_filename}",
-            original_filename=original_filename,
-            content_type=detected_content_type,
-            size_bytes=size,
-            sha256=sha256_hash,
-            status="READY",
-            uploaded_by=current_user.id,
-            verified_at=datetime.now(timezone.utc),
-        )
-        db.add(stored_file)
-        db.commit()
-        committed = True
-    except Exception:
-        chunks.clear()
-        if not committed:
-            db.rollback()
-            file_path.unlink(missing_ok=True)
-        raise
-
-    db.refresh(stored_file)
+    # Ghi file ra đĩa và lưu metadata ngoài event loop; xóa file vật lý nếu ghi đĩa hoặc commit lỗi.
+    stored_file = StoredFile(
+        object_key=f"uploads/{unique_filename}",
+        original_filename=original_filename,
+        content_type=detected_content_type,
+        size_bytes=size,
+        sha256=sha256_hash,
+        status="READY",
+        uploaded_by=current_user.id,
+        verified_at=datetime.now(timezone.utc),
+    )
+    stored_file = await run_in_threadpool(_persist_stored_file, db, file_path, chunks, stored_file)
 
     return make_response(
         {
@@ -462,9 +464,10 @@ def download_file(
     """
     stored_file = db.get(StoredFile, file_id)
     if stored_file is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "NOT_FOUND", "message": "File không tồn tại."},
+        raise ServiceError(
+            status.HTTP_404_NOT_FOUND,
+            "NOT_FOUND",
+            "File không tồn tại.",
         )
 
     # Kiểm tra phân quyền bảo mật:
@@ -499,17 +502,19 @@ def download_file(
                     is_ticket_owner = True
 
     if not (is_staff_or_manager or is_uploader or is_document_owner or is_ticket_owner):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "NOT_FOUND", "message": "File không tồn tại."},
+        raise ServiceError(
+            status.HTTP_404_NOT_FOUND,
+            "NOT_FOUND",
+            "File không tồn tại.",
         )
 
     # Đọc file từ đĩa (đảm bảo luôn nằm trong UPLOAD_DIR)
     file_path = (BACKEND_DIR / stored_file.object_key).resolve()
     if not file_path.is_relative_to(UPLOAD_DIR.resolve()) or not file_path.exists():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "NOT_FOUND", "message": "File vật lý không tìm thấy trên hệ thống lưu trữ."},
+        raise ServiceError(
+            status.HTTP_404_NOT_FOUND,
+            "NOT_FOUND",
+            "File vật lý không tìm thấy trên hệ thống lưu trữ.",
         )
 
     return FileResponse(
