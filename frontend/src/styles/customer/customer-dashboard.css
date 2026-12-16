@@ -131,7 +131,7 @@
 
 
 /* ===== Ported from develop customer.css (merge Phase 3, T4) ===== */
-/* /* ===== Home Page: Editorial Hero, Workflow Strip & Active Trip Bar ===== */ */
+/* ===== Home Page: Editorial Hero, Workflow Strip & Active Trip Bar ===== */
 .active-rental-highlight {
   padding: 16px 20px;
   border-radius: var(--cust-radius-md);
@@ -304,7 +304,7 @@
   font-weight: 700;
   color: var(--cust-ink);
 }
-/* /* Dải quy trình 3 bước (Architectural Strip — không lặp lại khối card giống trạm) */ */
+/* Dải quy trình 3 bước (Architectural Strip — không lặp lại khối card giống trạm) */
 .customer-workflow-strip {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -313,7 +313,7 @@
   border-bottom: 1px solid var(--cust-border);
   padding: 20px 0;
 }
-/* /* ===== Home Page: Editorial Hero, Workflow Strip & Active Trip Bar ===== */ */
+/* ===== Home Page: Editorial Hero, Workflow Strip & Active Trip Bar ===== */
 .customer-workflow-step {
   display: flex;
   align-items: flex-start;

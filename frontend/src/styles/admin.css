@@ -158,7 +158,7 @@
 }
 
 /* ===== Ported/unioned from develop admin.css (merge Phase 3, T4) ===== */
-/* /* EVRide Operations & Shared UI Stylesheet — Unified Modern Urban Mobility Design System */ */
+/* EVRide Operations & Shared UI Stylesheet — Unified Modern Urban Mobility Design System */
 .admin-container {
   --bg-page: #f5f8f7;
   --bg-surface: #ffffff;
@@ -204,7 +204,7 @@
   padding: 2px 6px;
   border-radius: 5px;
 }
-/* /* ===== Layout ===== */ */
+/* ===== Layout ===== */
 .admin-container .admin-skip-link {
   position: absolute;
   left: -9999px;
@@ -329,6 +329,13 @@
   color: var(--text-main);
   font-size: 0.85rem;
 }
+/* Desktop header stays one row; user label truncates instead of wrapping meta to a clipped second line. */
+@media (min-width: 861px) {
+  .admin-container .admin-header-title { flex-shrink: 0; }
+  .admin-container .admin-header-title h3 { white-space: nowrap; }
+  .admin-container .admin-header-meta { flex-wrap: nowrap; flex: 0 1 auto; min-width: 0; }
+  .admin-container .admin-header-user { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
 .admin-container .admin-content:focus {
   outline: none;
 }
@@ -338,7 +345,7 @@
 .admin-container .sidebar-backdrop {
   display: none;
 }
-/* /* ===== Typography & Page helpers ===== */ */
+/* ===== Typography & Page helpers ===== */
 .admin-container .page-header {
   display: flex;
   flex-wrap: wrap;
@@ -395,7 +402,7 @@
 .admin-container .full-width {
   width: 100%;
 }
-/* /* ===== Cards & KPI grids ===== */ */
+/* ===== Cards & KPI grids ===== */
 .admin-container .card {
   background: var(--bg-surface);
   border: 1px solid var(--border-color);
@@ -474,7 +481,7 @@
   color: var(--text-main);
   word-break: break-word;
 }
-/* /* ===== Buttons ===== */ */
+/* ===== Buttons ===== */
 .admin-container .btn:hover:not(:disabled) {
   background: var(--bg-subtle);
   border-color: #94a3b8;
@@ -522,7 +529,7 @@
   justify-content: center;
   gap: 6px;
 }
-/* /* ===== Forms & Filters ===== */ */
+/* ===== Forms & Filters ===== */
 .admin-container .form-field label {
   font-size: 0.8125rem;
   font-weight: 500;
@@ -570,6 +577,8 @@
   gap: 12px;
   flex: 1;
 }
+/* Basis caps select/input max-content so filters flow in rows, not 1-col. */
+.admin-container .filter-fields .form-field { flex: 1 1 170px; min-width: 0; }
 .admin-container .filter-label {
   font-size: 0.875rem;
   font-weight: 600;
@@ -580,7 +589,7 @@
   display: flex;
   gap: 8px;
 }
-/* /* ===== Alerts & Badges ===== */ */
+/* ===== Alerts & Badges ===== */
 .admin-container .alert {
   padding: 12px 14px;
   border-radius: 8px;
@@ -618,7 +627,7 @@
   background: var(--info-bg);
   color: var(--info-fg);
 }
-/* /* ===== Tables & Pagination ===== */ */
+/* ===== Tables & Pagination ===== */
 .admin-container .data-table tbody tr:last-child td {
   border-bottom: none;
 }
@@ -669,7 +678,7 @@
   background: var(--bg-surface);
   font: inherit;
 }
-/* /* ===== State Boxes ===== */ */
+/* ===== State Boxes ===== */
 .admin-container .state-box {
   display: flex;
   flex-direction: column;
@@ -724,7 +733,7 @@
     transform: rotate(360deg);
   }
 }
-/* /* ===== Tabs ===== */ */
+/* ===== Tabs ===== */
 .admin-container .tabs-bar {
   display: flex;
   flex-wrap: wrap;
@@ -758,7 +767,7 @@
   color: #374151;
   font-size: 0.75rem;
 }
-/* /* ===== Modals & Toasts ===== */ */
+/* ===== Modals & Toasts ===== */
 .admin-container .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -839,7 +848,7 @@
   flex-direction: column;
   gap: 2px;
 }
-/* /* ===== Auth Gate ===== */ */
+/* ===== Auth Gate ===== */
 .admin-container .auth-gate {
   min-height: 100vh;
   display: flex;
@@ -869,7 +878,7 @@
   border-top: 1px solid var(--border-color);
   padding-top: 12px;
 }
-/* /* ===== Private Images & Charts ===== */ */
+/* ===== Private Images & Charts ===== */
 .admin-container .private-image-box {
   border: 1px solid var(--border-color);
   border-radius: 8px;
@@ -1033,7 +1042,7 @@
 }
 
 @media (max-width: 768px) {
-/* /* ===== Responsive 1280px -> 390px ===== */ */
+/* ===== Responsive 1280px -> 390px ===== */
 .admin-container .admin-sidebar {
     position: fixed;
     inset: 0 auto 0 0;

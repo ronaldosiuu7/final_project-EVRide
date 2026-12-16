@@ -183,7 +183,7 @@
 
 
 /* ===== Ported from develop customer.css (merge Phase 3, T4) ===== */
-/* /* ===== Station Discovery Toolbar (Desktop-First Filter Panel) ===== */ */
+/* ===== Station Discovery Toolbar (Desktop-First Filter Panel) ===== */
 .station-filter-panel {
   background: var(--cust-surface);
   border: 1px solid var(--cust-border);
@@ -266,7 +266,7 @@
   border-color: var(--cust-primary);
   color: var(--cust-primary-hover);
 }
-/* /* ===== Cards, StationCard & Skeleton Grid ===== */ */
+/* ===== Cards, StationCard & Skeleton Grid ===== */
 .customer-card-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -300,11 +300,11 @@
   margin-top: auto;
   padding-top: 4px;
 }
-/* /* StationCard: bố cục sạch, dễ quét mắt trên desktop, không lồng nhiều hộp màu */ */
+/* StationCard: bố cục sạch, dễ quét mắt trên desktop, không lồng nhiều hộp màu */
 .station-card {
   gap: 14px;
 }
-/* /* ===== Cards, StationCard & Skeleton Grid ===== */ */
+/* ===== Cards, StationCard & Skeleton Grid ===== */
 .station-card-header {
   display: flex;
   align-items: flex-start;
@@ -417,7 +417,7 @@
   border-radius: var(--cust-radius-sm);
   background: #eef2f6;
 }
-/* /* ===== Station Detail, Vehicle Discovery & Vehicle Detail (Đợt 2) ===== */ */
+/* ===== Station Detail, Vehicle Discovery & Vehicle Detail (Đợt 2) ===== */
 .station-card-hours {
   padding: 10px 12px;
   border-radius: 10px;
@@ -511,7 +511,7 @@
   background-color: var(--cust-subtle);
   border: 1px solid var(--cust-border);
 }
-/* /* Vehicle Filter Toolbar (Desktop-first, đồng nhất với station-filter-panel) */ */
+/* Vehicle Filter Toolbar (Desktop-first, đồng nhất với station-filter-panel) */
 .vehicle-filter-panel {
   background: var(--cust-surface);
   border: 1px solid var(--cust-border);
@@ -519,7 +519,7 @@
   padding: 16px 20px;
   box-shadow: var(--cust-shadow-xs);
 }
-/* /* ===== Station Detail, Vehicle Discovery & Vehicle Detail (Đợt 2) ===== */ */
+/* ===== Station Detail, Vehicle Discovery & Vehicle Detail (Đợt 2) ===== */
 .vehicle-filter-grid {
   display: grid;
   grid-template-columns: minmax(220px, 1fr) minmax(260px, 1.35fr) auto;
@@ -545,13 +545,13 @@
   border-color: var(--cust-border-strong);
   font-size: 0.9rem;
 }
-/* /* VehicleCard & Skeleton */ */
+/* VehicleCard & Skeleton */
 .vehicle-card {
   padding: 0;
   overflow: hidden;
   gap: 0;
 }
-/* /* ===== Station Detail, Vehicle Discovery & Vehicle Detail (Đợt 2) ===== */ */
+/* ===== Station Detail, Vehicle Discovery & Vehicle Detail (Đợt 2) ===== */
 .vehicle-card-visual {
   position: relative;
   background: linear-gradient(160deg, #f0fdfa 0%, #f8fafc 100%);
@@ -685,14 +685,14 @@
   background-size: 200% 100%;
   animation: custSkeletonShimmer 1.4s ease-in-out infinite;
 }
-/* /* Vehicle Detail Editorial 2-Column Layout */ */
+/* Vehicle Detail Editorial 2-Column Layout */
 .vehicle-detail-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(350px, 0.92fr);
   gap: 24px;
   align-items: start;
 }
-/* /* ===== Station Detail, Vehicle Discovery & Vehicle Detail (Đợt 2) ===== */ */
+/* ===== Station Detail, Vehicle Discovery & Vehicle Detail (Đợt 2) ===== */
 .vehicle-detail-main {
   display: flex;
   flex-direction: column;
@@ -792,7 +792,7 @@
   flex-shrink: 0;
   margin-top: 2px;
 }
-/* /* ReserveVehicleModal layout */ */
+/* ReserveVehicleModal layout */
 .reserve-vehicle-summary {
   padding: 14px 16px;
   border-radius: var(--cust-radius-md);
@@ -802,7 +802,7 @@
   flex-direction: column;
   gap: 8px;
 }
-/* /* ===== Station Detail, Vehicle Discovery & Vehicle Detail (Đợt 2) ===== */ */
+/* ===== Station Detail, Vehicle Discovery & Vehicle Detail (Đợt 2) ===== */
 .reserve-vehicle-summary-head {
   display: flex;
   align-items: flex-start;
@@ -883,7 +883,7 @@
   }
 }
 
-/* /* ===== Station Capacity Bar, Out-of-Stock Notice, Pickup/Return Guide & Rental Stepper ===== */ */
+/* ===== Station Capacity Bar, Out-of-Stock Notice, Pickup/Return Guide & Rental Stepper ===== */
 .station-capacity-block {
   display: flex;
   flex-direction: column;
@@ -930,7 +930,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-/* /* Tôn trọng tùy chọn giảm chuyển động của hệ điều hành (WCAG 2.2) */ */
+/* Tôn trọng tùy chọn giảm chuyển động của hệ điều hành (WCAG 2.2) */
 .customer-card:hover {
     transform: none;
   }

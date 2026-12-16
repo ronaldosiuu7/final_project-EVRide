@@ -65,7 +65,7 @@
 
 
 /* ===== Ported from develop customer.css (merge Phase 3, T4) ===== */
-/* /* ===== Profile, Eligibility Banner & Shared Image Upload ===== */ */
+/* ===== Profile, Eligibility Banner & Shared Image Upload ===== */
 .profile-layout-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

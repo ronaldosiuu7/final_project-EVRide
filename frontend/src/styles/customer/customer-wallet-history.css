@@ -223,7 +223,7 @@
   flex-shrink: 0;
 }
 
-/* /* ===== Customer Wallet & Top-up Approval Flow ===== */ */
+/* ===== Customer Wallet & Top-up Approval Flow ===== */
 .wallet-overview-grid {
   display: grid;
   grid-template-columns: minmax(280px, 0.9fr) minmax(0, 1.3fr);
@@ -309,7 +309,7 @@
   letter-spacing: 0.04em;
 }
 
-/* /* ===== Review Stars, FAQ Accordion & Chatbot ===== */ */
+/* ===== Review Stars, FAQ Accordion & Chatbot ===== */
 .rating-stars-row {
   display: flex;
   gap: 8px;

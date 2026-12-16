@@ -206,7 +206,7 @@
 }
 
 /* ===== Ported from develop maps.css (merge Phase 3, T4) ===== */
-/* /* ===== EVRide Interactive Map System (Leaflet) ===== */ */
+/* ===== EVRide Interactive Map System (Leaflet) ===== */
 .ev-map-shell {
   display: flex;
   flex-direction: column;
@@ -318,12 +318,12 @@
   color: #0f172a;
   font-weight: 700;
 }
-/* /* Custom Station Pin Markers */ */
+/* Custom Station Pin Markers */
 .ev-map-pin-wrapper {
   background: transparent;
   border: none;
 }
-/* /* ===== EVRide Interactive Map System (Leaflet) ===== */ */
+/* ===== EVRide Interactive Map System (Leaflet) ===== */
 .ev-map-pin {
   position: relative;
   display: inline-flex;
@@ -394,17 +394,17 @@
   box-shadow: 0 0 0 4px rgba(15, 118, 110, 0.34), 0 8px 18px rgba(15, 23, 42, 0.32);
   z-index: 900;
 }
-/* /* User Geolocation Dot */ */
+/* User Geolocation Dot */
 .ev-map .ev-user-dot-wrapper {
   background: transparent;
   border: none;
 }
-/* /* GPS Route Markers */ */
+/* GPS Route Markers */
 .ev-map .ev-gps-dot-wrapper {
   background: transparent;
   border: none;
 }
-/* /* ===== EVRide Interactive Map System (Leaflet) ===== */ */
+/* ===== EVRide Interactive Map System (Leaflet) ===== */
 .ev-map .ev-gps-latest-dot {
   width: 18px;
   height: 18px;
@@ -427,7 +427,7 @@
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.3);
   transform: translate(-50%, -50%);
 }
-/* /* Selected Station Card under Map */ */
+/* Selected Station Card under Map */
 .ev-map-selected-card {
   display: flex;
   align-items: center;
@@ -439,7 +439,7 @@
   background: #f8fafc;
   border: 1px solid #cbd5e1;
 }
-/* /* ===== EVRide Interactive Map System (Leaflet) ===== */ */
+/* ===== EVRide Interactive Map System (Leaflet) ===== */
 .ev-map-selected-info {
   display: flex;
   flex-direction: column;
@@ -487,7 +487,7 @@
   border-color: #fde68a;
   color: #92400e;
 }
-/* /* View Switcher on Customer Station List */ */
+/* View Switcher on Customer Station List */
 .ev-map .station-view-switch {
   display: inline-flex;
   align-items: center;
@@ -497,7 +497,7 @@
   border: 1px solid #e2e8f0;
   border-radius: 10px;
 }
-/* /* ===== EVRide Interactive Map System (Leaflet) ===== */ */
+/* ===== EVRide Interactive Map System (Leaflet) ===== */
 .ev-map .station-view-btn {
   border: none;
   background: transparent;
@@ -532,7 +532,7 @@
   border-color: #0f766e;
   box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.18), 0 8px 20px rgba(15, 23, 42, 0.08);
 }
-/* /* Custom Leaflet Tooltip */ */
+/* Custom Leaflet Tooltip */
 .ev-map-tooltip.leaflet-tooltip {
   font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
   font-size: 12px;
@@ -544,7 +544,7 @@
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
   padding: 6px 10px;
 }
-/* /* ===== EVRide Interactive Map System (Leaflet) ===== */ */
+/* ===== EVRide Interactive Map System (Leaflet) ===== */
 .ev-map .ev-gps-row-active {
   background: #ecfdf5 !important;
 }

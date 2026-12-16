@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Button, ConfirmDialog, Modal, SelectField, TextField, useToast } from '../../components/ui';
 import { useAuth } from '../../lib/auth.jsx';
+import { captureIdentity, isSameIdentity } from '../../lib/api.js';
 import { updateUser } from '../../services/accountsApi';
 import { getApiErrorMessage } from '../../utils/errorMessages';
 import { mapApiFieldErrors } from '../../utils/validation';
@@ -33,11 +34,13 @@ export default function UserEditModal({ user, onClose, onSuccess }) {
   };
 
   const executeUpdate = async (payload) => {
+    const identity = captureIdentity();
     setSubmitting(true);
     setFieldErrors({});
     setFormError('');
     try {
       const res = await updateUser(user.id, payload);
+      if (!isSameIdentity(identity)) { setFormError('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return; }
       toast.success(`Đã cập nhật tài khoản #${user.id}.`);
       if (currentUser?.id === user.id && payload.status && payload.status !== 'ACTIVE') {
         await signOut();
@@ -45,8 +48,12 @@ export default function UserEditModal({ user, onClose, onSuccess }) {
       }
       onSuccess(res.data);
     } catch (err) {
-      setFieldErrors(mapApiFieldErrors(err));
-      setFormError(getApiErrorMessage(err));
+      if (!isSameIdentity(identity)) {
+        setFormError('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.');
+      } else {
+        setFieldErrors(mapApiFieldErrors(err));
+        setFormError(getApiErrorMessage(err));
+      }
     } finally {
       setSubmitting(false);
     }

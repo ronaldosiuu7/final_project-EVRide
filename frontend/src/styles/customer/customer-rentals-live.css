@@ -106,7 +106,7 @@
 }
 
 /* ===== Ported from develop customer.css (merge Phase 3, T4) ===== */
-/* /* ===== Customer Rentals, Reservation Hold, Return Quote & Simulated GPS ===== */ */
+/* ===== Customer Rentals, Reservation Hold, Return Quote & Simulated GPS ===== */
 .rental-rules-list {
   margin: 4px 0 0 18px;
   display: flex;
@@ -242,6 +242,9 @@
   background: #e2e8f0;
   color: var(--cust-muted);
 }
+/* S2: inactive step ground follows the dark --cust-subtle (placed before the
+   is-done/is-current rules so those equal-specificity states still win). */
+[data-theme='dark'] .customer-app .rental-stepper-num { background: var(--cust-subtle); }
 .rental-stepper-item.is-done .rental-stepper-num {
   background: var(--cust-emerald);
   color: #ffffff;

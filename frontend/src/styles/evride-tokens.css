@@ -134,6 +134,19 @@ html[data-theme='dark'] body { background: #0B0F12; }
   --c-line-strong: rgba(197, 240, 99, .45);
   --c-sidebar: #0B0F12;
   --c-on-dark: #E7F5C8;
+  /* Ported --cust-* neutrals (light values in customer-shell.css port block)
+     synced to the core dark palette above: page/surface/subtle + ink/body/muted
+     + borders. Mint/primary stay: they are a paired pale-accent scheme whose
+     teal-on-mint contrast is already AA, and --cust-primary is also a
+     white-text background. */
+  --cust-page: #0B0F12;
+  --cust-surface: #12181D;
+  --cust-subtle: #171E24;
+  --cust-ink: #F3F6F8;
+  --cust-body: #CBD5E1;
+  --cust-muted: #98A4AE;
+  --cust-border: rgba(243, 246, 248, .12);
+  --cust-border-strong: rgba(243, 246, 248, .36);
 }
 
 /* Colour-only crossfade, enabled only during an explicit toggle (the provider
