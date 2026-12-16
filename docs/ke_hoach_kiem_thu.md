@@ -22,7 +22,7 @@ Tài liệu xác định phạm vi kiểm thử của hệ thống EVRide, công
 ## 2. Công cụ và môi trường
 
 - Kiểm thử tích hợp chạy trên **PostgreSQL thật**, sử dụng database riêng có tên kết thúc bằng `_test` (`evride_test`); không tác động vào database chính (`evride_db`).
-- Các bộ kiểm thử tự động hiện có trong `backend/tests/` (**21 file**):
+- Các bộ kiểm thử tự động hiện có trong `backend/tests/` (**22 file**):
   - `test_auth_sessions.py`: Rolling Session, Refresh Token Rotation, grace replay, thu hồi phiên và tranh chấp đồng thời trên PostgreSQL.
   - `test_rental_flow.py`: Giữ xe 30 phút, tranh chấp đồng thời 2 khách đặt cùng 1 xe, kiểm tra số dư, idempotency, hết hạn/hủy giữ chỗ và thu cọc khi pickup trên PostgreSQL.
   - `test_incident_checkin_flow.py`: Danh sách kiểm tra 24 giờ (`/rental-check-ins`), `NO_ANSWER`, `ESCALATE` nguyên tử, `FALSE_ALARM`, vòng đời sự cố `LOSS_THEFT`, quyết toán thuê/hoàn cọc dư, bồi thường ngoài hệ thống, đóng hồ sơ, thu hồi sau đóng, bảo trì dùng chung (`incident_id`), `MANAGER` giải phóng xe và phân quyền HTTP trên PostgreSQL.
@@ -40,6 +40,7 @@ Tài liệu xác định phạm vi kiểm thử của hệ thống EVRide, công
   - `test_observability.py`: Kiểm thử `X-Request-ID`, access log JSON, `redact()`, `AuditLog.request_id` (`before_insert`) và toàn bộ 13 sự kiện kiểm toán auth/users/documents/files.
   - `test_upload_async.py`: Kiểm thử `async upload_file` chạy thao tác DB ngoài event loop qua `run_in_threadpool`, dọn file khi rollback và giữ nguyên chặn 413.
   - `test_serialization.py`: Kiểm thử schema Pydantic tường minh phân tách Customer/Staff thay `ops.output()` (ẩn `check_cycle`/`alert_*` với Customer) và `mask_document_number()` (PT-25).
+  - `test_services_batch_a.py`: Kiểm thử unit, IDOR và ranh giới tầng Router → Service → UoW cho `services/uow.py`, `services/documents.py`, `services/users.py`, `services/auth.py` và `services/files.py`.
   - `test_rental_pricing.py`, `test_promotions.py`, `test_business_schemas.py`, `test_demo_fixtures.py`: Unit test cho tính giá thuê/cọc, khuyến mãi, ràng buộc schema tiền tệ và dữ liệu seed demo.
 - Các bộ kiểm thử tự động phía Frontend trong `frontend/tests/` (13 file, 75 test, chạy qua `npm test` / `node --test tests/*.test.mjs`): `apiClient.test.mjs`, `authSession.test.mjs`, `customerLifecycle.test.mjs`, `customerRentals.test.mjs`, `customerSupportAndFaq.test.mjs`, `customerUiRefresh.test.mjs`, `customerWallet.test.mjs`, `entityDisplay.test.mjs`, `fleetDiscovery.test.mjs`, `mapHelpers.test.mjs`, `operations.test.mjs`, `profileAndFiles.test.mjs`, `promotionsAndFinance.test.mjs`.
 - Kiểm thử giao diện (thủ công): trình duyệt Chrome ở kích thước 1280px và 390px.
