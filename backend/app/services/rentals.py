@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+from collections.abc import Callable
 from datetime import datetime, time, timedelta, timezone
+from typing import Any
 from decimal import Decimal, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import (
@@ -28,17 +31,30 @@ from app.models import (
     Vehicle,
     Wallet,
 )
+from app.core.responses import make_response
 from app.schemas.rental import (
+    InitiateReturnRequest,
+    OperationalCancelRequest,
+    PickupRequest,
+    RentalCreate,
     ReturnQuoteRequest,
+    ReturnRequest,
     handover_out,
     invoice_out,
     quote_out,
     rental_out,
     transaction_out,
 )
+from app.schemas.wallet import wallet_out
 from app.services import fleet as fleet_service
 from app.services import wallets as wallet_service
 from app.services.errors import ServiceError
+from app.services.idempotency import (
+    begin_idempotent_request,
+    complete_idempotent_request,
+)
+from app.services.tx_retry import run_with_deadlock_retry
+from app.services.uow import WriteResult
 from app.services.promotions import (
     PromotionNotApplicable,
     calculate_promotion_discount,
@@ -1382,3 +1398,362 @@ def list_rental_transactions(
         .limit(page_size)
     ).all()
     return [transaction_out(row) for row in rows], total
+
+def _identity(value: Any) -> Any:
+    return value
+
+
+def _commit_idempotent_write(
+    session: Session,
+    record,
+    body: dict,
+    status_code: int,
+    *,
+    encode: Callable[[Any], Any],
+) -> WriteResult:
+    session.info.pop(LAZY_EXPIRATION_FLAG, None)
+    encoded = encode(body)
+    complete_idempotent_request(
+        record, status_code=status_code, response_body=encoded
+    )
+    session.commit()
+    return WriteResult(status_code=status_code, body=encoded)
+
+
+def finalize_idempotent_error(
+    session: Session,
+    record,
+    error: ServiceError,
+) -> WriteResult:
+    has_expiration = bool(session.info.pop(LAZY_EXPIRATION_FLAG, False))
+    if record is None:
+        session.rollback()
+        raise error
+    body = {
+        "error": {"code": error.code, "message": error.message},
+        "meta": make_response(None)["meta"],
+    }
+    if has_expiration:
+        complete_idempotent_request(
+            record, status_code=error.status_code, response_body=body
+        )
+        session.commit()
+        return WriteResult(status_code=error.status_code, body=body)
+    session.rollback()
+    raise error
+
+
+def _run_idempotent_rental_write(
+    session: Session,
+    *,
+    actor_id: int,
+    method: str,
+    path: str,
+    key: str | None,
+    payload: dict,
+    execute: Callable[[Any], dict],
+    encode: Callable[[Any], Any] = _identity,
+    status_code: int = 200,
+    retry_deadlock: bool = False,
+    commit_lazy_expiration_on_error: bool = False,
+    integrity_conflicts: dict[str, tuple[str, str]] | None = None,
+) -> WriteResult:
+    state: dict[str, Any] = {"record": None}
+
+    def _execute() -> WriteResult:
+        state["record"] = None
+        if commit_lazy_expiration_on_error:
+            session.info.pop(LAZY_EXPIRATION_FLAG, None)
+        record, replay = begin_idempotent_request(
+            session,
+            actor_id=actor_id,
+            method=method,
+            path=path,
+            key=key,
+            payload=payload,
+        )
+        state["record"] = record
+        if replay is not None:
+            session.rollback()
+            return WriteResult(status_code=replay[0], body=replay[1])
+        response_body = make_response(execute(record))
+        return _commit_idempotent_write(
+            session, record, response_body, status_code, encode=encode
+        )
+
+    try:
+        if retry_deadlock:
+            return run_with_deadlock_retry(session, _execute)
+        return _execute()
+    except ServiceError as error:
+        if commit_lazy_expiration_on_error:
+            return finalize_idempotent_error(session, state["record"], error)
+        session.rollback()
+        raise
+    except IntegrityError as error:
+        if commit_lazy_expiration_on_error:
+            session.info.pop(LAZY_EXPIRATION_FLAG, None)
+        session.rollback()
+        if integrity_conflicts:
+            constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", "")
+            if constraint in integrity_conflicts:
+                code, message = integrity_conflicts[constraint]
+                raise ServiceError(409, code, message) from error
+        raise
+
+
+def create_rental_tx(
+    session: Session,
+    actor: User,
+    body: RentalCreate,
+    *,
+    idempotency_key: str | None,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def _run(_record) -> dict:
+        rental = create_rental(
+            session,
+            customer_id=actor.id,
+            vehicle_id=body.vehicle_id,
+            pickup_station_id=body.pickup_station_id,
+        )
+        snapshot = get_rental_snapshot(session, rental)
+        now = datetime.now(timezone.utc)
+        return rental_out(rental, snapshot, now=now)
+
+    return _run_idempotent_rental_write(
+        session,
+        actor_id=actor.id,
+        method="POST",
+        path="/api/v1/rentals",
+        key=idempotency_key,
+        payload=body.model_dump(mode="json"),
+        execute=_run,
+        encode=encode,
+        status_code=201,
+        retry_deadlock=True,
+        commit_lazy_expiration_on_error=True,
+        integrity_conflicts={
+            "uq_active_customer_rental": (
+                "ACTIVE_RENTAL_EXISTS",
+                "Khách đang có lượt thuê chưa giải quyết.",
+            ),
+            "uq_active_vehicle_rental": (
+                "VEHICLE_UNAVAILABLE",
+                "Xe đã có lượt giữ/thuê khác.",
+            ),
+        },
+    )
+
+
+def cancel_rental_tx(
+    session: Session,
+    actor: User,
+    rental_id: int,
+    *,
+    idempotency_key: str | None,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def _run(_record) -> dict:
+        rental = cancel_rental(session, rental_id=rental_id, customer_id=actor.id)
+        now = datetime.now(timezone.utc)
+        return rental_out(rental, get_rental_snapshot(session, rental), now=now)
+
+    return _run_idempotent_rental_write(
+        session,
+        actor_id=actor.id,
+        method="POST",
+        path=f"/api/v1/rentals/{rental_id}/cancel",
+        key=idempotency_key,
+        payload={},
+        execute=_run,
+        encode=encode,
+        status_code=200,
+        retry_deadlock=False,
+        commit_lazy_expiration_on_error=True,
+    )
+
+
+def cancel_operational_tx(
+    session: Session,
+    actor: User,
+    rental_id: int,
+    body: OperationalCancelRequest,
+    *,
+    idempotency_key: str | None,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def _run(_record) -> dict:
+        rental = cancel_operational_rental(
+            session,
+            rental_id=rental_id,
+            reason=body.reason,
+            note=body.note,
+            actor_id=actor.id,
+        )
+        now = datetime.now(timezone.utc)
+        return rental_out(rental, get_rental_snapshot(session, rental), now=now)
+
+    return _run_idempotent_rental_write(
+        session,
+        actor_id=actor.id,
+        method="POST",
+        path=f"/api/v1/rentals/{rental_id}/cancel-operational",
+        key=idempotency_key,
+        payload=body.model_dump(mode="json"),
+        execute=_run,
+        encode=encode,
+        status_code=200,
+        retry_deadlock=False,
+        commit_lazy_expiration_on_error=False,
+    )
+
+
+def pickup_rental_tx(
+    session: Session,
+    actor: User,
+    rental_id: int,
+    body: PickupRequest,
+    *,
+    idempotency_key: str | None,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def _run(record) -> dict:
+        rental, handover, wallet = pickup_rental(
+            session,
+            rental_id=rental_id,
+            station_id=body.station_id,
+            battery_percent=body.battery_percent,
+            note=body.note,
+            staff_id=actor.id,
+            idempotency_record_id=record.id,
+        )
+        now = datetime.now(timezone.utc)
+        return {
+            "rental": rental_out(
+                rental, get_rental_snapshot(session, rental), now=now
+            ),
+            "handover": handover_out(handover),
+            "wallet": wallet_out(wallet),
+        }
+
+    return _run_idempotent_rental_write(
+        session,
+        actor_id=actor.id,
+        method="POST",
+        path=f"/api/v1/rentals/{rental_id}/pickup",
+        key=idempotency_key,
+        payload=body.model_dump(mode="json"),
+        execute=_run,
+        encode=encode,
+        status_code=200,
+        retry_deadlock=True,
+        commit_lazy_expiration_on_error=True,
+        integrity_conflicts={
+            "uq_handovers_rental_kind": (
+                "INVALID_RENTAL_STATE",
+                "Lượt thuê đã được bàn giao trước đó.",
+            ),
+        },
+    )
+
+
+def initiate_return_tx(
+    session: Session,
+    actor: User,
+    rental_id: int,
+    body: InitiateReturnRequest,
+    *,
+    idempotency_key: str | None,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def _run(_record) -> dict:
+        rental, handover = initiate_return(
+            session,
+            rental_id=rental_id,
+            return_station_id=body.return_station_id,
+            battery_percent=body.battery_percent,
+            vehicle_condition=body.vehicle_condition,
+            note=body.note,
+            staff_id=actor.id,
+        )
+        now = datetime.now(timezone.utc)
+        return {
+            "rental": rental_out(
+                rental, get_rental_snapshot(session, rental), now=now
+            ),
+            "handover": handover_out(handover),
+        }
+
+    return _run_idempotent_rental_write(
+        session,
+        actor_id=actor.id,
+        method="POST",
+        path=f"/api/v1/rentals/{rental_id}/initiate-return",
+        key=idempotency_key,
+        payload=body.model_dump(mode="json"),
+        execute=_run,
+        encode=encode,
+        status_code=200,
+        retry_deadlock=True,
+        commit_lazy_expiration_on_error=False,
+        integrity_conflicts={
+            "uq_handovers_rental_kind": (
+                "INVALID_RENTAL_STATE",
+                "Lượt thuê đã được tiếp nhận trả trước đó.",
+            ),
+        },
+    )
+
+
+def settle_return_tx(
+    session: Session,
+    actor: User,
+    rental_id: int,
+    body: ReturnRequest,
+    *,
+    idempotency_key: str | None,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def _run(record) -> dict:
+        rental, handover, invoice, transactions, wallet = settle_return(
+            session,
+            rental_id=rental_id,
+            quote_token=body.quote_token,
+            staff_id=actor.id,
+            idempotency_record_id=record.id,
+        )
+        now = datetime.now(timezone.utc)
+        return {
+            "rental": rental_out(
+                rental, get_rental_snapshot(session, rental), now=now
+            ),
+            "handover": handover_out(handover),
+            "invoice": invoice_out(invoice),
+            "transactions": [transaction_out(row) for row in transactions],
+            "wallet": wallet_out(wallet),
+        }
+
+    return _run_idempotent_rental_write(
+        session,
+        actor_id=actor.id,
+        method="POST",
+        path=f"/api/v1/rentals/{rental_id}/return",
+        key=idempotency_key,
+        payload=body.model_dump(mode="json"),
+        execute=_run,
+        encode=encode,
+        status_code=200,
+        retry_deadlock=True,
+        commit_lazy_expiration_on_error=False,
+        integrity_conflicts={
+            "invoices_rental_id_key": (
+                "INVALID_RENTAL_STATE",
+                "Lượt thuê đã được quyết toán trước đó.",
+            ),
+            "uq_wallet_transactions_transaction": (
+                "INVALID_RENTAL_STATE",
+                "Lượt thuê đã được quyết toán trước đó.",
+            ),
+        },
+    )
