@@ -5,9 +5,8 @@ from typing import Literal
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import AwareDatetime
-from sqlalchemy import select
 
-from app.api.helpers import paginated, write_response
+from app.api.helpers import write_response
 from app.core.dependencies import (
     Actor,
     Customer,
@@ -16,16 +15,8 @@ from app.core.dependencies import (
     Staff,
 )
 from app.core.rate_limit import enforce_user_rate_limit, env_int
-from app.core.responses import make_response
+from app.core.responses import make_list_response, make_response
 from app.core.validation import OptionalQueryID, PageQuery, PathID, QueryID, SafeAPIRoute
-from app.models import (
-    FileAttachment,
-    GPSPoint,
-    MaintenanceOrder,
-    Rental,
-    RentalReview,
-    SupportTicket,
-)
 from app.schemas.operations import (
     ChatMessage,
     GPSCreate,
@@ -39,12 +30,11 @@ from app.schemas.operations import (
     TicketUpdate,
 )
 from app.services import faq
-from app.schemas.serialization import serialize_resource
 from app.services import operations as service
-from app.core.errors import ServiceError
 
 
 router = APIRouter(tags=["Operations"], route_class=SafeAPIRoute)
+
 
 @router.post(
     "/rentals/{rental_id}/support-tickets",
@@ -81,40 +71,26 @@ def list_tickets(
     page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
 ):
-    query = select(SupportTicket).join(
-        Rental, Rental.id == SupportTicket.rental_id
-    )
-
-    if actor.role not in service.STAFF_ROLES:
-        query = query.where(
-            Rental.customer_id == actor.id,
-            SupportTicket.check_cycle.is_(None),
-        )
-
-    if status_filter:
-        query = query.where(SupportTicket.status == status_filter)
-
-    if rental_id is not None:
-        query = query.where(SupportTicket.rental_id == rental_id)
-
-    if assigned_to is not None:
-        if actor.role not in service.STAFF_ROLES:
-            raise ServiceError(403, "FORBIDDEN", "Không đủ quyền lọc nhân viên.")
-        query = query.where(SupportTicket.assigned_to == assigned_to)
-
-    return paginated(
+    rows, total = service.list_tickets(
         db,
-        query.order_by(SupportTicket.id.desc()),
-        page,
-        page_size,
-        is_staff=actor.role in service.STAFF_ROLES,
+        actor,
+        status=status_filter,
+        rental_id=rental_id,
+        assigned_to=assigned_to,
+        page=page,
+        page_size=page_size,
+    )
+    return make_list_response(
+        rows,
+        page=page,
+        page_size=page_size,
+        total=total,
     )
 
 
 @router.get("/support-tickets/{ticket_id}")
 def get_ticket(ticket_id: PathID, db: DB, actor: Actor):
-    ticket = service.ticket_access(db, ticket_id, actor)
-    return make_response(serialize_resource(ticket, is_staff=actor.role in service.STAFF_ROLES))
+    return make_response(service.get_ticket(db, ticket_id, actor))
 
 
 @router.patch("/support-tickets/{ticket_id}")
@@ -168,15 +144,20 @@ def list_ticket_photos(
     page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
 ):
-    service.ticket_access(db, owner_id, actor)
-
-    query = (
-        select(FileAttachment)
-        .where(FileAttachment.support_ticket_id == owner_id)
-        .order_by(FileAttachment.id)
+    rows, total = service.list_ticket_attachments(
+        db,
+        actor,
+        owner_id,
+        page=page,
+        page_size=page_size,
+    )
+    return make_list_response(
+        rows,
+        page=page,
+        page_size=page_size,
+        total=total,
     )
 
-    return paginated(db, query, page, page_size, is_staff=actor.role in service.STAFF_ROLES)
 
 @router.post("/maintenance-orders", status_code=201)
 def post_maintenance(
@@ -213,32 +194,26 @@ def list_maintenance(
     page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
 ):
-    query = select(MaintenanceOrder)
-
-    if vehicle_id is not None:
-        query = query.where(MaintenanceOrder.vehicle_id == vehicle_id)
-
-    if incident_id is not None:
-        query = query.where(MaintenanceOrder.incident_id == incident_id)
-
-    if status_filter:
-        query = query.where(MaintenanceOrder.status == status_filter)
-
-    if assigned_to is not None:
-        query = query.where(MaintenanceOrder.assigned_to == assigned_to)
-
-    return paginated(
+    rows, total = service.list_maintenance_orders(
         db,
-        query.order_by(MaintenanceOrder.id.desc()),
-        page,
-        page_size,
+        vehicle_id=vehicle_id,
+        incident_id=incident_id,
+        status=status_filter,
+        assigned_to=assigned_to,
+        page=page,
+        page_size=page_size,
+    )
+    return make_list_response(
+        rows,
+        page=page,
+        page_size=page_size,
+        total=total,
     )
 
 
 @router.get("/maintenance-orders/{order_id}")
 def get_maintenance(order_id: PathID, db: DB, actor: Staff):
-    order = service.load(db, MaintenanceOrder, order_id)
-    return make_response(serialize_resource(order, is_staff=True))
+    return make_response(service.get_maintenance_order(db, order_id))
 
 
 @router.post("/maintenance-orders/{order_id}/start")
@@ -300,6 +275,7 @@ def cancel_maintenance(
         key=key,
     )
 
+
 @router.post("/rentals/{rental_id}/gps", status_code=201)
 def post_gps(
     rental_id: PathID,
@@ -327,8 +303,7 @@ def post_gps(
 
 @router.get("/rentals/{rental_id}/gps/latest")
 def get_latest_gps(rental_id: PathID, db: DB, actor: Actor):
-    rental = service.rental_access(db, rental_id, actor)
-    return make_response(service.latest_gps(db, rental))
+    return make_response(service.get_latest_gps(db, rental_id, actor))
 
 
 @router.get("/rentals/{rental_id}/gps")
@@ -341,29 +316,20 @@ def get_gps_history(
     page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
 ):
-    service.rental_access(db, rental_id, actor)
-
-    if (
-        from_time is not None
-        and to_time is not None
-        and from_time > to_time
-    ):
-        raise ServiceError(422, "INVALID_TIME_RANGE", "Khoảng thời gian không hợp lệ.")
-
-    query = select(GPSPoint).where(GPSPoint.rental_id == rental_id)
-
-    if from_time is not None:
-        query = query.where(GPSPoint.recorded_at >= from_time)
-
-    if to_time is not None:
-        query = query.where(GPSPoint.recorded_at <= to_time)
-
-    return paginated(
+    rows, total = service.list_gps_history(
         db,
-        query.order_by(GPSPoint.recorded_at, GPSPoint.id),
-        page,
-        page_size,
-        is_staff=actor.role in service.STAFF_ROLES,
+        rental_id,
+        actor,
+        from_time=from_time,
+        to_time=to_time,
+        page=page,
+        page_size=page_size,
+    )
+    return make_list_response(
+        rows,
+        page=page,
+        page_size=page_size,
+        total=total,
     )
 
 
@@ -389,17 +355,8 @@ def post_review(
 
 @router.get("/rentals/{rental_id}/review")
 def get_review(rental_id: PathID, db: DB, actor: Actor):
-    service.rental_access(db, rental_id, actor)
+    return make_response(service.get_rental_review(db, rental_id, actor))
 
-    review = db.scalar(
-        select(RentalReview)
-        .where(RentalReview.rental_id == rental_id)
-    )
-
-    if review is None:
-        raise ServiceError(404, "NOT_FOUND", "Chuyến chưa được đánh giá.")
-
-    return make_response(serialize_resource(review, is_staff=actor.role in service.STAFF_ROLES))
 
 @router.get("/faq/sources/{source_id}", name="faq_source")
 def get_faq_source(source_id: str):
@@ -433,6 +390,7 @@ def post_chat_message(
         window_seconds=env_int("CHATBOT_RATE_LIMIT_WINDOW_SECONDS", 60),
         message="Bạn gửi câu hỏi quá nhanh. Vui lòng thử lại sau.",
     )
+
     def source_url(source_id):
         return str(
             request.url_for("faq_source", source_id=source_id)
