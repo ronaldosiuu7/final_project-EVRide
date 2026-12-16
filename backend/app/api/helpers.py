@@ -109,9 +109,9 @@ def write_response(
         raise
 
 
-def paginated(db, query, page, page_size):
+def paginated(db, query, page, page_size, *, is_staff=True):
     rows, total = ops_service.list_page(
-        db, query, page, page_size
+        db, query, page, page_size, is_staff=is_staff
     )
 
     return make_list_response(

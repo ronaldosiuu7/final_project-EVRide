@@ -168,7 +168,7 @@ Frontend xử lý theo `error.code`, không so sánh `message`. Không trả sta
 - **CSRF, CORS, Security Headers, Rate Limiting và phối hợp phía Frontend:**
   - Các endpoint `/auth/login`, `/auth/refresh`, `/auth/logout` và `/users/me/change-password` bắt buộc `Origin` nằm trong allowlist `AUTH_ORIGINS` (không dùng `*`), header `X-EVRide-CSRF: 1` và `Content-Type: application/json`. CORS expose header `Retry-After`.
   - `/auth/refresh` và `/auth/logout` bắt buộc header `X-Session-ID: <session_uuid>` và body `{}`.
-  - `SecurityHeadersMiddleware` gắn `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `CSP: default-src 'none'; frame-ancestors 'none'` và `HSTS` (ở `production`). Response auth & lỗi đặt `Cache-Control: no-store`; các nhóm tài nguyên nhạy cảm/xác thực (`/users`, `/user-documents`, `/wallets`, `/wallet-topup-requests`, `/rentals`, `/rental-incidents`, `/rental-check-ins`, `/support-tickets`, `/maintenance-orders`, `/promotions`, `/files`, `/analytics`, `/vehicles/{id}/move-history`) đặt `Cache-Control: private, no-store`.
+  - `RequestIdMiddleware` gắn/echo header `X-Request-ID` (khớp `^[A-Za-z0-9_-]{8,64}$` hoặc tự sinh `req_<12 hex>`), đồng bộ cùng `meta.request_id` và `AuditLog.request_id`. `SecurityHeadersMiddleware` gắn `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `CSP: default-src 'none'; frame-ancestors 'none'` và `HSTS` (ở `production`). Response auth & lỗi đặt `Cache-Control: no-store`; các nhóm tài nguyên nhạy cảm/xác thực (`/users`, `/user-documents`, `/wallets`, `/wallet-topup-requests`, `/rentals`, `/rental-incidents`, `/rental-check-ins`, `/support-tickets`, `/maintenance-orders`, `/promotions`, `/files`, `/analytics`, `/vehicles/{id}/move-history`) đặt `Cache-Control: private, no-store`.
   - `TrustedHostMiddleware` lọc `Host` theo `ALLOWED_HOSTS` (bắt buộc ở `production`, cấm `*`); `/docs`, `/redoc`, `/openapi.json` tự động tắt (`404`) ở `production`.
   - Giới hạn tần suất (`429 RATE_LIMITED` + `Retry-After`, dùng Lua nguyên tử trên Redis + fallback RAM): `/auth/login` (5 theo IP+email / 20 theo IP / 15 theo email trong 60s), `/auth/register` (10/60s theo IP), `/auth/refresh` (30/60s theo IP), `/users/me/change-password` (5/60s theo user+IP), `/files/upload` (20/60s theo user+IP), `/analytics/*` (30/60s theo user+IP), `/chatbot/messages` (30/60s theo user+IP).
   - Frontend chỉ giữ `access_token` trong bộ nhớ (RAM), chỉ lưu `session_id` và trạng thái không bí mật trong `localStorage`, đồng thời dùng Web Locks (`evride-auth`) kết hợp BroadcastChannel để điều phối liên tab.
@@ -205,7 +205,7 @@ Các schema bên dưới liệt kê trường response. ID/tiền/thời gian th
 | Bảng | Schema response | Quyền xem |
 | --- | --- | --- |
 | `users` | User: `id, name, email, role, status, created_at` | Chính mình/S/M qua API được phép; tuyệt đối không trả password/hash |
-| `user_documents` | Document: `id, user_id, document_type, document_number_masked, verified_status, expires_on?, verified_birth_date?, verified_by?, verified_at?, revoked_at?, created_at` | Chính mình/S/M; ảnh và số đầy đủ chỉ qua endpoint riêng |
+| `user_documents` | Document: `id, user_id, document_type, document_number_masked, verified_status, expires_on?, verified_birth_date?, verified_by?, verified_at?, revoked_at?, created_at` | Chính mình/S/M; `document_number_masked` che `"****"` nếu độ dài ≤ 4, chỉ lộ 4 ký tự cuối nếu > 4; ảnh và số đầy đủ chỉ qua endpoint riêng |
 | `stations` | Station: `id, name, address, latitude, longitude, capacity, opens_at?, closes_at?, status, occupied_spaces, available_spaces, available_vehicle_count` | Public |
 | `vehicles` | Vehicle: `id, current_station_id?, name, model, battery_percent, status, first_30_minutes_price, extra_minute_price, deposit_amount, created_at` | Public chỉ xe có thể thuê; S/M xem tất cả |
 | `rentals` | Rental: `id, customer_id, vehicle_id, pickup_station_id, actual_return_station_id?, created_at, expires_at, actual_start_time?, actual_end_time?, return_initiated_at?, settled_at?, next_check_at?, cancelled_at?, cancellation_reason?, cancellation_limit_exempt, first_30_minutes_price_snapshot, extra_minute_price_snapshot, deposit_amount_snapshot, vehicle_model_snapshot, pricing_policy_version, billing_unit, deposit_held, status, total_price?, remaining_hold_seconds, elapsed_seconds` | Owner/S/M |
@@ -735,8 +735,8 @@ Chính sách mục 12 đã được thu gọn ngày 13/11/2026: thay workflow c�
 | Method / path | Quyền | Request | Thành công |
 | --- | --- | --- | --- |
 | POST `/rentals/{id}/support-tickets` | Owner/S/M | `{title, description}` | 201 Ticket OPEN; created_by lấy từ token |
-| GET `/support-tickets` | C/S/M | `status?, rental_id?`, S/M thêm `assigned_to?`, phân trang | Ticket[]; C chỉ ticket của rental mình |
-| GET `/support-tickets/{id}` | Owner/S/M | — | Ticket |
+| GET `/support-tickets` | C/S/M | `status?, rental_id?`, S/M thêm `assigned_to?`, phân trang | Ticket[]; C chỉ ticket của rental mình và ẩn các cột cảnh báo nội bộ (`check_cycle`, `alert_*`) |
+| GET `/support-tickets/{id}` | Owner/S/M | — | Ticket (CUSTOMER ẩn `check_cycle`, `alert_*`; S/M có đủ cột vận hành) |
 | PATCH `/support-tickets/{id}` | S/M | `{assigned_to?, status?, resolution_note?}` | Ticket |
 | GET `/maintenance-orders` | S/M | `vehicle_id?, status?, assigned_to?, incident_id?`, phân trang | MaintenanceOrder[] |
 | POST `/maintenance-orders` | S/M, I | `{vehicle_id, title, description, assigned_to?, incident_id?}` | 201 MaintenanceOrder OPEN (hỗ trợ cả xe thường lẫn xe sự cố đã về trạm khi truyền `incident_id`) |

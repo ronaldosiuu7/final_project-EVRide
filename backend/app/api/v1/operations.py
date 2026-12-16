@@ -39,7 +39,9 @@ from app.schemas.operations import (
     TicketUpdate,
 )
 from app.services import faq
+from app.schemas.serialization import serialize_resource
 from app.services import operations as service
+from app.core.errors import ServiceError
 
 
 router = APIRouter(tags=["Operations"], route_class=SafeAPIRoute)
@@ -97,7 +99,7 @@ def list_tickets(
 
     if assigned_to is not None:
         if actor.role not in service.STAFF_ROLES:
-            service.fail(403, "FORBIDDEN", "Không đủ quyền lọc nhân viên.")
+            raise ServiceError(403, "FORBIDDEN", "Không đủ quyền lọc nhân viên.")
         query = query.where(SupportTicket.assigned_to == assigned_to)
 
     return paginated(
@@ -105,13 +107,14 @@ def list_tickets(
         query.order_by(SupportTicket.id.desc()),
         page,
         page_size,
+        is_staff=actor.role in service.STAFF_ROLES,
     )
 
 
 @router.get("/support-tickets/{ticket_id}")
 def get_ticket(ticket_id: PathID, db: DB, actor: Actor):
     ticket = service.ticket_access(db, ticket_id, actor)
-    return make_response(service.output(ticket))
+    return make_response(serialize_resource(ticket, is_staff=actor.role in service.STAFF_ROLES))
 
 
 @router.patch("/support-tickets/{ticket_id}")
@@ -173,7 +176,7 @@ def list_ticket_photos(
         .order_by(FileAttachment.id)
     )
 
-    return paginated(db, query, page, page_size)
+    return paginated(db, query, page, page_size, is_staff=actor.role in service.STAFF_ROLES)
 
 @router.post("/maintenance-orders", status_code=201)
 def post_maintenance(
@@ -235,7 +238,7 @@ def list_maintenance(
 @router.get("/maintenance-orders/{order_id}")
 def get_maintenance(order_id: PathID, db: DB, actor: Staff):
     order = service.load(db, MaintenanceOrder, order_id)
-    return make_response(service.output(order))
+    return make_response(serialize_resource(order, is_staff=True))
 
 
 @router.post("/maintenance-orders/{order_id}/start")
@@ -345,7 +348,7 @@ def get_gps_history(
         and to_time is not None
         and from_time > to_time
     ):
-        service.fail(422, "INVALID_TIME_RANGE", "Khoảng thời gian không hợp lệ.")
+        raise ServiceError(422, "INVALID_TIME_RANGE", "Khoảng thời gian không hợp lệ.")
 
     query = select(GPSPoint).where(GPSPoint.rental_id == rental_id)
 
@@ -360,6 +363,7 @@ def get_gps_history(
         query.order_by(GPSPoint.recorded_at, GPSPoint.id),
         page,
         page_size,
+        is_staff=actor.role in service.STAFF_ROLES,
     )
 
 
@@ -393,9 +397,9 @@ def get_review(rental_id: PathID, db: DB, actor: Actor):
     )
 
     if review is None:
-        service.fail(404, "NOT_FOUND", "Chuyến chưa được đánh giá.")
+        raise ServiceError(404, "NOT_FOUND", "Chuyến chưa được đánh giá.")
 
-    return make_response(service.output(review))
+    return make_response(serialize_resource(review, is_staff=actor.role in service.STAFF_ROLES))
 
 @router.get("/faq/sources/{source_id}", name="faq_source")
 def get_faq_source(source_id: str):

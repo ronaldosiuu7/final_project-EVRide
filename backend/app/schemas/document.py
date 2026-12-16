@@ -10,6 +10,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.core.validation import MAX_BIGINT
 
 
+def mask_document_number(number: str) -> str:
+    """Che số giấy tờ (PT-25): độ dài <= 4 che toàn bộ ('****'); > 4 chỉ lộ 4 ký tự cuối."""
+    cleaned = (number or "").strip()
+    if len(cleaned) <= 4:
+        return "****"
+    return "*" * (len(cleaned) - 4) + cleaned[-4:]
+
+
 class DocumentOut(BaseModel):
     """Trả về giấy tờ — số giấy tờ bị che (masked)."""
 
@@ -27,9 +35,7 @@ class DocumentOut(BaseModel):
 
     @classmethod
     def from_model(cls, doc) -> DocumentOut:
-        # Che số giấy tờ: chỉ hiện 4 ký tự cuối
-        number = doc.document_number
-        masked = "*" * max(0, len(number) - 4) + number[-4:] if len(number) > 4 else number
+        masked = mask_document_number(doc.document_number)
 
         return cls(
             id=str(doc.id),
