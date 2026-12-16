@@ -47,12 +47,7 @@ def rent_preview(
     db: DB,
     actor: Staff,
 ):
-    try:
-        context = service.lock_context(db, incident_id)
-        return make_response(service.rent_preview(db, context))
-    finally:
-        # Giải phóng khóa của lần đọc nhất quán.
-        db.rollback()
+    return make_response(service.get_rent_preview(db, incident_id))
 
 
 @router.post("/{incident_id}/settle-rent")

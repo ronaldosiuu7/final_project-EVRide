@@ -571,3 +571,44 @@ def verify_incident(db, context, actor, body):
     db.flush()
 
     return public_incident(incident)
+
+
+def list_incidents(
+    db,
+    *,
+    status=None,
+    rental_id=None,
+    page: int = 1,
+    page_size: int = 20,
+):
+    query = select(RentalIncident)
+
+    if status is not None:
+        query = query.where(RentalIncident.status == status)
+
+    if rental_id is not None:
+        query = query.where(RentalIncident.rental_id == rental_id)
+
+    return ops.list_page(
+        db,
+        query.order_by(RentalIncident.id.desc()),
+        page,
+        page_size,
+        is_staff=True,
+    )
+
+
+def get_incident(db, incident_id):
+    incident = ops.load(db, RentalIncident, incident_id)
+    return public_incident(incident)
+
+
+def list_incident_events(db, incident_id, *, page: int = 1, page_size: int = 20):
+    ops.load(db, RentalIncident, incident_id)
+    return ops.list_page(
+        db,
+        event_query(incident_id),
+        page,
+        page_size,
+        is_staff=True,
+    )

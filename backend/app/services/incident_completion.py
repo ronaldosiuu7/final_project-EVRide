@@ -7,6 +7,8 @@ from sqlalchemy import select
 from app.core.settings import demo_payments_enabled
 from app.models import (
     Invoice,
+    Rental,
+    RentalIncident,
     Transaction,
     WalletTransaction,
 )
@@ -629,3 +631,33 @@ def close_incident(db, context, actor, body, record):
         db, context, actor, body, now, ticket, state,
         "RENTAL_INCIDENT_CLOSED",
     )
+
+def get_finance_summary(db, incident_id, actor):
+    """Kiểm tra quyền sở hữu/vai trò trước khi khóa đọc nhất quán tóm tắt tài chính."""
+    owner_id = db.scalar(
+        select(Rental.customer_id)
+        .join(
+            RentalIncident,
+            RentalIncident.rental_id == Rental.id,
+        )
+        .where(RentalIncident.id == incident_id)
+    )
+
+    if (
+        owner_id is None
+        or (
+            actor.role not in ops.STAFF_ROLES
+            and actor.id != owner_id
+        )
+    ):
+        raise ServiceError(404, "NOT_FOUND", "Không tìm thấy hồ sơ.")
+
+    try:
+        context = finance.lock_context(
+            db,
+            incident_id,
+            with_wallet=True,
+        )
+        return get_summary(db, context)
+    finally:
+        db.rollback()
