@@ -1,7 +1,7 @@
 import { newIdempotencyKey } from './format.js';
 import { clearAllIdempotencyKeys } from './idempotency.js';
 
-const BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/+$/, '');
+const BASE = (import.meta.env?.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/+$/, '');
 const SESSION_KEY = 'evride.session';
 const AUTH_LOCK = 'evride-auth';
 const CHANNEL_NAME = 'evride-auth';
@@ -28,6 +28,7 @@ function isFatalSessionError(error) {
 
 // access_token lives only here — never in localStorage/sessionStorage/cookie.
 const state = { accessToken: null, user: null, sessionId: null, epoch: null, status: 'idle' };
+let skipNextRestoreForBridgedGrant = false;
 const listeners = new Set();
 let channel = null;
 let refreshPromise = null;
@@ -46,6 +47,17 @@ function randomEpoch() {
 
 export function getSnapshot() {
   return { status: state.status, user: state.user, sessionId: state.sessionId, epoch: state.epoch };
+}
+
+export function getBridgeState() {
+  return {
+    status: state.status,
+    accessToken: state.accessToken,
+    user: state.user,
+    sessionId: state.sessionId,
+    epoch: state.epoch,
+    loggedOut: Boolean(readMeta().logged_out),
+  };
 }
 
 export function subscribe(listener) {
@@ -83,25 +95,43 @@ function withAuthLock(task) {
   return task();
 }
 
-function applyGrant(grant, broadcast = true) {
+export function applyGrant(grant, broadcast = true, bridgeOptions = null) {
   if (!grant?.access_token) throw new ApiError(401, 'SESSION_INVALID', 'Phiên đăng nhập không hợp lệ.');
+  const explicitEpoch = typeof bridgeOptions === 'string' ? bridgeOptions : bridgeOptions?.epoch || null;
+  const markBridged = Boolean(bridgeOptions && typeof bridgeOptions === 'object' && bridgeOptions.skipNextRestore);
+  const nextSessionId = grant.session_id || state.sessionId || null;
+  const nextUser = grant.user || state.user || null;
+  const resolvedEpoch = explicitEpoch || state.epoch || readMeta().epoch || randomEpoch();
+  if (
+    !broadcast
+    && state.status === 'authenticated'
+    && state.accessToken === grant.access_token
+    && String(state.sessionId || '') === String(nextSessionId || '')
+    && state.epoch === resolvedEpoch
+    && JSON.stringify(state.user) === JSON.stringify(nextUser)
+  ) {
+    if (markBridged) skipNextRestoreForBridgedGrant = true;
+    return;
+  }
   state.accessToken = grant.access_token;
-  state.sessionId = grant.session_id || state.sessionId || null;
-  state.user = grant.user || state.user || null;
-  state.epoch = state.epoch || readMeta().epoch || randomEpoch();
+  state.sessionId = nextSessionId;
+  state.user = nextUser;
+  state.epoch = resolvedEpoch;
   state.status = 'authenticated';
+  skipNextRestoreForBridgedGrant = markBridged;
   writeMeta({ session_id: state.sessionId, epoch: state.epoch, logged_out: false });
   emit();
   if (broadcast) getChannel()?.postMessage({ type: 'session', tabId: TAB_ID, epoch: state.epoch, grant });
 }
 
-function clearSession(broadcast = true) {
+export function clearSession(broadcast = true) {
   const previousEpoch = state.epoch;
   state.accessToken = null;
   state.user = null;
   state.sessionId = null;
   state.epoch = null;
   state.status = 'anonymous';
+  skipNextRestoreForBridgedGrant = false;
   clearAllIdempotencyKeys();
   try { localStorage.setItem(SESSION_KEY, JSON.stringify({ logged_out: true })); } catch { /* storage disabled */ }
   emit();
@@ -387,11 +417,25 @@ export const api = {
   refresh: refreshSession,
   restore: async () => {
     const meta = readMeta();
+    if (
+      !meta.logged_out
+      && skipNextRestoreForBridgedGrant
+      && state.status === 'authenticated'
+      && state.accessToken
+      && state.user
+      && (!meta.session_id || String(state.sessionId) === String(meta.session_id))
+      && (!meta.epoch || !state.epoch || String(state.epoch) === String(meta.epoch))
+    ) {
+      skipNextRestoreForBridgedGrant = false;
+      return;
+    }
     if (meta.logged_out || !meta.session_id) {
+      skipNextRestoreForBridgedGrant = false;
       state.status = 'anonymous';
       emit();
       return;
     }
+    skipNextRestoreForBridgedGrant = false;
     state.status = 'restoring';
     state.sessionId = meta.session_id;
     emit();

@@ -19,11 +19,20 @@ function shortName(name) {
 
 function AccountChip({ user }) {
   const isCustomer = user?.role === 'CUSTOMER';
+  const isOps = user?.role === 'STAFF' || user?.role === 'MANAGER';
   if (isCustomer) {
     return (
       <Link className="nav-user" to="/app">
         <Icon name="user" size={16} />
         <span>{shortName(user.name)}</span>
+      </Link>
+    );
+  }
+  if (isOps) {
+    return (
+      <Link className="nav-user" to="/admin">
+        <Icon name="user" size={16} />
+        <span>Vận hành ({shortName(user?.name)})</span>
       </Link>
     );
   }
@@ -36,6 +45,7 @@ export default function Navbar() {
   const [drawer, setDrawer] = useState(false);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
     const onScroll = () => setScrolled(window.scrollY > 12);
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -43,7 +53,7 @@ export default function Navbar() {
   }, []);
 
   useEffect(() => {
-    if (!drawer) return undefined;
+    if (!drawer || typeof document === 'undefined') return undefined;
     const onKey = (event) => { if (event.key === 'Escape') setDrawer(false); };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);

@@ -1383,6 +1383,26 @@ textarea:focus-visible {
   }
 }
 
+.card-subtle {
+  background-color: var(--bg-subtle);
+}
+
+.quick-lookup-input {
+  padding: 7px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-main);
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.quick-lookup-input:focus {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+  border-color: var(--brand);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .admin-container *,
   .admin-container *::before,

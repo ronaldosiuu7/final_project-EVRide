@@ -430,7 +430,7 @@ export default function RentalLifecyclePanel({ rental, stations = [], onUpdated 
         )}
 
         {quote && (
-          <div className="card stack-md" style={{ background: '#f9fafb' }}>
+          <div className="card card-subtle stack-md">
             <div className="card-header">
               <h4>Chi tiết báo giá #{quote.id}</h4>
               <span className={isQuoteExpired ? 'battery-low' : 'muted'}>

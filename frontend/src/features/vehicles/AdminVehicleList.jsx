@@ -205,7 +205,7 @@ export default function AdminVehicleList() {
               placeholder="Mở nhanh ID xe (VD: 101)"
               value={lookupId}
               onChange={(e) => setLookupId(e.target.value)}
-              style={{ padding: '7px 10px', border: '1px solid #d1d5db', borderRadius: 6 }}
+              className="quick-lookup-input"
             />
             <Button type="submit" size="sm" disabled={!isPositiveIdString(lookupId)}>
               Xem xe
@@ -261,6 +261,14 @@ export default function AdminVehicleList() {
           }}
         />
       </FilterBar>
+
+      {normalizedNameSearch && !vehiclesQuery.loading && !vehiclesQuery.error && (
+        <div className="alert alert-info" role="status">
+          Đang lọc nhanh trên trang {page}: khớp <strong>{visibleVehicles.length}</strong> /{' '}
+          <strong>{loadedVehicles.length}</strong> xe đã tải. Để tìm chính xác trên toàn hệ thống,
+          hãy dùng bộ lọc <strong>Dòng xe</strong> hoặc <strong>Trạm hiện tại</strong>.
+        </div>
+      )}
 
       <DataTable
         columns={columns}

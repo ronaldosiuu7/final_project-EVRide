@@ -47,7 +47,13 @@ export async function listActiveEmployees({ signal, force = false } = {}) {
     listUsers({ role: 'STAFF', status: 'ACTIVE', page: 1, page_size: 100 }, { signal }),
     listUsers({ role: 'MANAGER', status: 'ACTIVE', page: 1, page_size: 100 }, { signal }),
   ]);
-  const items = [...(staffRes.data || []), ...(managerRes.data || [])];
+  const deduped = new Map();
+  for (const emp of [...(staffRes.data || []), ...(managerRes.data || [])]) {
+    if (emp && emp.id != null) {
+      deduped.set(String(emp.id), emp);
+    }
+  }
+  const items = Array.from(deduped.values());
   activeEmployeesCache = { items, fetchedAt: Date.now() };
   return { data: items, meta: null };
 }

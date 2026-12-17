@@ -137,7 +137,7 @@ export function resolveDefaultHomeForRole(role) {
   return '/';
 }
 
-const CUSTOMER_ONLY_PREFIXES = ['/wallet', '/rentals', '/promotions', '/support', '/profile'];
+const CUSTOMER_ONLY_PREFIXES = ['/app', '/wallet', '/rentals', '/promotions', '/support', '/profile'];
 const AUTH_PUBLIC_PATHS = new Set(['/login', '/register', '/403', '/404']);
 
 export function resolvePostLoginPath(user, requestedFrom = null) {
@@ -1242,6 +1242,48 @@ export function createAuthSessionManager({
     emit();
   }
 
+  function adoptExternalGrant(grant, epoch) {
+    if (
+      !grant ||
+      !grant.access_token ||
+      !grant.user ||
+      !UUID_PATTERN.test(String(grant.session_id || '')) ||
+      !epoch
+    ) {
+      return false;
+    }
+    const normalizedSid = String(grant.session_id);
+    const normalizedEpoch = String(epoch);
+    if (
+      state.accessToken === grant.access_token &&
+      state.sessionId === normalizedSid &&
+      state.epoch === normalizedEpoch &&
+      JSON.stringify(state.user) === JSON.stringify(grant.user)
+    ) {
+      return false;
+    }
+    writeStoredSessionMeta(storage, {
+      session_id: normalizedSid,
+      epoch: normalizedEpoch,
+      logging_out: false,
+    });
+    applyGrantToMemory(grant, normalizedEpoch, { clearNotice: true });
+    emit();
+    return true;
+  }
+
+  function clearLocalSession({ notice = null } = {}) {
+    const stored = readStoredSessionMeta(storage);
+    if (!state.sessionId && !state.accessToken && !stored) {
+      return false;
+    }
+    operationSeq += 1;
+    clearStoredSessionMeta(storage);
+    wipeMemoryAndCaches({ nextNotice: notice, keepBootstrapping: false });
+    emit();
+    return true;
+  }
+
   function clearAuthNotice() {
     if (!state.authNotice) return;
     state = { ...state, authNotice: null };
@@ -1284,6 +1326,8 @@ export function createAuthSessionManager({
     refreshAccessToken,
     handleAuthInvalid,
     updateUserProfile,
+    adoptExternalGrant,
+    clearLocalSession,
     clearAuthNotice,
     subscribe,
     destroy,

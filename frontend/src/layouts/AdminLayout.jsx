@@ -327,8 +327,8 @@ export default function AdminLayout() {
         </nav>
 
         <div className="admin-sidebar-footer">
-          <Link to="/stations" className="admin-sidebar-portal-link">
-            Xem danh sách trạm công khai
+          <Link to="/map" className="admin-sidebar-portal-link">
+            Xem bản đồ trạm công khai
           </Link>
         </div>
       </aside>

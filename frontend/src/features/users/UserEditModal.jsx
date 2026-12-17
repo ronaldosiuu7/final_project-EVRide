@@ -7,7 +7,7 @@ import { mapApiFieldErrors } from '../../utils/validation';
 
 export default function UserEditModal({ user, onClose, onSuccess }) {
   const toast = useToast();
-  const { user: currentUser, logout } = useAuth();
+  const { user: currentUser, logout, updateSessionUser } = useAuth();
   const isCustomer = user.role === 'CUSTOMER';
 
   const [name, setName] = useState(user.name || '');
@@ -39,9 +39,13 @@ export default function UserEditModal({ user, onClose, onSuccess }) {
     try {
       const res = await updateUser(user.id, payload);
       toast.success(`Đã cập nhật tài khoản #${user.id}.`);
-      if (currentUser?.id === user.id && payload.status && payload.status !== 'ACTIVE') {
+      const isSelf = String(currentUser?.id) === String(user.id);
+      if (isSelf && payload.status && payload.status !== 'ACTIVE') {
         await logout();
         return;
+      }
+      if (isSelf && res?.data) {
+        updateSessionUser?.(res.data);
       }
       onSuccess(res.data);
     } catch (err) {

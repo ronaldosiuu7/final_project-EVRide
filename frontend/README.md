@@ -42,6 +42,7 @@ server {
     root /usr/share/nginx/html;
     add_header X-Content-Type-Options "nosniff" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "geolocation=(self), camera=(), microphone=()" always;
 
     location / {
         try_files $uri $uri/ /index.html;
@@ -51,6 +52,7 @@ server {
         add_header Cache-Control "no-cache" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Permissions-Policy "geolocation=(self), camera=(), microphone=()" always;
     }
 }
 ```
@@ -71,7 +73,7 @@ Hệ thống chỉ dùng 3 vai trò theo API: `CUSTOMER`, `STAFF`, `MANAGER` (kh
 |---|---|---|---|
 | `/admin` | Tổng quan vận hành | `STAFF`, `MANAGER` | API thật (`/analytics/financial-summary`, `/admin/stations`, `/vehicles`, `/support-tickets`, `/rental-check-ins`, `/wallet-topup-requests`) |
 | `/admin/reports` | Báo cáo doanh thu & tổng hợp tài chính | `STAFF`, `MANAGER` | API thật (`/analytics/revenue`, `/analytics/financial-summary`, `/analytics/revenue-details`) |
-| `/admin/reports/operations` | Phân tích mở rộng (Tổng quan, Q3 Heatmap, Q8 Chờ, Q5 Top tuyến, Q6 Khách lâu không đi) | `STAFF`, `MANAGER` | Interface + Fixture chuẩn contract (Backend chưa triển khai) |
+| `/admin/reports/operations` | Phân tích mở rộng (Mức sử dụng trạm, Tuyến phổ biến, Khách lâu không đi, Chỉ số mở rộng) | `STAFF`, `MANAGER` | Giao diện báo trạng thái chưa kết nối nguồn dữ liệu trực tiếp (Backend V1 chưa triển khai) |
 | `/admin/vehicles` | Danh sách, tìm/lọc, tạo/sửa xe máy điện, cập nhật pin, điều chuyển, đổi trạng thái | `STAFF`, `MANAGER` *(tạo/sửa/mở lại từ MAINTENANCE chỉ `MANAGER`)* | API thật (`/vehicles/*`) |
 | `/admin/vehicles/:vehicleId` | Chi tiết xe, lịch sử giá (chỉ đọc), lịch sử điều chuyển | `STAFF`, `MANAGER` | API thật (`/vehicles/{id}`, `/move-history`, `/prices`) |
 | `/admin/stations` | Danh sách trạm (gồm `INACTIVE`), tạo/sửa trạm | `STAFF`, `MANAGER` *(tạo/sửa chỉ `MANAGER`)* | API thật (`/admin/stations`, `/stations`) |
@@ -123,7 +125,7 @@ Nền tảng xác thực Rolling Session, API client và upload/download của #
 ## 6. Danh sách API Backend còn thiếu / ngoài phạm vi V1
 
 1. **Danh sách giấy tờ chờ duyệt (`GET /user-documents`)** và **Thu hồi giấy tờ đã duyệt (`POST /user-documents/{id}/revoke`)**: chưa triển khai ở backend — màn hình `/admin/documents` đang tra cứu trực tiếp theo `document_id` và ghi rõ giới hạn này.
-2. **5 API báo cáo mở rộng** (`/analytics/overview`, `/analytics/peak-hours`, `/analytics/top-routes`, `/analytics/idle-time`, `/analytics/inactive-customers`): backend chưa triển khai (mới có 3 API doanh thu/tài chính); màn hình `/admin/reports/operations` thông báo trung thực trạng thái chưa kết nối dữ liệu trực tiếp và giữ nguyên service interface + fixture chuẩn contract cho unit test.
+2. **5 API báo cáo mở rộng** (`/analytics/overview`, `/analytics/peak-hours`, `/analytics/top-routes`, `/analytics/idle-time`, `/analytics/inactive-customers`): backend chưa triển khai (mới có 3 API doanh thu/tài chính); màn hình `/admin/reports/operations` thông báo trung thực trạng thái chưa kết nối dữ liệu trực tiếp và không hiển thị dữ liệu giả định.
 3. **Object storage presigned URL** (`/files/upload-intents`, `/files/{id}/complete`) và đính kèm ảnh qua API cho owner ngoài ticket/eKYC: chưa triển khai ở backend V1; hệ thống dùng `POST /files/upload` và `GET /files/{id}/download` cục bộ.
 
 ---
@@ -196,7 +198,7 @@ Nền tảng xác thực Rolling Session, API client và upload/download của #
 | `/app/support` | Chatbot FAQ, ticket, báo cáo sự cố |
 
 - Bản đồ dùng `leaflet` trực tiếp (`useRef`/`useEffect`), tile OpenStreetMap; tìm địa điểm qua `https://nominatim.openstreetmap.org/search` (debounce 400ms, abort khi đổi từ khóa/rời trang). Lỗi Nominatim được bỏ qua âm thầm, vẫn giữ kết quả trạm cục bộ.
-- `/admin/*` nằm ngoài `AuthProvider`, không gọi `auth/refresh`; CSS map/landing/customer scope trong `.ev-map`, `.landing`, `.customer-app`, `.overlay`, không đưa biến ra `:root`.
+- `/admin/*` tách riêng `OpsShell` (`AuthProvider` của `integrations/authBridge.jsx`) với `PortalShell` (`PortalAuthProvider` của `lib/auth.jsx`) và được đồng bộ phiên hai chiều qua `integrations/portalSessionBridge.js`; CSS map/landing/customer scope trong `.ev-map`, `.landing`, `.customer-app`, `.overlay`, không đưa biến ra `:root`.
 - Biến môi trường: `VITE_API_BASE_URL` (xem `.env.example`). Backend cần `AUTH_ORIGINS` chứa origin FE, `DEMO_PAYMENTS_ENABLED=true` để nạp demo, `DEMO_GPS_ENABLED=true` + `APP_ENV=development|test|demo` để ghi GPS (chỉ STAFF/MANAGER).
 - Quyền nghiệp vụ: CUSTOMER giữ/hủy xe, báo giá, xem hóa đơn, gửi ticket, chat FAQ, đánh giá; pickup/return/GPS write chỉ STAFF/MANAGER theo hợp đồng backend.
 
