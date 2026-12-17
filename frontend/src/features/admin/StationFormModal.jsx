@@ -211,7 +211,7 @@ export default function StationFormModal({ station = null, onClose, onSuccess })
       <ConfirmDialog
         open={confirmDeactivateOpen}
         title="Ngừng hoạt động trạm?"
-        message={`Trạm "${station?.name}" sẽ chuyển sang INACTIVE. Backend sẽ từ chối nếu trạm vẫn còn xe đang đỗ hoặc lượt giữ chỗ hiệu lực.`}
+        message={`Trạm "${station?.name}" sẽ chuyển sang Ngừng hoạt động. Hệ thống sẽ từ chối nếu trạm vẫn còn xe đang đỗ hoặc lượt giữ chỗ còn hiệu lực.`}
         confirmLabel="Xác nhận ngừng trạm"
         loading={submitting}
         onCancel={() => setConfirmDeactivateOpen(false)}

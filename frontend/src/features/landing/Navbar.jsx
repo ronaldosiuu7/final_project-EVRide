@@ -74,15 +74,24 @@ function AccountChip({ user }) {
 export default function Navbar({ onSearch }) {
   const { status, user, openAuth, setReturnTo } = useAuth();
   const [pastHero, setPastHero] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [navQuery, setNavQuery] = useState('');
   const [searchHint, setSearchHint] = useState('');
   const searchRefs = useRef([null, null]);
   const searchId = useId().replace(/:/g, '');
 
+  const resetSearch = () => {
+    setNavQuery('');
+    setSearchHint('');
+    onSearch?.('');
+  };
+
   const changeNavQuery = (event) => {
-    setNavQuery(event.target.value);
-    if (event.target.value.trim()) setSearchHint('');
+    const nextValue = event.target.value;
+    setNavQuery(nextValue);
+    if (nextValue.trim()) setSearchHint('');
+    else onSearch?.('');
   };
 
   const submitNavSearch = (event) => {
@@ -109,6 +118,7 @@ export default function Navbar({ onSearch }) {
     let rafId = null;
     const update = () => {
       rafId = null;
+      setScrolled(window.scrollY > 16);
       if (sentinel) setPastHero(sentinel.getBoundingClientRect().top < 72);
       else setPastHero(window.scrollY > window.innerHeight * 0.75);
     };
@@ -148,14 +158,23 @@ export default function Navbar({ onSearch }) {
 
   return (
     <>
-      <header className={`site-header${pastHero ? ' is-scrolled is-past-hero' : ''}`}>
+      <header className={`site-header${(pastHero || scrolled) ? ' is-scrolled' : ''}${pastHero ? ' is-past-hero' : ''}`}>
         <div className="container nav-inner">
-          <a className="brand" href="#top" aria-label="EVRide — về đầu trang">
+          <a className="brand" href="#top" aria-label="EVRide — về đầu trang" onClick={resetSearch}>
             <span className="brand-mark"><Icon name="bolt" size={22} /></span>
             <span className="brand-text" translate="no">EVRide</span>
           </a>
           <nav className="nav-links" aria-label="Điều hướng chính">
-            {links.map((link) => <a className="nav-link" href={link.href} key={link.href}>{link.label}</a>)}
+            {links.map((link) => (
+              <a
+                className="nav-link"
+                href={link.href}
+                key={link.href}
+                onClick={link.href === '#stations' ? undefined : resetSearch}
+              >
+                {link.label}
+              </a>
+            ))}
             <Link className="nav-link" to="/map">Bản đồ trạm</Link>
           </nav>
           <NavSearch inputId={`${searchId}-bar`} inputRef={(node) => { searchRefs.current[0] = node; }} value={navQuery} onChange={changeNavQuery} onSubmit={submitNavSearch} hint={searchHint} />
@@ -179,7 +198,17 @@ export default function Navbar({ onSearch }) {
         <NavSearch inputId={`${searchId}-drawer`} inputRef={(node) => { searchRefs.current[1] = node; }} value={navQuery} onChange={changeNavQuery} onSubmit={submitNavSearch} hint={searchHint} />
         <nav aria-label="Điều hướng di động">
           {links.map((link) => (
-            <a className="nav-link" href={link.href} key={link.href} onClick={() => setDrawer(false)}>{link.label}</a>
+            <a
+              className="nav-link"
+              href={link.href}
+              key={link.href}
+              onClick={() => {
+                if (link.href !== '#stations') resetSearch();
+                setDrawer(false);
+              }}
+            >
+              {link.label}
+            </a>
           ))}
           <Link className="nav-link" to="/map" onClick={() => setDrawer(false)}>Bản đồ trạm</Link>
         </nav>

@@ -78,12 +78,14 @@ export default function StationsSection({ query, onOpen, onRetry, total }) {
 // bus), its URL sync, and the paged station query. The old
 // available/return URL booleans had no UI left that set them, so the
 // plumbing (and the params) are deleted rather than kept as dead filters.
-export function StationsExplorer({ onOpenStation, query: externalQuery = '' }) {
+export function StationsExplorer({ onOpenStation, search = { q: '', nonce: 0 } }) {
   const [q, setQ] = useState(() => new URLSearchParams(window.location.search).get('q') || '');
 
   useEffect(() => {
-    if (externalQuery) setQ(externalQuery);
-  }, [externalQuery]);
+    if (search.nonce === 0) return;
+    setQ(search.q);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- nonce triggers explicit reset even when search.q stays ''
+  }, [search.nonce]);
 
   useEffect(() => {
     const params = new URLSearchParams();

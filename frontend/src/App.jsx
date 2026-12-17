@@ -1,6 +1,6 @@
-import React, { lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider, isCustomer, isStaffOrManager } from './lib/auth.jsx';
+import { AuthProvider, isCustomer, isStaffOrManager, useAuth } from './lib/auth.jsx';
 import { ThemeProvider } from './lib/theme.jsx';
 import NoticeToast from './lib/NoticeToast.jsx';
 import RoleGuard, { SessionSkeleton } from './lib/RoleGuard.jsx';
@@ -21,8 +21,6 @@ const HistoryPage = lazy(() => import('./features/customer/HistoryPage.jsx'));
 const SupportPage = lazy(() => import('./features/customer/SupportPage.jsx'));
 const StationMapPage = lazy(() => import('./features/customer/StationMapPage.jsx'));
 const StationExplorerPage = lazy(() => import('./features/map/StationExplorerPage.jsx'));
-const LoginPage = lazy(() => import('./features/auth/LoginPage.jsx'));
-const RegisterPage = lazy(() => import('./features/auth/RegisterPage.jsx'));
 const AdminLayout = lazy(() => import('./layouts/AdminLayout.jsx'));
 const AdminDashboard = lazy(() => import('./features/admin/AdminDashboard.jsx'));
 const RevenueReportPage = lazy(() => import('./features/analytics/RevenueReportPage.jsx'));
@@ -56,6 +54,25 @@ function LazyRoute({ children }) {
 
 const NOT_FOUND = <StatusPage code="404" title="Không tìm thấy trang" text="Đường dẫn bạn truy cập không tồn tại hoặc đã được di chuyển." />;
 
+function AuthRouteRedirect({ mode }) {
+  const { status, user, openAuth } = useAuth();
+
+  useEffect(() => {
+    if (status === 'anonymous') {
+      openAuth({ mode });
+    }
+  }, [status, mode, openAuth]);
+
+  if (status === 'idle' || status === 'restoring') {
+    return <SessionSkeleton label="Đang tải trang…" />;
+  }
+  if (status === 'authenticated') {
+    if (isCustomer(user)) return <Navigate to="/app" replace />;
+    if (isStaffOrManager(user)) return <Navigate to="/admin" replace />;
+  }
+  return <Navigate to="/" replace />;
+}
+
 function App() {
   return (
     <BrowserRouter>
@@ -63,8 +80,8 @@ function App() {
         <AuthProvider>
           <Routes>
             <Route path="/" element={<LandingPage />} />
-            <Route path="/login" element={<LazyRoute><LoginPage /></LazyRoute>} />
-            <Route path="/register" element={<LazyRoute><RegisterPage /></LazyRoute>} />
+            <Route path="/login" element={<AuthRouteRedirect mode="login" />} />
+            <Route path="/register" element={<AuthRouteRedirect mode="register" />} />
             <Route path="/map" element={<LazyRoute><StationExplorerPage /></LazyRoute>} />
 
             <Route path="/app" element={(
@@ -125,7 +142,7 @@ function App() {
               <Route path="promotions" element={(
                 <RoleGuard
                   allow={isManager}
-                  forbiddenMessage="Tài khoản của bạn không có quyền truy cập khu vực quản trị."
+                  forbiddenMessage="Chức năng Khuyến mãi chỉ dành cho tài khoản Quản lý."
                   anonymousAction="login"
                   loginMessage="Vui lòng đăng nhập tài khoản MANAGER để tiếp tục vào khu vực này."
                   loginSuccess="Đăng nhập thành công. Đang đưa bạn vào trang quản trị đã yêu cầu."
@@ -140,7 +157,7 @@ function App() {
             {/* 403 pages live OUTSIDE the guards: a forbidden user must be able
                 to render them (inside the guarded subtree the guard returns
                 null and the page would be blank). */}
-            <Route path="/admin/403" element={<StatusPage code="403" title="Không có quyền truy cập" text="Tài khoản của bạn không đủ quyền để mở khu vực quản trị của EVRide." />} />
+            <Route path="/admin/403" element={<StatusPage code="403" title="Không có quyền truy cập" text="Tài khoản của bạn không đủ quyền để mở trang này trong khu vực quản trị EVRide." />} />
             <Route path="/403" element={<StatusPage code="403" title="Không có quyền truy cập" text="Tài khoản của bạn không đủ quyền để mở khu vực khách hàng của EVRide." />} />
             <Route path="/404" element={NOT_FOUND} />
             <Route path="*" element={NOT_FOUND} />

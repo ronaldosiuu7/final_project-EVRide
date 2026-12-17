@@ -32,7 +32,7 @@ export default function PasswordTab() {
     {
       onSuccess: (result) => {
         if (result?.identityChanged) {
-          showNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.');
+          showNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.', 'error');
           return;
         }
         setCurrentPassword(''); setNewPassword(''); setConfirmPassword('');
@@ -42,7 +42,7 @@ export default function PasswordTab() {
       },
       messageForError: (error, fields) => {
         if (Object.keys(fields).length) return null;
-        showNotice(error?.message || 'Không thể đổi mật khẩu.');
+        showNotice(error?.message || 'Không thể đổi mật khẩu.', 'error');
         return null;
       },
     },

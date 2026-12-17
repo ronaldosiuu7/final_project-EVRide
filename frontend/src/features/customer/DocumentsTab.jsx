@@ -86,16 +86,16 @@ export default function DocumentsTab() {
       if (!front) {
         setUploadStage('front');
         front = await uploadImage(frontFile);
-        if (!isSameIdentity(identity)) { showNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return; }
+        if (!isSameIdentity(identity)) { showNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.', 'error'); return; }
         setUploaded((current) => ({ ...current, front }));
       }
       if (!back) {
         setUploadStage('back');
         back = await uploadImage(backFile);
-        if (!isSameIdentity(identity)) { showNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return; }
+        if (!isSameIdentity(identity)) { showNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.', 'error'); return; }
         setUploaded((current) => ({ ...current, back }));
       }
-      if (!isSameIdentity(identity)) { showNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return; }
+      if (!isSameIdentity(identity)) { showNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.', 'error'); return; }
       setUploadStage('saving');
       await api.createDocument({
         document_type: docType,
@@ -105,17 +105,17 @@ export default function DocumentsTab() {
         ...(birthDate ? { birth_date: birthDate } : {}),
         ...(expiresOn ? { expires_on: expiresOn } : {}),
       });
-      if (!isSameIdentity(identity)) { showNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return; }
+      if (!isSameIdentity(identity)) { showNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.', 'error'); return; }
       setUploaded({ front: null, back: null });
       setDocNumber(''); setBirthDate(''); setExpiresOn(''); setFrontFile(null); setBackFile(null);
       setUploadErrors({});
       showNotice('Đã nộp giấy tờ. Trạng thái sẽ chuyển sang Chờ duyệt.');
       invalidateForEvent('document-submitted');
     } catch (error) {
-      if (!isSameIdentity(identity)) { showNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return; }
+      if (!isSameIdentity(identity)) { showNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.', 'error'); return; }
       const fields = error?.fieldErrors ?? {};
       if (Object.keys(fields).length) setUploadErrors(fields);
-      else showNotice(error?.message || 'Không thể nộp giấy tờ. Ảnh đã tải sẽ được giữ để thử lại.');
+      else showNotice(error?.message || 'Không thể nộp giấy tờ. Ảnh đã tải sẽ được giữ để thử lại.', 'error');
     } finally {
       setUploadBusy(false);
       setUploadStage('');
@@ -132,18 +132,18 @@ export default function DocumentsTab() {
     setPreviewLoading(true);
     try {
       const { data } = await api.getDocumentSensitive(doc.id);
-      if (!isSameIdentity(identity)) { showNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return; }
+      if (!isSameIdentity(identity)) { showNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.', 'error'); return; }
       const key = side === 'front' ? 'front_download_url' : 'back_download_url';
       const fileId = fileIdFromUrl(data?.[key]);
-      if (!fileId) { showNotice('Giấy tờ này chưa có ảnh để xem.'); return; }
+      if (!fileId) { showNotice('Giấy tờ này chưa có ảnh để xem.', 'info'); return; }
       const file = await api.downloadFile(fileId);
-      if (!isSameIdentity(identity)) { showNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return; }
+      if (!isSameIdentity(identity)) { showNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.', 'error'); return; }
       if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
       objectUrlRef.current = URL.createObjectURL(file.blob);
       setPreview({ url: objectUrlRef.current, filename: file.filename, contentType: file.contentType, side });
     } catch (error) {
-      if (!isSameIdentity(identity)) showNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.');
-      else showNotice(error?.message || 'Không tải được ảnh giấy tờ.');
+      if (!isSameIdentity(identity)) showNotice('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.', 'error');
+      else showNotice(error?.message || 'Không tải được ảnh giấy tờ.', 'error');
     } finally {
       setPreviewLoading(false);
     }

@@ -33,7 +33,8 @@ export default function LandingPage() {
   const [stationId, setStationId] = useState(null);
   // Navbar search lifts its submitted query here (prop state — the window
   // CustomEvent bus between Navbar and StationsExplorer is gone).
-  const [stationQuery, setStationQuery] = useState('');
+  const [stationSearch, setStationSearch] = useState({ q: '', nonce: 0 });
+  const handleSearch = useCallback((q) => setStationSearch((s) => ({ q, nonce: s.nonce + 1 })), []);
   const {
     vehiclesQuery,
     catalogStations,
@@ -48,10 +49,10 @@ export default function LandingPage() {
   return (
     <div className="landing">
       <a className="skip-link" href="#main">Chuyển đến nội dung chính</a>
-      <Navbar onSearch={setStationQuery} />
+      <Navbar onSearch={handleSearch} />
       <main id="main">
         <Hero />
-        <StationsExplorer onOpenStation={setStationId} query={stationQuery} />
+        <StationsExplorer onOpenStation={setStationId} search={stationSearch} />
         <VehiclesSection
           query={vehiclesQuery}
           stationNames={stationNames}

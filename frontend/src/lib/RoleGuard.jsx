@@ -56,7 +56,7 @@ export default function RoleGuard({
       return;
     }
     if (status === 'authenticated' && user?.role && !allow(user)) {
-      showNotice(forbiddenMessage);
+      showNotice(forbiddenMessage, 'error');
       navigate(forbiddenTo, { replace: true });
     }
   }, [status, user?.role, location.pathname, location.search, allow, forbiddenMessage, anonymousAction, loginMessage, loginSuccess, returnToPrefix, forbiddenTo, setReturnTo, openAuth, showNotice, navigate]);

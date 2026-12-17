@@ -83,6 +83,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16px;
   padding: 0 24px;
 }
 
@@ -143,6 +144,19 @@
   background-color: var(--surface-2);
   font-weight: 600;
   color: var(--ink-soft);
+}
+
+.admin-container .data-table th:last-child,
+.admin-container .data-table td:last-child {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--surface);
+  box-shadow: -10px 0 12px -12px rgba(0, 0, 0, .45);
+}
+
+.admin-container .data-table th:last-child {
+  background: var(--surface-2);
 }
 
 .admin-section-title { margin-top: 28px; }

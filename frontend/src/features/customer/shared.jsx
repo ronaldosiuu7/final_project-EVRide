@@ -224,6 +224,16 @@ export function paginationFor(meta, pageSize, page, setPage, label) {
   };
 }
 
+const INVOICE_STATUS_LABELS = {
+  PAID: 'Đã thanh toán',
+  UNPAID: 'Chưa thanh toán',
+  CANCELLED: 'Đã hủy',
+};
+
+export function invoiceStatusLabel(status) {
+  return INVOICE_STATUS_LABELS[status] ?? status;
+}
+
 // Completed-rental invoice panel. The rentals surface shows line-by-line
 // detail plus a not-issued fallback; the history surface is a compact card
 // that hides entirely without an invoice. Page-owned actions go in children.
@@ -233,7 +243,7 @@ export function InvoiceSummary({ invoice, variant = 'rentals', loading = false, 
     return (
       <div className="hist-card">
         <h3>Hóa đơn</h3>
-        <p>Mã: <strong>{invoice.id}</strong> · {invoice.status}</p>
+        <p>Mã: <strong>{invoice.id}</strong> · {invoiceStatusLabel(invoice.status)}</p>
         <p>Tổng thanh toán: <strong>{formatMoney(invoice.total_amount)}</strong></p>
         <p className="wal-hint">Lập lúc {formatDateTime(invoice.created_at)}</p>
         {children}
@@ -247,7 +257,7 @@ export function InvoiceSummary({ invoice, variant = 'rentals', loading = false, 
         <>
           <p>Mã hóa đơn: <strong>{invoice.id}</strong></p>
           <p>Tổng thanh toán: <strong>{formatMoney(invoice.total_amount)}</strong></p>
-          <p>Trạng thái: {invoice.status}</p>
+          <p>Trạng thái: {invoiceStatusLabel(invoice.status)}</p>
           <p className="rent-muted">Ngày lập: {formatDateTime(invoice.created_at)}</p>
         </>
       ) : loading ? <p className="rent-muted">Đang tải hóa đơn…</p>

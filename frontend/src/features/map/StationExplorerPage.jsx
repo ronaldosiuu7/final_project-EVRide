@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   applyStationFilter,
   directionsUrlForStation,
@@ -29,7 +30,12 @@ export default function StationExplorerPage() {
   const [userPosition, setUserPosition] = useState(null);
   const [destination, setDestination] = useState(null);
   const [mobileView, setMobileView] = useState('map');
+  const detailRef = useRef(null);
   const chooseVehicle = useVehicleGate();
+
+  useEffect(() => {
+    if (selectedId) detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [selectedId]);
 
   const reference = destination || userPosition;
 
@@ -54,8 +60,13 @@ export default function StationExplorerPage() {
 
   return (
     <div className={`ev-explorer ${mobileView === 'list' ? 'is-list-mode' : ''}`}>
+      <div className="ev-mobile-toggle" role="group" aria-label="Chế độ xem">
+        <button type="button" className={mobileView === 'map' ? 'is-active' : ''} onClick={() => setMobileView('map')}><Icon name="grid" size={16} /> Bản đồ</button>
+        <button type="button" className={mobileView === 'list' ? 'is-active' : ''} onClick={() => setMobileView('list')}><Icon name="route" size={16} /> Danh sách</button>
+      </div>
       <aside className="ev-sidebar">
         <header className="ev-sidebar-head">
+          <Link to="/" className="ev-home-link"><Icon name="home" size={16} /> Trang chủ</Link>
           <h1>Bản đồ trạm EVRide</h1>
           <p>Tìm trạm gần bạn, xem số xe và chỗ trả trực tiếp trên bản đồ.</p>
         </header>
@@ -69,7 +80,7 @@ export default function StationExplorerPage() {
         />
 
         {selectedStation && (
-          <section key={selectedId} className="ev-detail" aria-label="Chi tiết trạm">
+          <section ref={detailRef} key={selectedId} className="ev-detail" aria-label="Chi tiết trạm">
             <StationDetailHeader
               station={selectedStation}
               distanceLabel={selectedDistance !== null ? `Cách ${formatDistance(selectedDistance)}` : null}
@@ -130,10 +141,6 @@ export default function StationExplorerPage() {
       </aside>
 
       <section className="ev-map-pane">
-        <div className="ev-mobile-toggle" role="group" aria-label="Chế độ xem">
-          <button type="button" className={mobileView === 'map' ? 'is-active' : ''} onClick={() => setMobileView('map')}><Icon name="grid" size={16} /> Bản đồ</button>
-          <button type="button" className={mobileView === 'list' ? 'is-active' : ''} onClick={() => setMobileView('list')}><Icon name="route" size={16} /> Danh sách</button>
-        </div>
         <StationMap
           stations={visibleStations}
           mode="pickup"
