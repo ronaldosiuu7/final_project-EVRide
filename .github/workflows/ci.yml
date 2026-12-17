@@ -38,7 +38,21 @@ jobs:
           gitleaks version
 
       - name: Scan Git history for leaked secrets
-        run: gitleaks git --redact --verbose .
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            # Only scan commits introduced by this PR, not unrelated remote branches.
+            LOG_OPTS="${PR_BASE_SHA}..${PR_HEAD_SHA}"
+          else
+            # push / workflow_dispatch: full history of the checked-out ref only (no --all).
+            LOG_OPTS="HEAD"
+          fi
+          echo "gitleaks log-opts: ${LOG_OPTS}"
+          gitleaks git --redact --verbose --log-opts="${LOG_OPTS}" .
 
   backend-test:
     name: Backend Tests & Migrations
