@@ -20,7 +20,7 @@ export function reserveBlockReason({ documents = null, walletBalance = null, req
     return {
       tone: 'wallet',
       title: 'Số dư ví chưa đủ',
-      text: `Xe này cần tối thiểu ${formatMoney(requiredBalance)} trong ví (cọc + block thuê đầu). Số dư hiện tại: ${formatMoney(walletBalance)}.`,
+      text: `Xe này cần tối thiểu ${formatMoney(requiredBalance)} trong ví (tiền cọc + phí 30 phút đầu). Số dư hiện tại: ${formatMoney(walletBalance)}.`,
       actionLabel: 'Nạp tiền vào Ví',
       href: '/app/wallet',
     };

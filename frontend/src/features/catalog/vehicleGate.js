@@ -11,7 +11,7 @@ export function useVehicleGate(options = {}) {
 
   return useCallback((vehicle) => {
     if (status === 'idle' || status === 'restoring') {
-      showNotice('Đang khôi phục phiên. Vui lòng thử lại sau vài giây.');
+      showNotice('Đang khôi phục phiên. Vui lòng thử lại sau vài giây.', 'info');
       return;
     }
 
@@ -25,7 +25,7 @@ export function useVehicleGate(options = {}) {
 
     if (status === 'authenticated') {
       if (!isCustomer(user)) {
-        showNotice('Tài khoản của bạn không đủ quyền thuê xe.');
+        showNotice('Tài khoản của bạn không đủ quyền thuê xe.', 'error');
         navigate('/403');
         return;
       }

@@ -14,9 +14,12 @@ export default function NoticeToast() {
 
   if (!notice) return null;
 
+  const tone = notice.tone || 'success';
+  const iconName = tone === 'error' ? 'alert' : tone === 'info' ? 'info' : 'checkCircle';
+
   return (
-    <div className="toast" role="status" aria-live="polite">
-      <span className="toast-icon"><Icon name="checkCircle" size={19} /></span>
+    <div className={`toast toast--${tone}`} role={tone === 'error' ? 'alert' : 'status'} aria-live={tone === 'error' ? 'assertive' : 'polite'}>
+      <span className="toast-icon"><Icon name={iconName} size={19} /></span>
       <span className="toast-text">{notice.text}</span>
       <button className="toast-close" type="button" onClick={clearNotice} aria-label="Đóng thông báo"><Icon name="close" size={17} /></button>
     </div>

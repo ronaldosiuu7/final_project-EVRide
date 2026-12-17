@@ -69,7 +69,7 @@ export function AuthProvider({ children }) {
 
   const switchMode = useCallback((mode) => setModal((current) => ({ ...current, mode })), []);
 
-  const showNotice = useCallback((text) => setNotice({ id: Date.now(), text }), []);
+  const showNotice = useCallback((text, tone = 'success') => setNotice({ id: Date.now(), text, tone }), []);
   const clearNotice = useCallback(() => setNotice(null), []);
 
   const sessionValue = useMemo(() => ({

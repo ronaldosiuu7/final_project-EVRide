@@ -57,7 +57,7 @@ describe('StatusPage', () => {
     expect(screen.getByRole('heading', { name: FORBIDDEN.title })).not.toBeNull();
     expect(screen.getByText(FORBIDDEN.text)).not.toBeNull();
 
-    const home = screen.getByRole('link', { name: /Về Landing Page/ });
+    const home = screen.getByRole('link', { name: /Về trang chủ/ });
     expect(home.getAttribute('href')).toBe('/');
     expect(home.className).toBe('status-link-primary');
     expect(screen.queryByRole('link', { name: /Vào Tài khoản của tôi/ })).toBeNull();
@@ -71,7 +71,7 @@ describe('StatusPage', () => {
     expect(screen.getByRole('heading', { name: NOT_FOUND.title })).not.toBeNull();
     expect(screen.getByText(NOT_FOUND.text)).not.toBeNull();
 
-    const home = screen.getByRole('link', { name: /Về Landing Page/ });
+    const home = screen.getByRole('link', { name: /Về trang chủ/ });
     expect(home.getAttribute('href')).toBe('/');
     expect(home.className).toBe('status-link-primary');
 

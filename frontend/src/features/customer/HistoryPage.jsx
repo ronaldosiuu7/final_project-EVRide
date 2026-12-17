@@ -9,7 +9,7 @@ import { Overlay } from '../../lib/overlay.jsx';
 import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
 import { stationNameMap } from '../catalog/stationCatalog.js';
 import { useAllStations, useVehicleNameMap } from '../catalog/useCatalog.js';
-import { HISTORY_RENTALS_PAGE_SIZE, BreakdownList, InvoiceSummary, KpiRow, ModalHead, PageHead, StatusBadge, paginationFor, stationLabel, vehicleLabel } from './shared.jsx';
+import { HISTORY_RENTALS_PAGE_SIZE, BreakdownList, InvoiceSummary, KpiRow, ModalHead, PageHead, StatusBadge, invoiceStatusLabel, paginationFor, stationLabel, vehicleLabel } from './shared.jsx';
 import { buildMonthOptions, csvCell, currentMonthValue, formatDuration, formatKm, isInMonth, monthRange, tripDistanceKm } from './historyLib.js';
 import { ListShell } from './listShell.jsx';
 import { buildInvoiceBreakdown } from '../../lib/billing.js';
@@ -120,9 +120,9 @@ function RentalDetail({ rentalId, onClose, stationNames = {}, vehicleNames = {} 
               )}
               <div><dt>Bắt đầu</dt><dd>{formatDateTime(rental.actual_start_time)}</dd></div>
               <div><dt>Kết thúc</dt><dd>{formatDateTime(rental.actual_end_time)}</dd></div>
-              <div><dt>Thời gian thuê</dt><dd>{rental.elapsed_seconds ?? '—'} giây</dd></div>
+              <div><dt>Thời gian thuê</dt><dd>{formatDuration(rental.elapsed_seconds) || '—'}</dd></div>
               <div><dt>Cọc đã giữ</dt><dd>{formatMoney(rental.deposit_held)}</dd></div>
-              <div><dt>Tổng cước backend</dt><dd>{formatMoney(rental.total_price)}</dd></div>
+              <div><dt>Tổng cước</dt><dd>{formatMoney(rental.total_price)}</dd></div>
             </dl>
           </>
         )}
@@ -187,7 +187,7 @@ function InvoiceDialog({ rentalId, onClose, stationNames = {}, stationsById = {}
                 {
                   key: 'method',
                   label: 'Phương thức thanh toán',
-                  amountText: `Ví EVRide${invoice ? ` · ${invoice.status}` : ''}`,
+                  amountText: `Ví EVRide${invoice ? ` · ${invoiceStatusLabel(invoice.status)}` : ''}`,
                 },
               ]}
               formatAmount={(item) => (item.key === 'extra' && item.extraMinutes != null

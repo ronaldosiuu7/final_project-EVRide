@@ -149,6 +149,8 @@
 /* Toast */
 .toast { position: fixed; right: 20px; bottom: 20px; z-index: 2100; width: min(380px, calc(100% - 40px)); display: flex; gap: 12px; align-items: flex-start; padding: 16px; background: var(--ink); color: #fff; border-radius: var(--radius); box-shadow: var(--shadow-3); animation: toastIn 320ms var(--ease-out) both; }
 .toast-icon { color: var(--brand-lime); flex: 0 0 auto; margin-top: 2px; }
+.toast--error .toast-icon { color: var(--danger, #ef4444); }
+.toast--info .toast-icon { color: var(--muted); }
 .toast-text { font-size: .875rem; flex: 1; }
 .toast-close { border: 0; background: transparent; color: #94A3B8; cursor: pointer; min-width: 44px; min-height: 44px; display: grid; place-items: center; border-radius: 8px; transition: transform 160ms var(--ease-out), color 160ms ease, background-color 160ms ease; }
 .toast-close:active { transform: scale(.92); }

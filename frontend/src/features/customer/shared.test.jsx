@@ -136,7 +136,7 @@ describe('InvoiceSummary', () => {
     expect(screen.getByText(/Mã hóa đơn:/)).toBeTruthy();
     expect(screen.getByText('inv-1')).toBeTruthy();
     expect(screen.getByText(/Tổng thanh toán:/)).toBeTruthy();
-    expect(screen.getByText(/Trạng thái: PAID/)).toBeTruthy();
+    expect(screen.getByText(/Trạng thái: Đã thanh toán/)).toBeTruthy();
     expect(screen.getByText(/Ngày lập:/)).toBeTruthy();
 
     rerender(<InvoiceSummary invoice={null} />);

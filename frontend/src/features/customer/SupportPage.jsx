@@ -262,6 +262,15 @@ export function TicketForm({ mode, rentals, onCreated, initialRentalId = '' }) {
       form.setFieldErrors({ description: 'Vui lòng mô tả sự cố để nhân viên tiếp nhận đúng.' });
       return undefined;
     }
+    if (!incident) {
+      const local = {};
+      if (!title.trim()) local.title = 'Vui lòng nhập chủ đề.';
+      if (!description.trim()) local.description = 'Vui lòng mô tả vấn đề cần hỗ trợ.';
+      if (Object.keys(local).length) {
+        form.setFieldErrors(local);
+        return undefined;
+      }
+    }
     identityRef.current = captureIdentity();
     setNotice('');
     return form.submit();
@@ -285,7 +294,7 @@ export function TicketForm({ mode, rentals, onCreated, initialRentalId = '' }) {
         </label>
         {!incident && (
           <label>Chủ đề
-            <input ref={titleRef} value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} aria-invalid={Boolean(errors.title)} />
+            <input ref={titleRef} value={title} maxLength={200} onChange={(event) => { setTitle(event.target.value); form.clearFieldError('title'); }} aria-invalid={Boolean(errors.title)} />
             {errors.title && <span className="customer-field-error">{errors.title}</span>}
           </label>
         )}
@@ -327,7 +336,7 @@ function TicketsTab({ rentals, initialRentalId = '' }) {
     <div className="support-tickets">
       <section className="wal-card">
         <h2>Tạo ticket mới</h2>
-        <p className="wal-hint">Backend không có trường danh mục; hãy ghi rõ chủ đề và mô tả. Ticket gắn với một chuyến thuê.</p>
+        <p className="wal-hint">Hãy ghi rõ chủ đề và mô tả vấn đề. Mỗi ticket gắn với một chuyến thuê.</p>
         <TicketForm mode="ticket" rentals={rentals} initialRentalId={initialRentalId} />
       </section>
 
@@ -365,7 +374,7 @@ function IncidentTab({ rentals, onOpenTickets, initialRentalId = '' }) {
   return (
     <section className="wal-card">
       <h2>Báo cáo sự cố qua ticket</h2>
-      <p className="wal-alert">Backend không có endpoint cho khách tạo hồ sơ sự cố trực tiếp. Báo cáo được gửi dưới dạng ticket kèm ảnh; nhân viên STAFF/MANAGER sẽ tiếp nhận.</p>
+      <p className="wal-alert">Báo cáo sự cố được gửi dưới dạng ticket kèm ảnh; nhân viên vận hành sẽ tiếp nhận và xử lý.</p>
       <TicketForm mode="incident" rentals={rentals} initialRentalId={initialRentalId} />
       <button type="button" className="rent-secondary" onClick={onOpenTickets}>Xem ticket của tôi</button>
       {!rentals.length && <p className="wal-hint">Chưa có chuyến để báo cáo. <Link to="/app/history">Xem lịch sử chuyến</Link></p>}

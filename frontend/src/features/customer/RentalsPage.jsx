@@ -258,7 +258,12 @@ export default function RentalsPage() {
         </section>
         <section className="rent-card">
           <h2>Xác nhận giữ xe</h2>
-          {vehicleId && <p className="rent-muted">Xe đã chọn: <strong>{vehicleId}</strong></p>}
+          {vehicleId && (
+            <p className="rent-muted">
+              Xe đã chọn: <strong>{vehicleQuery.data?.name || `#${vehicleId}`}</strong>
+              {vehicleQuery.data?.model ? ` · ${vehicleQuery.data.model}` : ''}
+            </p>
+          )}
           {!vehicleId && (
             <>
               <p className="rent-muted">Chọn trạm rồi xe, hoặc mở bản đồ để chọn xe trực tiếp.</p>
@@ -284,9 +289,9 @@ export default function RentalsPage() {
             <p className="rent-muted rent-balance-line">
               {walletAmount != null && <>Số dư ví: <strong>{formatMoney(walletAmount)}</strong></>}
               {depositAmount != null && <> · Tiền cọc xe này: <strong>{formatMoney(depositAmount)}</strong></>}
-              {requiredBalance != null && <> · Cần tối thiểu (cọc + block thuê đầu): <strong>{formatMoney(requiredBalance)}</strong></>}
+              {requiredBalance != null && <> · Cần tối thiểu (tiền cọc + phí 30 phút đầu): <strong>{formatMoney(requiredBalance)}</strong></>}
               {insufficientForDeposit && (
-                <> — số dư chưa đủ cọc và block thuê đầu. <Link to="/app/wallet">Nạp tiền tại Ví</Link></>
+                <> — số dư chưa đủ tiền cọc và phí 30 phút đầu. <Link to="/app/wallet">Nạp tiền tại Ví</Link></>
               )}
             </p>
           )}
@@ -322,7 +327,7 @@ export default function RentalsPage() {
               <Icon name="route" size={16} /> Chỉ đường tới trạm nhận
             </a>
           )}
-          <p className="rent-muted">Nhân viên STAFF/MANAGER sẽ bàn giao xe và bắt đầu tính giờ theo hợp đồng API — app chưa tự mở khóa được.</p>
+          <p className="rent-muted">Nhân viên tại trạm sẽ bàn giao xe và bắt đầu tính giờ khi bạn nhận xe.</p>
           <div className="rent-inline-actions">
             <button type="button" className="rent-primary" disabled title="Nhân viên tại trạm sẽ bàn giao và mở khóa xe cho bạn">
               <Icon name="key" size={16} /> Mở khóa tại trạm khi nhận xe

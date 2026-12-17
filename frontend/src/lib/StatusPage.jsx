@@ -20,7 +20,7 @@ export default function StatusPage({ code, title, text }) {
         <h1>{title}</h1>
         <p>{text}</p>
         <div className="status-actions">
-          <Link className="status-link-primary" to="/"><Icon name="home" size={17} /> Về Landing Page</Link>
+          <Link className="status-link-primary" to="/"><Icon name="home" size={17} /> Về trang chủ</Link>
           {status === 'authenticated' && isCustomer(user) && (
             <Link className="status-link-secondary" to="/app">Vào Tài khoản của tôi</Link>
           )}

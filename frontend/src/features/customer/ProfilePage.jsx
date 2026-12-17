@@ -34,7 +34,7 @@ export default function ProfilePage() {
       },
       messageForError: (error, fields) => {
         if (Object.keys(fields).length) return null;
-        showNotice(error?.message || 'Không thể cập nhật hồ sơ.');
+        showNotice(error?.message || 'Không thể cập nhật hồ sơ.', 'error');
         return null;
       },
     },
@@ -89,7 +89,7 @@ export default function ProfilePage() {
             <div className="customer-form-field">
               <label htmlFor="profile-email">Email</label>
               <input id="profile-email" value={user?.email || ''} readOnly disabled />
-              <small>Email không thể thay đổi trong V1.</small>
+              <small>Email đăng nhập không thể thay đổi.</small>
             </div>
             <button className="customer-save" type="submit" disabled={profileForm.busy}>{profileForm.busy ? 'Đang lưu…' : 'Lưu thay đổi'}</button>
           </form>

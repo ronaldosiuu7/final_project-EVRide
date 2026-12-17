@@ -57,6 +57,7 @@ export const STATUS_CONFIG = {
   },
   promotionStatus: {
     ACTIVE: { label: 'Đang áp dụng', tone: 'success' },
+    EXHAUSTED: { label: 'Đã hết lượt', tone: 'warning' },
     EXPIRED: { label: 'Đã hết hạn', tone: 'neutral' },
     DISABLED: { label: 'Đã tạm tắt', tone: 'neutral' },
   },

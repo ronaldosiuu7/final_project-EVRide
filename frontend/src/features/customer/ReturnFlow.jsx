@@ -155,7 +155,7 @@ function ReturnFlowView({ flow, stations }) {
               </div>
             ))}
           </dl>
-          <p className="rent-muted">Nhân viên STAFF/MANAGER sẽ tiếp nhận xe và quyết toán. Khách hàng không tự xác nhận trả xe theo hợp đồng API.</p>
+          <p className="rent-muted">Nhân viên tại trạm sẽ tiếp nhận xe và quyết toán chuyến đi cho bạn.</p>
         </div>
       )}
     </div>
