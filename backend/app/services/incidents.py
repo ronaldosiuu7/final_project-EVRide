@@ -12,7 +12,9 @@ from app.models import (
     Transaction,
     Vehicle,
 )
+from app.schemas.serialization import serialize_resource
 from app.services import operations as ops
+from app.services.errors import ServiceError
 
 
 INCIDENT_ACTIONS = (
@@ -47,18 +49,8 @@ def server_now(db):
     return db.scalar(select(func.clock_timestamp()))
 
 
-def public_incident(incident):
-    result = ops.output(incident)
-
-    # Giữ convention ID dưới dạng chuỗi.
-    for column in incident.__table__.columns:
-        name = column.name
-
-        if name.endswith("_by"):
-            value = getattr(incident, name)
-            result[name] = str(value) if value is not None else None
-
-    return result
+def public_incident(incident, *, is_staff: bool = True):
+    return serialize_resource(incident, is_staff=is_staff)
 
 
 def incident_snapshot(incident):
@@ -179,13 +171,13 @@ def lock_rental_context(db, rental_id, ticket_ids=()):
     )
 
     if vehicle_id is None:
-        ops.fail(404, "NOT_FOUND", "Không tìm thấy chuyến thuê.")
+        raise ServiceError(404, "NOT_FOUND", "Không tìm thấy chuyến thuê.")
 
     vehicle = ops.load(db, Vehicle, vehicle_id, lock=True)
     rental = ops.load(db, Rental, rental_id, lock=True)
 
     if rental.vehicle_id != vehicle.id:
-        ops.fail(
+        raise ServiceError(
             409,
             "RENTAL_CHANGED",
             "Xe của chuyến thuê đã thay đổi.",
@@ -220,7 +212,7 @@ def lock_rental_context(db, rental_id, ticket_ids=()):
     by_id = {ticket.id: ticket for ticket in tickets}
 
     if requested_ids - set(by_id):
-        ops.fail(
+        raise ServiceError(
             404,
             "TICKET_NOT_FOUND",
             "Ticket không tồn tại hoặc không thuộc chuyến này.",
@@ -241,13 +233,13 @@ def lock_incident_context(db, incident_id, ticket_ids=()):
     )
 
     if rental_id is None:
-        ops.fail(404, "NOT_FOUND", "Không tìm thấy hồ sơ sự cố.")
+        raise ServiceError(404, "NOT_FOUND", "Không tìm thấy hồ sơ sự cố.")
 
     context = lock_rental_context(db, rental_id, ticket_ids)
 
     incident = context["incident"]
     if incident is None or incident.id != incident_id:
-        ops.fail(
+        raise ServiceError(
             409,
             "INCIDENT_CHANGED",
             "Hồ sơ sự cố đã thay đổi.",
@@ -258,7 +250,7 @@ def lock_incident_context(db, incident_id, ticket_ids=()):
 
 def require_employee(actor):
     if actor.role not in ops.STAFF_ROLES:
-        ops.fail(403, "FORBIDDEN", "Không đủ quyền.")
+        raise ServiceError(403, "FORBIDDEN", "Không đủ quyền.")
 
 
 def require_unreturned_rental(context):
@@ -272,7 +264,7 @@ def require_unreturned_rental(context):
         or rental.settled_at is not None
         or rental.vehicle_released_at is not None
     ):
-        ops.fail(
+        raise ServiceError(
             409,
             "INCIDENT_INTAKE_NOT_ALLOWED",
             "Luồng nghi mất chỉ áp dụng cho chuyến "
@@ -287,7 +279,7 @@ def require_human_ticket(ticket, rental, now):
         or ticket.received_at is None
         or ticket.check_cycle is not None
     ):
-        ops.fail(
+        raise ServiceError(
             422,
             "HUMAN_REPORT_REQUIRED",
             "Cần ticket của khách hoặc nhân viên "
@@ -295,7 +287,7 @@ def require_human_ticket(ticket, rental, now):
         )
 
     if not rental.actual_start_time <= ticket.received_at <= now:
-        ops.fail(
+        raise ServiceError(
             422,
             "INVALID_REPORT_TIME",
             "Thời điểm nhận báo cáo không hợp lệ với chuyến thuê.",
@@ -334,7 +326,7 @@ def require_reopenable(db, incident):
         or has_protected_data
         or has_transaction is not None
     ):
-        ops.fail(
+        raise ServiceError(
             409,
             "INCIDENT_REOPEN_NOT_ALLOWED",
             "Hồ sơ có dữ liệu cần được xử lý theo "
@@ -361,7 +353,7 @@ def execute_intake(
     now = server_now(db)
 
     if vehicle.status != "RENTED":
-        ops.fail(
+        raise ServiceError(
             409,
             "INVALID_VEHICLE_STATE",
             "Xe không ở trạng thái đang được khách sử dụng.",
@@ -374,7 +366,7 @@ def execute_intake(
 
     if incident is not None:
         if incident.status != "DISMISSED":
-            ops.fail(
+            raise ServiceError(
                 409,
                 "INCIDENT_ALREADY_EXISTS",
                 "Chuyến đã có hồ sơ sự cố đang được xử lý.",
@@ -386,7 +378,7 @@ def execute_intake(
             incident.verified_at is None
             or source.received_at <= incident.verified_at
         ):
-            ops.fail(
+            raise ServiceError(
                 409,
                 "NEW_REPORT_REQUIRED",
                 "Cần báo cáo mới được tiếp nhận sau "
@@ -451,7 +443,7 @@ def intake_incident(db, context, actor, body):
 
 def verify_incident(db, context, actor, body):
     if actor.role != "MANAGER":
-        ops.fail(
+        raise ServiceError(
             403,
             "MANAGER_REQUIRED",
             "Chỉ MANAGER được duyệt kết luận.",
@@ -467,7 +459,7 @@ def verify_incident(db, context, actor, body):
         incident.status != "INVESTIGATING"
         or vehicle.status != "SUSPECTED_STOLEN"
     ):
-        ops.fail(
+        raise ServiceError(
             409,
             "INVALID_INCIDENT_STATE",
             "Hồ sơ chưa ở trạng thái được phép kết luận.",
@@ -491,7 +483,7 @@ def verify_incident(db, context, actor, body):
             )
 
             if report.received_at <= previous_time:
-                ops.fail(
+                raise ServiceError(
                     422,
                     "STALE_VALID_REPORT",
                     "Không dùng lại báo cáo trước quyết định "
@@ -503,7 +495,7 @@ def verify_incident(db, context, actor, body):
             body.next_check_at is None
             or body.next_check_at <= now
         ):
-            ops.fail(
+            raise ServiceError(
                 422,
                 "INVALID_NEXT_CHECK_TIME",
                 "Lịch kiểm tra tiếp phải lớn hơn giờ server.",

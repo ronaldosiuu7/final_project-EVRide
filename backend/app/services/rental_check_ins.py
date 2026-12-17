@@ -15,6 +15,7 @@ from app.models import (
 )
 from app.services import incidents
 from app.services import operations as ops
+from app.services.errors import ServiceError
 
 
 FIRST_CHECK_DELAY = timedelta(hours=24)
@@ -132,7 +133,7 @@ def record_check_in(db, context, actor, body):
     incident = context["incident"]
 
     if incident is not None and incident.status != "DISMISSED":
-        ops.fail(
+        raise ServiceError(
             409,
             "INCIDENT_ALREADY_EXISTS",
             "Chuyến đã có hồ sơ sự cố đang được xử lý.",
@@ -147,14 +148,14 @@ def record_check_in(db, context, actor, body):
             else rental.actual_start_time + FIRST_CHECK_DELAY
         )
         if now < due_at:
-            ops.fail(
+            raise ServiceError(
                 409,
                 "CHECK_IN_NOT_DUE_YET",
                 "Chuyến thuê chưa đến thời điểm cần kiểm tra.",
             )
 
         if body.next_check_at <= now:
-            ops.fail(
+            raise ServiceError(
                 422,
                 "INVALID_NEXT_CHECK_TIME",
                 "Lịch kiểm tra tiếp theo phải lớn hơn giờ server.",

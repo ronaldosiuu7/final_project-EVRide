@@ -16,21 +16,20 @@ from __future__ import annotations
 import hashlib
 import logging
 import math
-import os
 from collections.abc import Iterable
 from uuid import uuid4
 
-from fastapi import HTTPException
 from sqlalchemy import select
 
-from app.core.dependencies import problem
 from app.core.rate_limit import (
     InMemoryRateLimiter,
     atomic_redis_incr,
     endpoint_rate_limiter,
 )
 from app.core.security import hash_password, verify_password
+from app.core.settings import load_rate_limit_settings
 from app.models import User
+from app.core.errors import ServiceError, BEARER_CHALLENGE
 
 try:
     import redis
@@ -55,26 +54,6 @@ def normalize_email(email: str) -> str:
 
 def _hash_key_part(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()[:24]
-
-
-def _int_env(name: str, default: int, minimum: int = 1) -> int:
-    raw = os.getenv(name)
-    if raw is None or not raw.strip():
-        return default
-    value = int(raw)
-    if value < minimum:
-        raise RuntimeError(f"Biến môi trường {name} phải >= {minimum}")
-    return value
-
-
-def _float_env(name: str, default: float) -> float:
-    raw = os.getenv(name)
-    if raw is None or not raw.strip():
-        return default
-    value = float(raw)
-    if not (0.0 < value < 1.0):
-        raise RuntimeError(f"Biến môi trường {name} phải nằm trong khoảng (0, 1)")
-    return value
 
 
 class RedisBloomFilter:
@@ -347,12 +326,10 @@ class LoginGuard:
             allowed, retry_after = self._check_fallback(ip_address, email)
 
         if not allowed:
-            raise HTTPException(
-                status_code=429,
-                detail={
-                    "code": "RATE_LIMITED",
-                    "message": "Bạn đăng nhập sai quá nhiều lần. Vui lòng thử lại sau.",
-                },
+            raise ServiceError(
+                429,
+                "RATE_LIMITED",
+                "Bạn đăng nhập sai quá nhiều lần. Vui lòng thử lại sau.",
                 headers={"Retry-After": str(retry_after)},
             )
 
@@ -376,7 +353,7 @@ class LoginGuard:
                 verify_password(password, DUMMY_PASSWORD_HASH)
             except (ValueError, TypeError):
                 pass
-            raise problem(401, "INVALID_CREDENTIALS", "Email hoặc mật khẩu không đúng.")
+            raise ServiceError(401, "INVALID_CREDENTIALS", "Email hoặc mật khẩu không đúng.", headers=BEARER_CHALLENGE)
 
     def record_failed_login(self, email: str, ip_address: str | None = None) -> None:
         if not self.rate_limit_enabled:
@@ -443,22 +420,20 @@ class LoginGuard:
 
 
 def build_login_guard_from_env() -> LoginGuard:
-    app_env = os.getenv("APP_ENV", "development").strip().lower()
-    redis_url = os.getenv("REDIS_URL", "").strip()
-    max_attempts = _int_env("LOGIN_RATE_LIMIT_MAX_ATTEMPTS", 5, minimum=1)
-    ip_max_attempts = _int_env("LOGIN_IP_RATE_LIMIT_MAX_ATTEMPTS", 20, minimum=1)
-    email_max_attempts = _int_env("LOGIN_EMAIL_RATE_LIMIT_MAX_ATTEMPTS", 15, minimum=1)
-    window_seconds = _int_env("LOGIN_RATE_LIMIT_WINDOW_SECONDS", 60, minimum=1)
+    cfg = load_rate_limit_settings()
+    app_env = cfg.app_env
+    redis_url = cfg.redis_url
+    max_attempts = cfg.login_rate_limit_max_attempts
+    ip_max_attempts = cfg.login_ip_rate_limit_max_attempts
+    email_max_attempts = cfg.login_email_rate_limit_max_attempts
+    window_seconds = cfg.login_rate_limit_window_seconds
 
     if app_env == "test":
         return LoginGuard(None, enable_fallback=False)
 
     if not redis_url:
         if app_env == "production":
-            allow_memory = os.getenv("ALLOW_IN_MEMORY_RATE_LIMIT", "").strip().lower() in {
-                "1", "true", "yes"
-            }
-            if not allow_memory:
+            if not cfg.allow_in_memory_rate_limit:
                 raise RuntimeError(
                     "Production bắt buộc cấu hình REDIS_URL cho Rate Limiter "
                     "(hoặc đặt ALLOW_IN_MEMORY_RATE_LIMIT=true cho triển khai 1 worker)."
@@ -499,8 +474,8 @@ def build_login_guard_from_env() -> LoginGuard:
     endpoint_rate_limiter.client = client
     return LoginGuard(
         client,
-        capacity=_int_env("LOGIN_BLOOM_CAPACITY", 1_000_000, minimum=64),
-        error_rate=_float_env("LOGIN_BLOOM_ERROR_RATE", 0.01),
+        capacity=cfg.login_bloom_capacity,
+        error_rate=cfg.login_bloom_error_rate,
         max_attempts=max_attempts,
         ip_max_attempts=ip_max_attempts,
         email_max_attempts=email_max_attempts,

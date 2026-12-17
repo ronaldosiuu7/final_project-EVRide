@@ -8,8 +8,10 @@ Tài liệu này hướng dẫn chi tiết cách đóng gói và triển khai h�
 
 | Thư mục / File | Nội dung |
 | --- | --- |
-| `docker/compose.redis.yaml` | **(Đã có trong repo)** Cấu hình Redis 7 cục bộ (`127.0.0.1:6379`) cho Login Bloom Filter & Rate Limiter ở môi trường phát triển. |
-| `docker/` *(mẫu triển khai VM)* | Các mẫu `compose.yaml` cho từng máy ảo (VM1 Edge, VM2 Backend, VM3 Database) được trình bày trực tiếp ở Mục 3 bên dưới để tạo trên từng VM. |
+| `docker/compose.redis.yaml` | **(Đã có trong repo)** Cấu hình Redis 7 cục bộ (`127.0.0.1:6379`) cho trường hợp chạy FastAPI trực tiếp bằng `.venv` ở local. |
+| `docker/compose.backend.yaml` | **(Đã có trong repo)** Compose chạy `api` (build từ `backend/Dockerfile`) cùng `redis:7-alpine` nội bộ (không mở cổng Redis ra ngoài, có `requirepass`, `maxmemory`, tắt lệnh nguy hiểm). |
+| `backend/Dockerfile` & `.dockerignore` | **(Đã có trong repo)** Multi-stage build `python:3.12-slim`, chạy user non-root `evride`, bật `--no-server-header`, `--proxy-headers` và `HEALTHCHECK`. |
+| `docker/` *(mẫu triển khai VM)* | Các mẫu `compose.yaml` cho từng máy ảo (VM1 Edge, VM2 Backend + Redis, VM3 Database) được trình bày trực tiếp ở Mục 3 bên dưới để tạo trên từng VM. |
 | `nginx/` *(mẫu triển khai VM1)* | Cấu hình Reverse Proxy (`default.conf.template`) cho bước khởi tạo HTTP-01 và bước chạy HTTPS chính thức (tạo tại `/opt/evride-edge/templates/` trên VM1). |
 | `scripts/` *(mẫu vận hành)* | Script gia hạn chứng chỉ TLS (`renew-tls.sh`), systemd timer, script sao lưu/khôi phục PostgreSQL và các tác vụ dọn dẹp (`cleanup_auth`, `expire_reservations`, `cleanup_idempotency`). |
 
@@ -36,9 +38,10 @@ Internet (HTTPS 443 / HTTP 80)
         │
         │  HTTP nội bộ VNet (/api/v1/ -> VM2_PRIVATE_IP:8000)
         ▼
-  [Azure VM2 - Backend API] (Chỉ có VM2_PRIVATE_IP, không mở Public IP)
-    - FastAPI / Uvicorn Docker (:8000)
-    - Cron/Timer chạy python -m app.cleanup_auth mỗi phút
+  [Azure VM2 - Backend API + Redis nội bộ] (Chỉ có VM2_PRIVATE_IP, không mở Public IP)
+    - FastAPI / Uvicorn Docker (:8000, multi-worker, --no-server-header)
+    - Redis 7 Docker (chỉ trong mạng nội bộ Docker Compose, không publish cổng 6379 ra host/VNet)
+    - Cron/Timer chạy python -m app.cleanup_auth, expire_reservations, cleanup_idempotency
         │
         │  TCP 5432 nội bộ VNet (VM3_PRIVATE_IP:5432)
         ▼
@@ -72,7 +75,7 @@ Do Azure NSG mặc định có rule `AllowVNetInBound`, bạn phải tạo **rul
 | Máy | Rule Allow Inbound | Rule Deny Inbound (đặt trước AllowVNetInBound) |
 | --- | --- | --- |
 | **VM1** | TCP `80`, `443` từ `Internet`; TCP `22` từ IP quản trị / Bastion | TCP `22` từ mọi nguồn khác |
-| **VM2** | TCP `8000` từ `VM1_PRIVATE_IP/32`; TCP `22` từ mạng quản trị và `VM1_PRIVATE_IP/32` *(nếu dùng CI/CD Runner trên VM1)* | TCP `8000` từ `Any` (chặn VM3 và các máy khác trong VNet) |
+| **VM2** | TCP `8000` từ `VM1_PRIVATE_IP/32`; TCP `22` từ mạng quản trị và `VM1_PRIVATE_IP/32` *(nếu dùng CI/CD Runner trên VM1)* | TCP `8000` và `6379` từ `Any` (chặn VM3 và các máy khác trong VNet; Redis chỉ chạy nội bộ Docker trên VM2) |
 | **VM3** | TCP `5432` từ `VM2_PRIVATE_IP/32`; cổng storage từ `VM2_PRIVATE_IP/32` | TCP `5432` và cổng storage từ `Any` (chặn VM1 gọi thẳng DB) |
 
 > **Lưu ý Docker:** Docker tự thêm rule vào `iptables` và có thể đi vòng qua `ufw`. Vì vậy trong mọi file `compose.yaml` của VM2 và VM3, bắt buộc phải **bind rõ Private IP** vào cấu hình `ports` (ví dụ `"${VM2_PRIVATE_IP}:8000:8000"`).
@@ -128,50 +131,25 @@ CREATE DATABASE evride OWNER evride_app;
 
 ---
 
-### 3.2. Máy ảo VM2 — FastAPI Backend, Migration và Cleanup
+### 3.2. Máy ảo VM2 — FastAPI Backend, Redis nội bộ, Migration và Cleanup
 
-**1. Đóng gói Docker production (`backend/Dockerfile`, `backend/.dockerignore`, `frontend/Dockerfile`, `frontend/.dockerignore`, `frontend/nginx.conf` đã có sẵn trong repo):**
+**1. Đóng gói Docker production (`backend/Dockerfile`, `backend/.dockerignore`, `frontend/Dockerfile`, `frontend/.dockerignore`, `frontend/nginx.conf` đã có sẵn trong repo; CI/CD build và đẩy image backend lên GHCR):**
 
-> **Lưu ý bảo mật nguồn FAQ:** `backend/app/services/faq.py` phục vụ nội dung từ `PUBLIC_POLICY_SOURCES` được định nghĩa sẵn trong mã nguồn backend và **không** đọc file đĩa từ `docs/` hay `README.md` ở runtime, nên `backend/Dockerfile` không đóng gói `docs/`, `tests/`, `.env` hay `database/seeds/` vào image production.
+> **Lưu ý bảo mật nguồn FAQ & Header:**
+> - `backend/app/services/faq.py` phục vụ nội dung từ `PUBLIC_POLICY_SOURCES` được định nghĩa sẵn trong mã nguồn backend và **không** đọc file đĩa từ `docs/` hay `README.md` ở runtime, nên `backend/Dockerfile` chỉ copy `app/`, `database/migrations/`, `alembic.ini`, `requirements.txt`; `backend/.dockerignore` loại `tests/`, `.env*` (trừ `.env.example`), `database/seeds/`, `database/backups/`, `uploads/`.
+> - Image dùng multi-stage (`python:3.12-slim`), chạy bằng user không phải root (`evride`, UID `10001`), có `HEALTHCHECK` tới `/api/v1/health`, và khởi chạy Uvicorn với `--workers ${UVICORN_WORKERS} --proxy-headers --forwarded-allow-ips ${FORWARDED_ALLOW_IPS} --no-server-header --no-access-log` (không lộ header `server: uvicorn`).
+> - `UVICORN_WORKERS` mặc định `1` trong image; chỉ tăng (ví dụ `2`) khi `REDIS_URL` đã trỏ tới Redis dùng chung để Rate Limiter đồng nhất giữa các worker.
 
-Nội dung tham khảo của `backend/Dockerfile`:
-```dockerfile
-FROM python:3.12-slim
-WORKDIR /srv/evride/backend
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
-RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin evride
-COPY app ./app
-COPY alembic.ini ./
-COPY database/migrations ./database/migrations
-RUN mkdir -p uploads && chown -R evride:evride /srv/evride
-USER evride
-EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log"]
-```
+**2. Chính sách Redis trên VM2 (mạng nội bộ Docker Compose):**
+- **Vị trí & mạng:** Redis 7 (`redis:7-alpine`) chạy cùng `compose.yaml` với `api` trên VM2 và **không khai báo `ports:` ra host/VNet** (chỉ container `api` trong cùng mạng Docker truy cập `redis:6379`). Nếu chạy Redis trực tiếp trên host VM2 thay vì Docker, bắt buộc cấu hình `bind 127.0.0.1 ::1` và `protected-mode yes`.
+- **Xác thực & giới hạn lệnh:** Bật `--requirepass "${REDIS_PASSWORD}"` và vô hiệu hóa lệnh nguy hiểm bằng `--rename-command FLUSHALL "" --rename-command FLUSHDB "" --rename-command CONFIG "" --rename-command DEBUG ""`.
+- **Bộ nhớ & Persistence:** Đặt `--maxmemory 128mb --maxmemory-policy volatile-ttl` (các khóa rate limit đều có TTL ngắn nên sẽ bị dọn trước khi đụng trần mà không làm mất bitmap Bloom Filter ~1.14 MB). Tắt persistence (`--save "" --appendonly no`) vì dữ liệu rate limit là tạm thời và Bloom Filter được đồng bộ tự động từ PostgreSQL khi `api` khởi động (`lifespan`) hoặc qua lệnh `python -m app.sync_login_bloom`.
+- **Hành vi khi Redis gián đoạn (theo code hiện tại):**
+  - *Lúc khởi động `APP_ENV=production`:* **fail-fast** nếu thiếu `REDIS_URL` (trừ khi bật tường minh `ALLOW_IN_MEMORY_RATE_LIMIT=true` cho mô hình 1 worker).
+  - *Trong lúc vận hành:* nếu Redis tạm mất kết nối, Bloom Filter **fail-open** về PostgreSQL (không chặn nhầm người dùng hợp lệ), còn `LoginGuard` và `EndpointRateLimiter` **tự động fallback sang `InMemoryRateLimiter`** (có trần `max_keys=10_000`) trong từng worker để duy trì lớp chống brute-force.
 
-Nội dung tham khảo của `backend/.dockerignore`:
-```text
-.env
-.env.*
-.venv
-venv
-__pycache__
-.pytest_cache
-uploads
-tests
-database/backups
-database/seeds
-*.pyc
-*.pyo
-*.log
-.DS_Store
-```
-
-**2. Tạo file biến môi trường `backend.env` (`chmod 600 backend.env`) trên VM2:**
-Sinh 2 khóa độc lập cho `JWT_SECRET_KEY` và `REFRESH_REPLAY_KEYS`, sau đó cấu hình:
+**3. Tạo file biến môi trường `backend.env` (`chmod 600 backend.env`) trên VM2:**
+Sinh 3 khóa/mật khẩu độc lập cho `JWT_SECRET_KEY`, `REFRESH_REPLAY_KEYS` và `REDIS_PASSWORD`, sau đó cấu hình:
 ```dotenv
 APP_NAME=EVRide
 APP_ENV=production
@@ -183,8 +161,12 @@ REFRESH_GRACE_SECONDS=15
 AUTH_ORIGINS=https://thuexedien.me
 ALLOWED_HOSTS=api.thuexedien.me
 AUTH_COOKIE_SECURE=true
+# Redis chạy cùng Docker Compose trên VM2 (mạng nội bộ, không mở port ra ngoài)
+REDIS_URL=redis://:<REDIS_PASSWORD>@redis:6379/0
 # Chỉ bật true nếu chạy 1 worker duy nhất và không triển khai Redis:
-# ALLOW_IN_MEMORY_RATE_LIMIT=true
+ALLOW_IN_MEMORY_RATE_LIMIT=false
+DEMO_PAYMENTS_ENABLED=false
+DEMO_GPS_ENABLED=false
 DB_HOST=<VM3_PRIVATE_IP>
 DB_PORT=5432
 DB_NAME=evride
@@ -192,43 +174,73 @@ DB_USER=evride_app
 DB_PASSWORD=<mật_khẩu_evride_app>
 ```
 
-**3. Tạo file `compose.yaml` trên VM2 (dùng image từ GHCR khi chạy CI/CD; hoặc dùng `build: ./source/backend` nếu build thủ công):**
+**4. Tạo file `compose.yaml` trên VM2 (dùng image từ GHCR khi chạy CI/CD, hoặc thay `image:` bằng `build: ./source/backend` nếu build thủ công; mẫu chạy local tại `deploy/docker/compose.backend.yaml`):**
 ```yaml
 services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: "${REDIS_PASSWORD:?set REDIS_PASSWORD}"
+    command:
+      - redis-server
+      - --requirepass
+      - "${REDIS_PASSWORD:?set REDIS_PASSWORD}"
+      - --maxmemory
+      - "128mb"
+      - --maxmemory-policy
+      - "volatile-ttl"
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --rename-command
+      - "FLUSHALL"
+      - ""
+      - --rename-command
+      - "FLUSHDB"
+      - ""
+      - --rename-command
+      - "CONFIG"
+      - ""
+      - --rename-command
+      - "DEBUG"
+      - ""
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
   api:
     image: "${BACKEND_IMAGE:-ghcr.io/ronaldosiuu7/final_project-evride-backend:latest}"
     restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
     env_file: ./backend.env
+    environment:
+      UVICORN_WORKERS: "${UVICORN_WORKERS:-2}"
+      FORWARDED_ALLOW_IPS: "${VM1_PRIVATE_IP:?set VM1_PRIVATE_IP}"
     ports:
       - "${VM2_PRIVATE_IP:?set VM2_PRIVATE_IP}:8000:8000"
-    command:
-      - uvicorn
-      - app.main:app
-      - --host
-      - 0.0.0.0
-      - --port
-      - "8000"
-      - --workers
-      - "1"
-      - --proxy-headers
-      - --forwarded-allow-ips
-      - "${VM1_PRIVATE_IP:?set VM1_PRIVATE_IP}"
-      - --no-access-log
     volumes:
       - uploads_compat:/srv/evride/backend/uploads
 volumes:
   uploads_compat:
 ```
 
-**4. Pull (hoặc build), chạy Migration và khởi động API:**
+**5. Pull (hoặc build), chạy Migration và khởi động Redis + API:**
 ```bash
 docker compose pull api
+docker compose up -d redis
 docker compose run --rm api python -m alembic current
 docker compose run --rm api python -m alembic upgrade head
 docker compose up -d api
+docker compose exec -T api python -m app.sync_login_bloom
 ```
 
-**5. Thiết lập các tác vụ bảo trì định kỳ trên host VM2:**
+**6. Thiết lập các tác vụ bảo trì định kỳ trên host VM2:**
 Thêm vào crontab hoặc systemd timer trên host VM2:
 ```bash
 # Mỗi phút: xóa replay_ciphertext đã qua grace (15s) và phiên kết thúc quá 30 ngày
@@ -238,7 +250,7 @@ Thêm vào crontab hoặc systemd timer trên host VM2:
 # Mỗi ngày lúc 03:00: dọn bản ghi idempotency đã hết hạn TTL
 0 3 * * * cd /opt/evride-backend && docker compose exec -T api python -m app.cleanup_idempotency >/dev/null 2>&1
 ```
-Nếu bật Redis (`REDIS_URL`), chạy `docker compose exec -T api python -m app.sync_login_bloom` sau khi khởi tạo hoặc khôi phục Redis.
+Trong `APP_ENV=production`, backend bắt buộc có `ALLOWED_HOSTS` (không dùng `*`), cấm `DEMO_PAYMENTS_ENABLED=true` / `DEMO_GPS_ENABLED=true`, và bắt buộc có `REDIS_URL` (trừ khi bật `ALLOW_IN_MEMORY_RATE_LIMIT=true` cho mô hình 1 worker). Sau khi khởi động lại hoặc khôi phục Redis, chạy lại `docker compose exec -T api python -m app.sync_login_bloom`.
 
 ---
 
@@ -405,8 +417,22 @@ curl -i https://api.thuexedien.me/api/v1/health
 ```
 
 - `https://www.thuexedien.me` phải trả về `HTTP/2 308` chuyển hướng sang `https://thuexedien.me`.
-- `https://api.thuexedien.me/api/v1/health` phải trả về `HTTP/2 200` với `{"status":"ok"}`.
+- `https://api.thuexedien.me/api/v1/health` phải trả về `HTTP/2 200` với `{"status":"ok"}` kèm các header bảo mật (`Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Content-Security-Policy`) và **không** lộ header `server: uvicorn`.
+- `https://api.thuexedien.me/docs`, `/redoc` và `/openapi.json` phải trả `404` trong `APP_ENV=production`; request với `Host` ngoài `ALLOWED_HOSTS` phải trả `400`.
 - Khi đăng nhập thử trên trình duyệt, response của `POST /api/v1/auth/login` phải có header `Set-Cookie: evr_rt_<sid>_0=...; Path=/api/v1/auth; HttpOnly; Secure; SameSite=lax` và `Cache-Control: no-store`.
+
+**Checklist xác minh Redis & Multi-worker trên VM2 (3 bước):**
+1. Kiểm tra kết nối Redis từ VM2:
+   ```bash
+   docker compose exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping'
+   # Kỳ vọng: PONG (và lệnh CONFIG GET / FLUSHALL bị từ chối)
+   ```
+2. Kiểm tra log khởi động `api` với `APP_ENV=production` và `UVICORN_WORKERS=2`:
+   ```bash
+   docker compose logs --tail=50 api
+   # Kỳ vọng: KHÔNG có cảnh báo in-memory rate limit (ALLOW_IN_MEMORY_RATE_LIMIT)
+   ```
+3. Kiểm tra Rate Limiter dùng chung Redis trên cả 2 worker: gửi 6 request `POST /api/v1/auth/login` sai mật khẩu liên tiếp cho cùng tài khoản từ cùng IP $\rightarrow$ request thứ 6 trở đi phải trả về `HTTP 429 RATE_LIMITED` kèm header `Retry-After`, bất kể rơi vào worker nào.
 
 ### 4.2. Quy trình Cutover & Rollback an toàn
 
