@@ -4,8 +4,8 @@ import { Photo } from '../../lib/primitives.jsx';
 import { useTheme } from '../../lib/theme.jsx';
 import { usePrefersReducedMotion, useScramble } from '../../lib/hooks.js';
 
-const HERO_IMAGE = '/images/hero-pixel-station.png';
-const HERO_IMAGE_DARK = '/images/hero-pixel-station-dark.png';
+const HERO_IMAGE = '/images/hero-pixel-station.webp';
+const HERO_IMAGE_DARK = '/images/hero-pixel-station-dark.webp';
 const EYEBROW_TEXT = 'HỆ THỐNG TRẠM XE ĐIỆN TỰ ĐỘNG';
 const LOOP_INTERVAL_MS = 3200;
 const ROTATE_PHRASES = ['theo trạm.', 'tính từng phút.', 'trả mọi điểm.'];

@@ -5,7 +5,7 @@
 
 [data-theme='dark'] .landing .skip-link { background: var(--primary); color: var(--accent-on-accent); }
 [data-theme='dark'] .landing ::selection { background: var(--brand-lime); color: #0D3524; }
-/* Pure-CSS dot terrain replaces the multiply PNG on dark (no light rectangle). */
+/* Dark mode uses CSS dots to keep the footer background dark. */
 [data-theme='dark'] .landing .landing-closing-bg {
   background-image: radial-gradient(rgba(197, 240, 99, .20) 1.1px, transparent 1.8px);
   background-size: 14px 14px;

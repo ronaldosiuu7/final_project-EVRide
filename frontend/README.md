@@ -175,10 +175,11 @@ Nền tảng xác thực Rolling Session, API client và upload/download của #
 ## 9. Landing page khách hàng (Issue #15)
 
 - `/` là landing page công khai, truy cập trực tiếp (không redirect sang `/login`). Các route `/admin/*` giữ nguyên cho Issue #16.
-- Các section: Navbar + auth modal trong trang (tìm trạm nhanh nằm ở Navbar, gửi qua event `evride:station-search` tới `StationsExplorer`), Hero toàn màn hình (`hero-pixel-station.png`, fallback `hero-evride.jpg`), trạm xe (`#stations`), dòng xe (`#vehicles`, auth gate khi bấm `Chọn xe`), 3 bước sử dụng (`#how`), bảng giá (`#pricing`), ưu đãi (`#offers`), FAQ (`#faq`) và closing footer hợp nhất: CTA "Tìm trạm xe" → `/map` cùng footer 4 cột trên một nền halftone đất liền dùng chung (`.landing-closing-shell`, `LandingClosingFooter`).
-- API public (`/stations`, `/vehicles`, `/faq`) được gọi khi tải trang. `/promotions` chỉ gọi sau khi đã đăng nhập; `/prices`, `/rentals`, `/admin/*`, `/analytics/*`, `/chatbot/messages` không được gọi từ landing page.
-- `Chọn xe` chỉ mở auth modal kèm ngữ cảnh — landing page không gọi `POST /rentals`. Luồng giữ xe/thuê xe nằm ngoài phạm vi landing page.
-- Thiết kế: `design-system/evride/MASTER.md` và `design-system/evride/pages/landing.md` (gốc do `ui-ux-pro-max` sinh, đã cập nhật 11/12/2026 theo implementation hiện tại). Token runtime nằm ở `frontend/src/styles/evride-tokens.css` (palette forest/lime `#0D3524`/`#C5F063`, font Plus Jakarta Sans + Inter), scope theo surface, không đặt trên `:root`.
+- Thanh điều hướng gửi từ khóa tìm trạm cho `LandingPage`, sau đó trang truyền từ khóa xuống `StationsExplorer`. Hộp đăng nhập và đăng ký mở ngay trên trang.
+- Ảnh đầu trang dùng `hero-pixel-station.webp` hoặc `hero-pixel-station-dark.webp` theo giao diện. Ảnh dự phòng của giao diện sáng là `hero-evride.jpg`. Các mục tiếp theo giới thiệu trạm xe, dòng xe, cách thuê, giá, ưu đãi và FAQ. Nút “Tìm trạm xe” ở cuối trang dẫn tới `/map`.
+- Trang gọi API công khai cho trạm, xe và FAQ. Mã khuyến mãi chỉ tải sau khi đăng nhập.
+- Khi bấm “Chọn xe”, khách chưa đăng nhập thấy hộp đăng ký. Khách đã đăng nhập bằng tài khoản `CUSTOMER` được chuyển đến `/app/rentals?vehicleId=…` để xác nhận giữ xe. Trang chủ không gửi `POST /rentals`.
+- Xem [quy ước sản phẩm và giao diện](../docs/product-design.md) và [token dùng chung](src/styles/evride-tokens.css) khi chỉnh màu, kiểu chữ hoặc bố cục.
 
 ## 10. Route khách hàng & bản đồ (Issue #15, đủ 6 pha)
 
