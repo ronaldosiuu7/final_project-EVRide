@@ -43,6 +43,7 @@ os.environ.update(
 )
 
 from app.core.dependencies import get_current_user  # noqa: E402
+from app.core.settings import get_settings  # noqa: E402
 from app.database import get_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import (  # noqa: E402
@@ -1230,15 +1231,23 @@ def test_db_constraints_reject_invalid_wallet_topup_request_states(pg_env):
             )
 
 
-def test_topup_create_rate_limit_rejects_over_limit(pg_env, monkeypatch):
+@pytest.fixture
+def topup_limits(monkeypatch):
+    monkeypatch.setenv("WALLET_TOPUP_RATE_LIMIT_MAX_ATTEMPTS", "2")
+    monkeypatch.setenv("WALLET_TOPUP_MAX_PENDING", "2")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+def test_topup_create_rate_limit_rejects_over_limit(pg_env, topup_limits, monkeypatch):
     factory, client, actor = pg_env
     seeded = _seed_users_and_wallets(factory)
     c1 = seeded["c1"]
     from app.core.rate_limit import endpoint_rate_limiter
 
-    monkeypatch.setenv("WALLET_TOPUP_RATE_LIMIT_MAX_ATTEMPTS", "2")
     actor["user"] = c1
-    endpoint_rate_limiter.enabled = True
+    monkeypatch.setattr(endpoint_rate_limiter, "enabled", True)
     endpoint_rate_limiter.fallback.clear()
     try:
         for _ in range(2):
@@ -1257,15 +1266,13 @@ def test_topup_create_rate_limit_rejects_over_limit(pg_env, monkeypatch):
         assert over.json()["error"]["code"] == "RATE_LIMITED"
     finally:
         endpoint_rate_limiter.fallback.clear()
-        endpoint_rate_limiter.enabled = False
 
 
-def test_topup_pending_cap_rejects_at_limit(pg_env, monkeypatch):
+def test_topup_pending_cap_rejects_at_limit(pg_env, topup_limits):
     factory, client, actor = pg_env
     seeded = _seed_users_and_wallets(factory)
     c1 = seeded["c1"]
 
-    monkeypatch.setenv("WALLET_TOPUP_MAX_PENDING", "2")
     actor["user"] = c1
     for _ in range(2):
         r = client.post(

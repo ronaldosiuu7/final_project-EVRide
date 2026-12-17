@@ -8,6 +8,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.settings import get_settings
 from app.models import (
     AuditLog,
     Promotion,
@@ -18,7 +19,6 @@ from app.models import (
     WalletTopupRequest,
     WalletTransaction,
 )
-from app.core.rate_limit import env_int
 from app.services.errors import ServiceError
 from app.services.payment_provider import get_payment_provider
 
@@ -315,7 +315,7 @@ def create_topup_request(
         )
         or 0
     )
-    if pending_count >= env_int("WALLET_TOPUP_MAX_PENDING", 5):
+    if pending_count >= get_settings().wallet_topup_max_pending:
         raise ServiceError(
             409,
             "TOPUP_PENDING_LIMIT_EXCEEDED",

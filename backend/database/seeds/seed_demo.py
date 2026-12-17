@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
@@ -13,6 +12,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, select, text
 from sqlalchemy.orm import Session
 
+from app.core.settings import get_settings
 from app.database import database_url, engine
 from app.core.security import hash_password
 from app.services.rentals import BILLING_UNIT
@@ -775,7 +775,7 @@ def seed_demo_data() -> None:
 def main() -> None:
     # Chỉ chặn ở entrypoint CLI: APP_ENV=production không bao giờ được seed
     # dữ liệu demo (tài khoản/mật khẩu demo). Các fixture importable giữ nguyên.
-    if os.getenv("APP_ENV", "").strip().lower() == "production":
+    if get_settings().app_env == "production":
         raise SystemExit(
             "Refusing to seed demo data: APP_ENV=production. "
             "Demo seeding is only allowed outside production."

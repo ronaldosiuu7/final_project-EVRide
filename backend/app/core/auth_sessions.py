@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
@@ -8,14 +9,17 @@ from cryptography.fernet import InvalidToken
 from fastapi import HTTPException
 from sqlalchemy import func, select, text
 
+from app.core.audit import email_hash, record_audit, record_standalone_audit
 from app.core.auth_config import REFRESH_DAYS, GRACE_SECONDS, REPLAY_CIPHER
-from app.core.dependencies import problem
+from app.core.errors import BEARER_CHALLENGE, ServiceError
 from app.core.login_guard import DUMMY_PASSWORD_HASH, login_guard
 from app.core.rate_limit import endpoint_rate_limiter, env_int
 from app.core.security import create_access_token, hash_password, verify_password
 from app.database import SessionLocal
 from app.models import User, UserSession, RefreshToken
 from app.schemas.user import UserOut
+
+logger = logging.getLogger(__name__)
 
 
 def now():
@@ -61,13 +65,13 @@ def lock_sessions(db, user_ids):
 
 def require_live(user, session, at):
     if user is None or session is None or session.user_id != user.id:
-        raise problem(401, "SESSION_INVALID", "Phiên không hợp lệ.")
+        raise ServiceError(401, "SESSION_INVALID", "Phiên không hợp lệ.", headers=BEARER_CHALLENGE)
     if user.status != "ACTIVE":
-        raise problem(403, "ACCOUNT_DISABLED", "Tài khoản không hoạt động.")
+        raise ServiceError(403, "ACCOUNT_DISABLED", "Tài khoản không hoạt động.")
     if session.revoked_at is not None:
-        raise problem(401, "SESSION_REVOKED", "Phiên đã thu hồi.")
+        raise ServiceError(401, "SESSION_REVOKED", "Phiên đã thu hồi.", headers=BEARER_CHALLENGE)
     if session.expires_at <= at:
-        raise problem(401, "SESSION_EXPIRED", "Phiên đã hết hạn.")
+        raise ServiceError(401, "SESSION_EXPIRED", "Phiên đã hết hạn.", headers=BEARER_CHALLENGE)
 
 
 def revoke(session, at, reason):
@@ -93,7 +97,27 @@ def grant_for(user, session, generation, raw, at):
 
 def login_session(email, password, user_agent=None, ip_address=None):
     normalized_email = email.strip().lower()
-    login_guard.check_before_db(normalized_email, password, ip_address)
+    hashed_email = email_hash(normalized_email)
+    try:
+        login_guard.check_before_db(normalized_email, password, ip_address)
+    except ServiceError as exc:
+        if exc.status_code == 429:
+            record_standalone_audit(
+                actor_id=None,
+                action="AUTH_LOGIN_LOCKED",
+                resource_type="USER",
+                after_data={"ip": ip_address, "email_hash": hashed_email, "reason": exc.code},
+                session_factory=SessionLocal,
+            )
+        elif exc.status_code == 401:
+            record_standalone_audit(
+                actor_id=None,
+                action="AUTH_LOGIN_FAILED",
+                resource_type="USER",
+                after_data={"ip": ip_address, "email_hash": hashed_email, "reason": "BLOOM_MISS"},
+                session_factory=SessionLocal,
+            )
+        raise
 
     def operation(db):
         user = db.scalar(
@@ -103,12 +127,33 @@ def login_session(email, password, user_agent=None, ip_address=None):
         if user is None:
             password_matches(password, DUMMY_PASSWORD_HASH)
             login_guard.record_failed_login(normalized_email, ip_address)
-            raise problem(401, "INVALID_CREDENTIALS", "Email hoặc mật khẩu không đúng.")
+            record_standalone_audit(
+                actor_id=None,
+                action="AUTH_LOGIN_FAILED",
+                resource_type="USER",
+                after_data={"ip": ip_address, "email_hash": hashed_email, "reason": "INVALID_CREDENTIALS"},
+                session_factory=SessionLocal,
+            )
+            raise ServiceError(401, "INVALID_CREDENTIALS", "Email hoặc mật khẩu không đúng.", headers=BEARER_CHALLENGE)
         if not password_matches(password, user.password):
             login_guard.record_failed_login(normalized_email, ip_address)
-            raise problem(401, "INVALID_CREDENTIALS", "Email hoặc mật khẩu không đúng.")
+            record_standalone_audit(
+                actor_id=None,
+                action="AUTH_LOGIN_FAILED",
+                resource_type="USER",
+                after_data={"ip": ip_address, "email_hash": hashed_email, "reason": "INVALID_CREDENTIALS"},
+                session_factory=SessionLocal,
+            )
+            raise ServiceError(401, "INVALID_CREDENTIALS", "Email hoặc mật khẩu không đúng.", headers=BEARER_CHALLENGE)
         if user.status != "ACTIVE":
-            raise problem(403, "ACCOUNT_DISABLED", "Tài khoản không hoạt động.")
+            record_standalone_audit(
+                actor_id=None,
+                action="AUTH_LOGIN_FAILED",
+                resource_type="USER",
+                after_data={"ip": ip_address, "email_hash": hashed_email, "reason": "ACCOUNT_DISABLED"},
+                session_factory=SessionLocal,
+            )
+            raise ServiceError(403, "ACCOUNT_DISABLED", "Tài khoản không hoạt động.")
         at = now()
         session = UserSession(
             id=uuid4(), user_id=user.id, created_at=at, last_used_at=at,
@@ -122,6 +167,14 @@ def login_session(email, password, user_agent=None, ip_address=None):
             session_id=session.id, generation=0, token_hash=digest(raw),
             created_at=at, expires_at=session.expires_at,
         ))
+        record_audit(
+            db,
+            actor_id=user.id,
+            action="AUTH_LOGIN_SUCCESS",
+            resource_type="USER",
+            resource_id=str(user.id),
+            after_data={"session_id": str(session.id), "ip": ip_address},
+        )
         return grant_for(user, session, 0, raw, at)
 
     grant = transaction(operation)
@@ -133,7 +186,7 @@ def locate(db, sid):
     # Chỉ đọc ID để biết phải khóa user nào; không dùng snapshot này để quyết định quyền.
     uid = db.scalar(select(UserSession.user_id).where(UserSession.id == sid))
     if uid is None:
-        raise problem(401, "SESSION_INVALID", "Phiên không hợp lệ.")
+        raise ServiceError(401, "SESSION_INVALID", "Phiên không hợp lệ.", headers=BEARER_CHALLENGE)
     user = lock_users(db, [uid]).get(uid)
     session = db.scalar(
         select(UserSession).where(UserSession.id == sid).with_for_update()
@@ -144,7 +197,7 @@ def locate(db, sid):
 
 def matching_token(db, sid, candidates):
     if not candidates:
-        raise problem(401, "REFRESH_INVALID", "Thiếu refresh cookie hợp lệ.")
+        raise ServiceError(401, "REFRESH_INVALID", "Thiếu refresh cookie hợp lệ.", headers=BEARER_CHALLENGE)
     offered = {(generation, digest(raw)) for generation, raw in candidates}
     rows = db.scalars(
         select(RefreshToken)
@@ -155,7 +208,7 @@ def matching_token(db, sid, candidates):
     ).all()
     valid = [t for t in rows if (t.generation, t.token_hash) in offered]
     if not valid:
-        raise problem(401, "REFRESH_INVALID", "Refresh token không hợp lệ.")
+        raise ServiceError(401, "REFRESH_INVALID", "Refresh token không hợp lệ.", headers=BEARER_CHALLENGE)
     return valid[-1]
 
 
@@ -169,7 +222,16 @@ def refresh_session(sid, candidates):
         if old.used_at is not None:
             if at >= old.replay_until:
                 revoke(session, at, "REFRESH_REUSE")
-                return problem(401, "REFRESH_REUSED", "Phát hiện reuse; phiên đã thu hồi.")
+                record_audit(
+                    db,
+                    actor_id=user.id,
+                    action="AUTH_REFRESH_REUSE",
+                    resource_type="USER_SESSION",
+                    resource_id=str(session.id),
+                    after_data={"generation": old.generation, "reason": "REFRESH_REUSE"},
+                )
+                logger.warning("Phát hiện reuse refresh token cho session_id=%s", session.id)
+                return ServiceError(401, "REFRESH_REUSED", "Phát hiện reuse; phiên đã thu hồi.", headers=BEARER_CHALLENGE)
             successor = db.scalar(
                 select(RefreshToken)
                 .where(RefreshToken.session_id == sid,
@@ -178,7 +240,7 @@ def refresh_session(sid, candidates):
             )
             if (successor is None or successor.used_at is not None or
                     successor.expires_at <= at or not old.replay_ciphertext):
-                return problem(409, "REFRESH_RETRY_UNAVAILABLE", "Không thể replay kết quả cũ.")
+                return ServiceError(409, "REFRESH_RETRY_UNAVAILABLE", "Không thể replay kết quả cũ.")
             try:
                 grant = json.loads(REPLAY_CIPHER.decrypt(old.replay_ciphertext.encode()))
                 if (grant["data"]["session_id"] != str(sid) or
@@ -186,10 +248,10 @@ def refresh_session(sid, candidates):
                         digest(grant["refresh_token"]) != successor.token_hash):
                     raise ValueError("Replay mismatch")
             except (InvalidToken, ValueError, TypeError, KeyError, UnicodeError):
-                return problem(409, "REFRESH_RETRY_UNAVAILABLE", "Kết quả replay không còn khả dụng.")
+                return ServiceError(409, "REFRESH_RETRY_UNAVAILABLE", "Kết quả replay không còn khả dụng.")
             return grant  # không đổi used_at, hạn session/token, generation hoặc ciphertext
         if old.expires_at <= at:
-            raise problem(401, "REFRESH_EXPIRED", "Refresh token đã hết hạn.")
+            raise ServiceError(401, "REFRESH_EXPIRED", "Refresh token đã hết hạn.", headers=BEARER_CHALLENGE)
         raw = secrets.token_urlsafe(32)
         session.last_used_at = at
         session.expires_at = at + timedelta(days=REFRESH_DAYS)
@@ -213,11 +275,19 @@ def logout_session(sid, candidates):
     def operation(db):
         user, session = locate(db, sid)
         if session is None or user is None:
-            raise problem(401, "SESSION_INVALID", "Phiên không hợp lệ.")
+            raise ServiceError(401, "SESSION_INVALID", "Phiên không hợp lệ.", headers=BEARER_CHALLENGE)
         # Token có hash khớp là bằng chứng sở hữu phiên cho thao tác chỉ thu hồi.
         # Cho phép token đã dùng/hết hạn để logout sau lỗi refresh; không rotation/replay.
         matching_token(db, sid, candidates)
         revoke(session, now(), "LOGOUT")
+        record_audit(
+            db,
+            actor_id=user.id,
+            action="AUTH_LOGOUT",
+            resource_type="USER",
+            resource_id=str(user.id),
+            after_data={"session_id": str(session.id)},
+        )
         return {"logged_out": True}
     return transaction(operation)
 
@@ -240,22 +310,28 @@ def change_session_password(uid, sid, current_password, new_password):
                 revoke(current, now(), "CHANGE_PASSWORD_BRUTE_FORCE")
                 db.commit()
                 endpoint_rate_limiter.reset("change_password_fail", fail_subject)
-                raise HTTPException(
-                    status_code=429,
-                    detail={
-                        "code": "RATE_LIMITED",
-                        "message": "Nhập sai mật khẩu hiện tại quá nhiều lần. Phiên đã bị thu hồi.",
-                    },
+                raise ServiceError(
+                    429,
+                    "RATE_LIMITED",
+                    "Nhập sai mật khẩu hiện tại quá nhiều lần. Phiên đã bị thu hồi.",
                     headers={"Retry-After": str(max(1, retry_after))},
                 )
-            raise problem(401, "INVALID_CREDENTIALS", "Mật khẩu hiện tại không đúng.")
+            raise ServiceError(401, "INVALID_CREDENTIALS", "Mật khẩu hiện tại không đúng.", headers=BEARER_CHALLENGE)
         endpoint_rate_limiter.reset("change_password_fail", fail_subject)
         if new_password == current_password or password_matches(new_password, user.password):
-            raise problem(422, "VALIDATION_ERROR", "Mật khẩu mới phải khác mật khẩu hiện tại.")
+            raise ServiceError(422, "VALIDATION_ERROR", "Mật khẩu mới phải khác mật khẩu hiện tại.")
         user.password = hash_password(new_password)
         at = now()
         for session in sessions:
             revoke(session, at, "PASSWORD_CHANGED")
+        record_audit(
+            db,
+            actor_id=user.id,
+            action="AUTH_PASSWORD_CHANGED",
+            resource_type="USER",
+            resource_id=str(user.id),
+            after_data={"revoked_sessions": len(sessions)},
+        )
         return {"changed": True, "reauthenticate": True}
     return transaction(operation)
 
@@ -270,11 +346,11 @@ def update_account(actor_id, actor_sid, target_id, body):
         actor_session = next((s for s in sessions if s.id == actor_sid), None)
         require_live(actor, actor_session, now())
         if actor.role != "MANAGER":
-            raise problem(403, "FORBIDDEN", "Không đủ quyền.")
+            raise ServiceError(403, "FORBIDDEN", "Không đủ quyền.")
         if target is None:
-            raise problem(404, "NOT_FOUND", "Không tìm thấy người dùng.")
+            raise ServiceError(404, "NOT_FOUND", "Không tìm thấy người dùng.")
         if target.role == "CUSTOMER" and body.role and body.role != "CUSTOMER":
-            raise problem(409, "INVALID_STATE_TRANSITION", "Không thể đổi CUSTOMER thành nhân viên.")
+            raise ServiceError(409, "INVALID_STATE_TRANSITION", "Không thể đổi CUSTOMER thành nhân viên.")
         demoting = body.role is not None and body.role != "MANAGER"
         disabling = body.status is not None and body.status != "ACTIVE"
         if target.role == "MANAGER" and (demoting or disabling):
@@ -282,7 +358,8 @@ def update_account(actor_id, actor_sid, target_id, body):
                 User.role == "MANAGER", User.status == "ACTIVE"
             ))
             if count <= 1:
-                raise problem(409, "INVALID_STATE_TRANSITION", "Không thể khóa/hạ quyền MANAGER cuối cùng.")
+                raise ServiceError(409, "INVALID_STATE_TRANSITION", "Không thể khóa/hạ quyền MANAGER cuối cùng.")
+        before_state = {"role": target.role, "status": target.status}
         if body.name is not None:
             target.name = body.name
         if body.role is not None:
@@ -294,5 +371,14 @@ def update_account(actor_id, actor_sid, target_id, body):
                 for session in sessions:
                     if session.user_id == target_id:
                         revoke(session, at, "ACCOUNT_DISABLED")
+        record_audit(
+            db,
+            actor_id=actor.id,
+            action="USER_UPDATED",
+            resource_type="USER",
+            resource_id=str(target.id),
+            before_data=before_state,
+            after_data={"role": target.role, "status": target.status},
+        )
         return UserOut.from_model(target).model_dump(mode="json")
     return transaction(operation)

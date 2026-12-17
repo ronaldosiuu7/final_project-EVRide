@@ -11,6 +11,7 @@ import { KpiRow, ModalHead, PageHead, StatusBadge, WALLET_TRANSACTIONS_PAGE_SIZE
 import { ListShell } from './listShell.jsx';
 import { isCreditWalletTransactionType, labelForWalletTransactionType, resolveStatus } from '../../lib/statusVocabulary.js';
 import { promoDiscountLabel } from '../../lib/billing.js';
+import { ERROR_MESSAGES_BY_CODE } from '../../utils/errorMessages.js';
 
 const QUICK_AMOUNTS = [50000, 100000, 200000, 500000];
 
@@ -111,8 +112,8 @@ export default function WalletPage() {
       },
       messageForError: (error) => (!isSameIdentity(identityRef.current)
         ? 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'
-        : error?.code === 'IDENTITY_CHANGED'
-        ? error.message
+        : error?.code === 'TOPUP_PENDING_LIMIT_EXCEEDED'
+        ? ERROR_MESSAGES_BY_CODE.TOPUP_PENDING_LIMIT_EXCEEDED
         : error?.code === 'FEATURE_NOT_ENABLED'
         ? 'Nạp tiền demo đang bị tắt ở máy chủ. Liên hệ quản trị để bật DEMO_PAYMENTS_ENABLED.'
         : error?.message || 'Không nạp được tiền. Bấm lại để retry với cùng khóa an toàn.'),

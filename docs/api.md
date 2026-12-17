@@ -1,21 +1,21 @@
 # EVRide — API bàn giao Frontend
 
-Cập nhật theo router backend ngày **25/11/2026**. Đây là bản tra cứu ngắn các API đã có trong mã nguồn, không gồm API dự kiến. Xem thêm [bàn giao luồng phê duyệt nạp ví](topup-approval-handover.md).
+Cập nhật theo router backend ngày **15/12/2026** (sau PR #47, #48). Đây là bản tra cứu ngắn các API đã có trong mã nguồn, không gồm API dự kiến. Xem thêm [bàn giao luồng phê duyệt nạp ví](topup-approval-handover.md).
 
 ## 1. Cách đọc và kết nối
 
 - Mọi endpoint bên dưới có tiền tố **`/api/v1`**. Ví dụ: `GET /stations` → `GET /api/v1/stations`.
-- Swagger tại **`/docs`**, OpenAPI tại **`/openapi.json`** trên host backend. Xem tại đây để biết đầy đủ schema, trường bắt buộc và giới hạn dữ liệu. Hướng dẫn chạy: [backend/README.md](../backend/README.md).
+- Swagger tại **`/docs`**, OpenAPI tại **`/openapi.json`** trên host backend (tự động tắt trả `404` khi `APP_ENV=production`). Hướng dẫn chạy: [backend/README.md](../backend/README.md).
 - Quyền: **Public** = chưa cần đăng nhập; **User** = đã đăng nhập; **C** = `CUSTOMER`; **S/M** = `STAFF` hoặc `MANAGER`; **M** = `MANAGER`. Khách chỉ truy cập dữ liệu thuộc mình, trừ dữ liệu công khai.
 - **K** trong cột quyền: phải gửi `Idempotency-Key` dài 16–128 ký tự (có thể dùng UUID). Mỗi hành động mới dùng key mới; retry cùng hành động giữ nguyên key và payload.
-- Body dùng JSON, trừ upload dùng `multipart/form-data`. Các trường được liệt kê là dữ liệu chính, không thay thế schema đầy đủ. `?` sau tên trường nghĩa là tùy chọn.
-- Gửi ID trong body bằng chuỗi số như `"123"`; tiền bằng chuỗi thập phân như `"50000.00"`. Giữ ID dạng chuỗi trong JavaScript. Thời gian gửi dạng ISO 8601 có múi giờ; enum giữ nguyên chữ hoa.
+- Body dùng JSON (tối đa **1 MiB**, trả `413 PAYLOAD_TOO_LARGE` nếu vượt), trừ upload dùng `multipart/form-data`. Không chấp nhận ký tự NUL (`\x00`/`%00`, trả `422`). Các trường được liệt kê là dữ liệu chính, không thay thế schema đầy đủ. `?` sau tên trường nghĩa là tùy chọn.
+- Gửi ID trong body bằng chuỗi số như `"123"` (trong giới hạn `1..9223372036854775807`); tiền bằng chuỗi thập phân như `"50000.00"`. Giữ ID dạng chuỗi trong JavaScript. Thời gian gửi dạng ISO 8601 có múi giờ; enum giữ nguyên chữ hoa.
 - Không tự tính số tiền phải thu ở frontend; lấy kết quả quote/preview từ backend. Một số response dùng serializer chung có thể trả số thay vì chuỗi; chuẩn hóa dữ liệu ở API client khi nhận.
-- Danh sách có phân trang thường dùng `page=1&page_size=20`, tối đa 100; chỉ gửi bộ lọc endpoint hỗ trợ.
+- Danh sách có phân trang thường dùng `page=1&page_size=20` (`page` tối đa `2147483647`, `page_size` tối đa `100`); chỉ gửi bộ lọc endpoint hỗ trợ.
 
 Response thông thường: `{ "data": ..., "meta": { "request_id": "...", "server_time": "..." } }`. Danh sách phân trang thêm `page`, `page_size`, `total` trong `meta`.
 
-Lỗi: `{ "error": { "code": "...", "message": "..." }, "meta": ... }`; có thể có chi tiết validation. Xử lý theo `error.code`: `401` cần kiểm tra phiên, `403` thiếu quyền/CSRF, `404` không tìm thấy hoặc không được xem, `409` xung đột nghiệp vụ, `422` dữ liệu sai. Không retry tự động mọi lỗi ghi dữ liệu.
+Lỗi: `{ "error": { "code": "...", "message": "..." }, "meta": ... }`; có thể có chi tiết validation. Xử lý theo `error.code`: `401` cần kiểm tra phiên, `403` thiếu quyền/CSRF, `404` không tìm thấy hoặc không được xem, `409` xung đột nghiệp vụ, `413` vượt giới hạn dung lượng (`FILE_TOO_LARGE`/`PAYLOAD_TOO_LARGE`), `415` sai định dạng MIME/ảnh, `422` dữ liệu sai, `429` vượt giới hạn tần suất (`RATE_LIMITED`, đọc header `Retry-After`). Không retry tự động mọi lỗi ghi dữ liệu.
 
 Ngoại lệ: health trả JSON trực tiếp; download trả file; nguồn FAQ trả văn bản.
 
@@ -25,17 +25,19 @@ API cần đăng nhập gửi `Authorization: Bearer <access_token>`.
 
 **Login, refresh, logout và đổi mật khẩu** cần `Content-Type: application/json`, `X-EVRide-CSRF: 1` và Origin nằm trong cấu hình backend. Trình duyệt tự gửi Origin. Dùng `credentials: "include"` hoặc Axios `withCredentials: true` cho các request dùng cookie phiên.
 
-Login/refresh trả `data.access_token`, `session_id`, `expires_in`, `access_expires_at` và thông tin user/phiên. Refresh token nằm trong cookie HttpOnly, frontend không đọc hoặc tự gửi token này trong JSON. Refresh/logout gửi thêm `X-Session-ID: <session_id>` và body `{}`. Khi refresh thành công, cập nhật access token; tránh nhiều request refresh đồng thời cho cùng phiên. Đổi mật khẩu thu hồi các phiên, cần quay về đăng nhập.
+Login/refresh trả `data.access_token`, `session_id`, `expires_in`, `access_expires_at` và thông tin user/phiên. Refresh token nằm trong cookie HttpOnly, frontend không đọc hoặc tự gửi token này trong JSON. Refresh/logout gửi thêm `X-Session-ID: <session_id>` và body `{}`. Khi refresh thành công, cập nhật access token; tránh nhiều request refresh đồng thời cho cùng phiên.
+
+Chính sách mật khẩu & giới hạn tần suất (trả `429 RATE_LIMITED` + `Retry-After` khi vượt ngưỡng): mật khẩu mới 12–128 ký tự và **≤ 72 byte UTF-8**, không chỉ gồm khoảng trắng, ≥ 4 ký tự phân biệt, không thuộc danh sách mật khẩu yếu phổ biến và phải khác mật khẩu hiện tại; mật khẩu đăng nhập/`current_password` tối đa 128 ký tự. Đổi mật khẩu thành công thu hồi mọi phiên; nhập sai `current_password` 5 lần/60s tự động thu hồi phiên hiện tại (`CHANGE_PASSWORD_BRUTE_FORCE`).
 
 | Method | Endpoint | Quyền | Nội dung / dữ liệu chính |
 | --- | --- | --- | --- |
-| POST | `/auth/register` | Public | Đăng ký khách: `name`, `email`, `password`. |
-| POST | `/auth/login` | Public | Đăng nhập: `email`, `password`; nhận token, phiên và user. |
-| POST | `/auth/refresh` | Cookie phiên | Làm mới access token; body `{}`, header phiên như trên. |
+| POST | `/auth/register` | Public | Đăng ký khách: `name`, `email`, `password` (rate limit 10/60s theo IP). |
+| POST | `/auth/login` | Public | Đăng nhập: `email`, `password`; nhận token, phiên và user (rate limit 5 theo IP+email / 20 theo IP / 15 theo email trong 60s). |
+| POST | `/auth/refresh` | Cookie phiên | Làm mới access token; body `{}`, header phiên như trên (rate limit 30/60s theo IP). |
 | POST | `/auth/logout` | Cookie phiên | Đăng xuất phiên; body `{}`, header phiên như trên. |
 | GET | `/users/me` | User | Thông tin tài khoản đang đăng nhập. |
 | PATCH | `/users/me` | User | Đổi tên: `name`. |
-| POST | `/users/me/change-password` | User | `current_password`, `new_password`; cần header CSRF. |
+| POST | `/users/me/change-password` | User | `current_password`, `new_password`; cần header CSRF (rate limit 5/60s theo user+IP). |
 | GET | `/users` | S/M | Danh sách người dùng; lọc `role`, `status`, `q`. |
 | GET | `/users/{user_id}` | S/M | Chi tiết người dùng. |
 | POST | `/users` | M | Tạo nhân viên/quản lý: `name`, `email`, `password`, `role`. |
@@ -43,14 +45,14 @@ Login/refresh trả `data.access_token`, `session_id`, `expires_in`, `access_exp
 
 ## 3. Giấy tờ và file
 
-Upload ảnh trước để lấy ID, sau đó dùng ID khi tạo giấy tờ hoặc gắn bằng chứng. Ảnh hỗ trợ JPEG/PNG/WebP, tối đa 10 MiB. Với FormData, để trình duyệt tự đặt Content-Type và boundary.
+Upload ảnh trước để lấy ID, sau đó dùng ID khi tạo giấy tờ hoặc gắn bằng chứng. Chỉ nhận ảnh tĩnh JPEG/PNG/WebP đã kiểm định magic bytes + Pillow (tối đa 10 MiB, ≤ 8192×8192 px, ≤ 16 MP, từ chối APNG/WebP động), rate limit 20 lần/60s theo user+IP. Với FormData, để trình duyệt tự đặt Content-Type và boundary.
 
 | Method | Endpoint | Quyền | Nội dung / dữ liệu chính |
 | --- | --- | --- | --- |
 | POST | `/files/upload` | User | FormData trường `file`; nhận thông tin file/ID. |
-| GET | `/files/{file_id}/download` | User, theo quyền file | Tải nội dung file; gửi Bearer token, nhận blob nếu dùng fetch. |
+| GET | `/files/{file_id}/download` | User, theo quyền file | Tải nội dung file; gửi Bearer token, nhận blob nếu dùng fetch (header `nosniff`, `private, no-store`). |
 | GET | `/users/me/documents` | User | Giấy tờ của mình; số giấy tờ được che. |
-| POST | `/users/me/documents` | User | `document_type`, `document_number`, `front_file_id`, `back_file_id`, `birth_date?`, `expires_on?`. |
+| POST | `/users/me/documents` | User | `document_type`, `document_number`, `front_file_id`, `back_file_id` (2 file khác nhau thuộc chính user và chưa đính kèm; trùng trả `409 FILE_ALREADY_ATTACHED`), `birth_date?`, `expires_on?`. |
 | PATCH | `/user-documents/{doc_id}/verification` | S/M | Duyệt/từ chối: `verified_status`, `verified_birth_date?`, `expires_on?`. |
 | GET | `/user-documents/{doc_id}/sensitive` | Chủ giấy tờ, S/M | Số giấy tờ đầy đủ và đường dẫn ảnh; không lưu vào log/frontend analytics. |
 | POST | `/files/{file_id}/attachments` | User · K | Gắn ảnh vào ticket: `purpose: "TICKET_EVIDENCE"`, `support_ticket_id`. |
@@ -202,16 +204,16 @@ Hoàn tất bảo trì không đồng nghĩa frontend được tự đổi xe sa
 | POST | `/rentals/{rental_id}/review` | C | Đánh giá chuyến của mình: `rating` 1–5, `comment?`; chỉ khi đủ điều kiện. |
 | GET | `/rentals/{rental_id}/review` | Chủ chuyến, S/M | Xem đánh giá. |
 | GET | `/faq` | Public | Danh sách câu hỏi/trả lời và nguồn. |
-| GET | `/faq/sources/{source_id}` | Public | Nội dung nguồn FAQ dạng văn bản. |
-| POST | `/chatbot/messages` | C | Hỏi FAQ: `message`; không phải API chat AI tổng quát. |
+| GET | `/faq/sources/{source_id}` | Public | Nội dung nguồn FAQ công khai (`PUBLIC_POLICY_SOURCES`: `decisions`, `contract`, `overview`) dạng `text/plain`. |
+| POST | `/chatbot/messages` | C | Hỏi FAQ: `message`; không phải API chat AI tổng quát (rate limit 30/60s theo user+IP). |
 
 ## 13. Báo cáo và kiểm tra hệ thống
 
 | Method | Endpoint | Quyền | Nội dung / dữ liệu chính |
 | --- | --- | --- | --- |
-| GET | `/analytics/revenue` | S/M | Doanh thu; query `from_date`, `to_date`. |
-| GET | `/analytics/financial-summary` | S/M | Tổng hợp tài chính; query `from_date`, `to_date`. |
-| GET | `/analytics/revenue-details` | S/M | Chi tiết doanh thu; query ngày và phân trang. |
+| GET | `/analytics/revenue` | S/M | Doanh thu; query `from_date`, `to_date` (rate limit 30/60s theo user+IP). |
+| GET | `/analytics/financial-summary` | S/M | Tổng hợp tài chính; query `from_date`, `to_date` (rate limit 30/60s theo user+IP). |
+| GET | `/analytics/revenue-details` | S/M | Chi tiết doanh thu; query ngày và phân trang (rate limit 30/60s theo user+IP). |
 | GET | `/health` | Public | Kiểm tra ứng dụng sống; trả `{"status":"ok"}`, không kiểm tra kết nối DB. |
 
 Ngày báo cáo có dạng `YYYY-MM-DD`. Chỉ ba API analytics ở trên đang được đăng ký; các báo cáo mở rộng trong tài liệu thiết kế chưa phải endpoint frontend có thể gọi.

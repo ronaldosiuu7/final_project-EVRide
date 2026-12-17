@@ -14,8 +14,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user, require_role
-from app.core.rate_limit import enforce_user_rate_limit, env_int
+from app.core.rate_limit import enforce_user_rate_limit
 from app.core.responses import make_list_response, make_response
+from app.core.settings import get_settings
 from app.core.validation import OptionalQueryID, PageQuery, PathID, SafeAPIRoute
 from app.database import get_db
 from app.models import Promotion, User, UserPromotion, WalletTransaction
@@ -66,9 +67,10 @@ PROMOTION_STATUSES = {"ACTIVE", "EXPIRED", "DISABLED"}
 
 
 def _raise_service_error(error: ServiceError) -> None:
-    raise HTTPException(
-        status_code=error.status_code,
-        detail={"code": error.code, "message": error.message},
+    raise ServiceError(
+        error.status_code,
+        error.code,
+        error.message,
     ) from error
 
 
@@ -77,12 +79,10 @@ def _validate_enum_filter(value: str | None, allowed: set[str], field: str) -> s
         return None
     normalized = value.strip().upper()
     if normalized not in allowed:
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "code": "VALIDATION_ERROR",
-                "message": f"Giá trị lọc {field} không hợp lệ.",
-            },
+        raise ServiceError(
+            422,
+            "VALIDATION_ERROR",
+            f"Giá trị lọc {field} không hợp lệ.",
         )
     return normalized
 
@@ -101,12 +101,10 @@ def _query_wallet_transactions(
     normalized_type = _validate_enum_filter(type_filter, WALLET_TX_TYPES, "type")
     normalized_status = _validate_enum_filter(status_filter, WALLET_TX_STATUSES, "status")
     if from_time is not None and to_time is not None and from_time > to_time:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "code": "INVALID_DATE_RANGE",
-                "message": "Khoảng thời gian không hợp lệ.",
-            },
+        raise ServiceError(
+            400,
+            "INVALID_DATE_RANGE",
+            "Khoảng thời gian không hợp lệ.",
         )
     try:
         wallet = get_wallet_for_user(db, user_id)
@@ -235,12 +233,13 @@ def post_top_up(
     current_user: User = Depends(require_role("CUSTOMER")),
     db: Session = Depends(get_db),
 ):
+    settings = get_settings()
     enforce_user_rate_limit(
         request,
         current_user.id,
         scope="wallet_topup_create",
-        max_requests=env_int("WALLET_TOPUP_RATE_LIMIT_MAX_ATTEMPTS", 10),
-        window_seconds=env_int("WALLET_TOPUP_RATE_LIMIT_WINDOW_SECONDS", 60),
+        max_requests=settings.wallet_topup_rate_limit_max_attempts,
+        window_seconds=settings.wallet_topup_rate_limit_window_seconds,
         message="Bạn gửi yêu cầu nạp tiền quá nhiều lần. Vui lòng thử lại sau.",
     )
     try:
@@ -273,12 +272,10 @@ def post_top_up(
         diagnostic = getattr(error.orig, "diag", None)
         constraint_name = getattr(diagnostic, "constraint_name", "")
         if constraint_name == "uq_wallet_topup_requests_idempotency_record":
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "IDEMPOTENCY_CONFLICT",
-                    "message": "Yêu cầu nạp tiền trùng lặp.",
-                },
+            raise ServiceError(
+                409,
+                "IDEMPOTENCY_CONFLICT",
+                "Yêu cầu nạp tiền trùng lặp.",
             ) from error
         raise
 
@@ -410,12 +407,10 @@ def post_approve_topup_request(
             "uq_wallet_topup_requests_wallet_transaction",
             "ck_wallet_topup_requests_state_details",
         }:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "INVALID_STATE_TRANSITION",
-                    "message": "Yêu cầu nạp tiền đã được xử lý trước đó.",
-                },
+            raise ServiceError(
+                409,
+                "INVALID_STATE_TRANSITION",
+                "Yêu cầu nạp tiền đã được xử lý trước đó.",
             ) from error
         raise
 
@@ -461,12 +456,10 @@ def post_reject_topup_request(
         diagnostic = getattr(error.orig, "diag", None)
         constraint_name = getattr(diagnostic, "constraint_name", "")
         if constraint_name == "ck_wallet_topup_requests_state_details":
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "INVALID_STATE_TRANSITION",
-                    "message": "Yêu cầu nạp tiền đã được xử lý trước đó.",
-                },
+            raise ServiceError(
+                409,
+                "INVALID_STATE_TRANSITION",
+                "Yêu cầu nạp tiền đã được xử lý trước đó.",
             ) from error
         raise
 
@@ -480,7 +473,7 @@ def list_promotions(
     db: Session = Depends(get_db),
 ):
     if current_user.role not in ("CUSTOMER", "MANAGER"):
-        raise HTTPException(403, detail={"code": "FORBIDDEN", "message": "Không đủ quyền."})
+        raise ServiceError(403, "FORBIDDEN", "Không đủ quyền.")
     now = datetime.now(timezone.utc)
     query = select(Promotion)
     count_query = select(func.count()).select_from(Promotion)
@@ -540,12 +533,10 @@ def post_promotion(
         constraint_name = getattr(diagnostic, "constraint_name", "")
         if constraint_name not in ("promotions_code_key", "uq_promotions_code"):
             raise
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "code": "PROMOTION_CODE_EXISTS",
-                "message": "Mã khuyến mãi đã tồn tại.",
-            },
+        raise ServiceError(
+            409,
+            "PROMOTION_CODE_EXISTS",
+            "Mã khuyến mãi đã tồn tại.",
         ) from error
 
 

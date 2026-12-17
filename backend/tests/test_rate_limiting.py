@@ -255,21 +255,16 @@ class PT05RateLimitingTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 429)
         self.assertEqual(ctx.exception.detail["code"], "RATE_LIMITED")
 
-    def test_client_ip_ignores_forwarded_for_by_default(self):
-        # B-06: mặc định (safe OFF) bỏ qua XFF, dùng socket host như trước.
-        with patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("TRUST_PROXY_HEADERS", None)
-            req = FakeRequest("10.0.0.1", headers={"x-forwarded-for": "203.0.113.99"})
-            self.assertEqual(client_ip(req), "10.0.0.1")
-
-    def test_client_ip_honors_forwarded_for_only_when_trusted(self):
-        # B-06: bật TRUST_PROXY_HEADERS=true -> lấy entry đầu của XFF; vắng mặt -> socket host.
+    def test_client_ip_uses_asgi_client_even_with_legacy_proxy_flag(self):
         with patch.dict(os.environ, {"TRUST_PROXY_HEADERS": "true"}, clear=False):
             req = FakeRequest(
                 "10.0.0.1", headers={"x-forwarded-for": "203.0.113.99, 70.41.3.18"}
             )
-            self.assertEqual(client_ip(req), "203.0.113.99")
-            self.assertEqual(client_ip(FakeRequest("10.0.0.2")), "10.0.0.2")
+            self.assertEqual(client_ip(req), "10.0.0.1")
+
+    def test_client_ip_without_asgi_client_ignores_forwarded_for(self):
+        req = SimpleNamespace(client=None, headers={"x-forwarded-for": "203.0.113.99"})
+        self.assertEqual(client_ip(req), "unknown")
 
     def test_password_schemas_reject_oversized_input_for_login_and_change_password(self):
         huge_password = "A" * 129

@@ -71,9 +71,10 @@ TRANSACTION_STATUSES = {"PENDING", "SUCCESS", "FAILED"}
 
 
 def _raise_service_error(error: ServiceError) -> None:
-    raise HTTPException(
-        status_code=error.status_code,
-        detail={"code": error.code, "message": error.message},
+    raise ServiceError(
+        error.status_code,
+        error.code,
+        error.message,
     ) from error
 
 
@@ -82,12 +83,10 @@ def _validate_enum_filter(value: str | None, allowed: set[str], field: str) -> s
         return None
     normalized = value.strip().upper()
     if normalized not in allowed:
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "code": "VALIDATION_ERROR",
-                "message": f"Giá trị lọc {field} không hợp lệ.",
-            },
+        raise ServiceError(
+            422,
+            "VALIDATION_ERROR",
+            f"Giá trị lọc {field} không hợp lệ.",
         )
     return normalized
 
@@ -97,7 +96,7 @@ def _rental_or_404(session: Session, rental_id: int, user: User) -> Rental:
     if rental is None or (
         user.role == "CUSTOMER" and rental.customer_id != user.id
     ):
-        raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "Lượt thuê không tồn tại."})
+        raise ServiceError(404, "NOT_FOUND", "Lượt thuê không tồn tại.")
     return rental
 
 
@@ -120,9 +119,10 @@ def _idempotency_error_response(session: Session, record, error: ServiceError):
     has_expiration = bool(session.info.pop(LAZY_EXPIRATION_FLAG, False))
     if record is None:
         session.rollback()
-        raise HTTPException(
-            status_code=error.status_code,
-            detail={"code": error.code, "message": error.message},
+        raise ServiceError(
+            error.status_code,
+            error.code,
+            error.message,
         ) from error
     body = {
         "error": {"code": error.code, "message": error.message},
@@ -135,9 +135,10 @@ def _idempotency_error_response(session: Session, record, error: ServiceError):
         session.commit()
         return JSONResponse(status_code=error.status_code, content=body)
     session.rollback()
-    raise HTTPException(
-        status_code=error.status_code,
-        detail={"code": error.code, "message": error.message},
+    raise ServiceError(
+        error.status_code,
+        error.code,
+        error.message,
     ) from error
 
 
@@ -185,20 +186,16 @@ def post_rental(
         db.rollback()
         constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", "")
         if constraint == "uq_active_customer_rental":
-            raise HTTPException(
+            raise ServiceError(
                 409,
-                detail={
-                    "code": "ACTIVE_RENTAL_EXISTS",
-                    "message": "Khách đang có lượt thuê chưa giải quyết.",
-                },
+                "ACTIVE_RENTAL_EXISTS",
+                "Khách đang có lượt thuê chưa giải quyết.",
             ) from error
         if constraint == "uq_active_vehicle_rental":
-            raise HTTPException(
+            raise ServiceError(
                 409,
-                detail={
-                    "code": "VEHICLE_UNAVAILABLE",
-                    "message": "Xe đã có lượt giữ/thuê khác.",
-                },
+                "VEHICLE_UNAVAILABLE",
+                "Xe đã có lượt giữ/thuê khác.",
             ) from error
         raise
 
@@ -224,12 +221,10 @@ def list_rentals(
         and created_to is not None
         and created_from > created_to
     ):
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "code": "INVALID_DATE_RANGE",
-                "message": "Khoảng thời gian không hợp lệ.",
-            },
+        raise ServiceError(
+            400,
+            "INVALID_DATE_RANGE",
+            "Khoảng thời gian không hợp lệ.",
         )
     now = datetime.now(timezone.utc)
     predicates = []
@@ -415,12 +410,10 @@ def post_pickup(
         db.rollback()
         constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", "")
         if constraint == "uq_handovers_rental_kind":
-            raise HTTPException(
+            raise ServiceError(
                 409,
-                detail={
-                    "code": "INVALID_RENTAL_STATE",
-                    "message": "Lượt thuê đã được bàn giao trước đó.",
-                },
+                "INVALID_RENTAL_STATE",
+                "Lượt thuê đã được bàn giao trước đó.",
             ) from error
         raise
 
@@ -472,12 +465,10 @@ def post_initiate_return(
         db.rollback()
         constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", "")
         if constraint == "uq_handovers_rental_kind":
-            raise HTTPException(
+            raise ServiceError(
                 409,
-                detail={
-                    "code": "INVALID_RENTAL_STATE",
-                    "message": "Lượt thuê đã được tiếp nhận trả trước đó.",
-                },
+                "INVALID_RENTAL_STATE",
+                "Lượt thuê đã được tiếp nhận trả trước đó.",
             ) from error
         raise
 
@@ -490,7 +481,7 @@ def post_return_quote(
     db: Session = Depends(get_db),
 ):
     if current_user.role not in ("CUSTOMER", "STAFF", "MANAGER"):
-        raise HTTPException(403, detail={"code": "FORBIDDEN", "message": "Không đủ quyền."})
+        raise ServiceError(403, "FORBIDDEN", "Không đủ quyền.")
     try:
         quote, token = create_return_quote(
             db,
@@ -556,12 +547,10 @@ def post_return(
         db.rollback()
         constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", "")
         if constraint in {"invoices_rental_id_key", "uq_wallet_transactions_transaction"}:
-            raise HTTPException(
+            raise ServiceError(
                 409,
-                detail={
-                    "code": "INVALID_RENTAL_STATE",
-                    "message": "Lượt thuê đã được quyết toán trước đó.",
-                },
+                "INVALID_RENTAL_STATE",
+                "Lượt thuê đã được quyết toán trước đó.",
             ) from error
         raise
 
@@ -601,7 +590,7 @@ def get_invoice(
     _rental_or_404(db, rental_id, current_user)
     invoice = db.scalar(select(Invoice).where(Invoice.rental_id == rental_id))
     if invoice is None:
-        raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "Hóa đơn chưa được phát hành."})
+        raise ServiceError(404, "NOT_FOUND", "Hóa đơn chưa được phát hành.")
     return make_response(invoice_out(invoice))
 
 

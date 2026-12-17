@@ -1,21 +1,20 @@
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Query, Request
 from sqlalchemy import select
 
-from app.api.v1.operations import (
+from app.api.helpers import paginated, write_response
+from app.core.dependencies import (
     DB,
-    Staff,
     IdempotencyKey,
-    paginated,
-    write_response,
+    Manager,
+    Staff,
 )
-from app.core.dependencies import require_role
 from app.core.responses import make_response
 from app.core.validation import OptionalQueryID, PageQuery, PathID, SafeAPIRoute
-from app.models import RentalIncident, User
+from app.models import RentalIncident
 from app.schemas.incidents import (
     IncidentIntake,
     IncidentVerify,
@@ -25,11 +24,6 @@ from app.services import operations as ops
 
 
 router = APIRouter(tags=["Rental incidents"], route_class=SafeAPIRoute)
-
-Manager = Annotated[
-    User,
-    Depends(require_role("MANAGER")),
-]
 
 
 @router.post("/rentals/{rental_id}/incident/intake")

@@ -14,12 +14,14 @@ from __future__ import annotations
 import hashlib
 import logging
 import math
-import os
 import threading
 import time
 from collections.abc import Callable
 
-from fastapi import HTTPException, Request
+from fastapi import Request
+
+from app.core.settings import env_int, load_rate_limit_settings  # noqa: F401 - re-export env_int
+from app.core.errors import ServiceError
 
 try:
     from redis.exceptions import RedisError
@@ -47,29 +49,10 @@ def hash_rate_limit_subject(value: str) -> str:
 
 
 def client_ip(request: Request) -> str:
-    # Chỉ tin X-Forwarded-For khi triển khai đặt TRUST_PROXY_HEADERS=true
-    # (sau reverse proxy tin cậy đã ghi đè header này — xem deploy/README.md).
-    # Mặc định tắt: dùng socket host như trước, không bao giờ tin XFF mù quáng.
-    if os.getenv("TRUST_PROXY_HEADERS", "").strip().lower() == "true":
-        headers = getattr(request, "headers", None)
-        forwarded = headers.get("x-forwarded-for") if headers else None
-        if forwarded:
-            first = forwarded.split(",")[0].strip()
-            if first:
-                return first
+    # Uvicorn already resolves the client address for trusted proxies.
     if request.client and request.client.host:
         return request.client.host.strip()
     return "unknown"
-
-
-def env_int(name: str, default: int, *, minimum: int = 1) -> int:
-    raw = os.getenv(name)
-    if raw is None or not raw.strip():
-        return default
-    value = int(raw)
-    if value < minimum:
-        raise RuntimeError(f"Biến môi trường {name} phải >= {minimum}")
-    return value
 
 
 def atomic_redis_incr(client, key: str, window_seconds: int) -> tuple[int, int]:
@@ -292,15 +275,16 @@ class EndpointRateLimiter:
             window_seconds=window_seconds,
         )
         if not allowed:
-            raise HTTPException(
-                status_code=429,
-                detail={"code": "RATE_LIMITED", "message": message},
+            raise ServiceError(
+                429,
+                "RATE_LIMITED",
+                message,
                 headers={"Retry-After": str(retry_after)},
             )
 
 
 def build_endpoint_rate_limiter(redis_client=None) -> EndpointRateLimiter:
-    app_env = os.getenv("APP_ENV", "development").strip().lower()
+    app_env = load_rate_limit_settings().app_env
     # Tắt mặc định trong APP_ENV=test để không cản trở bộ integration test hiện có;
     # test rate limit bật trực tiếp bằng endpoint_rate_limiter.enabled = True hoặc tạo instance riêng.
     enabled = app_env != "test"

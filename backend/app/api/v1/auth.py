@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from app.core.audit import record_audit
 from app.core.login_guard import login_guard
 from app.core.rate_limit import env_int, make_ip_rate_limit_dependency
 from app.core.responses import make_response
@@ -40,9 +41,10 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
     # 2. Kiểm tra email đã tồn tại chưa
     exists = db.scalars(select(User).where(User.email == email)).first()
     if exists:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "EMAIL_EXISTS", "message": "Email đã được sử dụng."},
+        raise ServiceError(
+            status.HTTP_409_CONFLICT,
+            "EMAIL_EXISTS",
+            "Email đã được sử dụng.",
         )
     # 3. Tạo User + Wallet trong cùng transaction (bắt IntegrityError chống race condition)
     user = User(
@@ -62,14 +64,23 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
             status="ACTIVE",
         )
         db.add(wallet)
+        record_audit(
+            db,
+            actor_id=user.id,
+            action="AUTH_REGISTER",
+            resource_type="USER",
+            resource_id=str(user.id) if user.id is not None else None,
+            after_data={"role": user.role, "status": user.status},
+        )
         # 5. Commit cả hai
         db.commit()
     except IntegrityError as exc:
         db.rollback()
         if is_email_unique_violation(exc):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={"code": "EMAIL_EXISTS", "message": "Email đã được sử dụng."},
+            raise ServiceError(
+                status.HTTP_409_CONFLICT,
+                "EMAIL_EXISTS",
+                "Email đã được sử dụng.",
             ) from exc
         raise
     login_guard.register_email(email)
@@ -87,6 +98,7 @@ from app.core.auth_http import (
     set_grant_cookie, clear_session_cookies,
 )
 from app.core.auth_sessions import login_session, refresh_session, logout_session
+from app.core.errors import ServiceError
 
 
 class EmptyAuthBody(BaseModel):

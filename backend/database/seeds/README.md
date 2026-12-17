@@ -9,9 +9,9 @@ thuộc 5 mẫu xe thật (`VinFast Feliz S`, `VinFast Evo200`, `VinFast Klara S
 Tài khoản `checkout.customer@example.com` có giấy tờ đã duyệt, ví demo hoạt động,
 không vướng chuyến đang mở và đã nhận mã `FELIZ2500` (giảm cố định 2.500 VND,
 áp dụng cho dòng xe `VinFast Feliz S`) để thử ngay luồng thuê xe. Mật khẩu chung
-cho tài khoản demo được in sau khi seed thành công.
+cho tài khoản demo được định nghĩa tại `DEMO_PASSWORD` trong `demo_fixtures.py`.
 
-Tài khoản `prototype.viewer@evride.test` ("Prototype Viewer") có CCCD demo
+Tài khoản `prototype.viewer@example.com` ("Prototype Viewer") có CCCD demo
 `DEMO-CCCD-0005` đã duyệt (`VERIFIED` bởi manager demo) và ví ACTIVE đủ cọc +
 block thuê đầu, chưa có chuyến đang hoạt động — dùng để Prototype Viewer
 đăng nhập xem các luồng khách hàng (kể cả thuê xe) ở trạng thái idle.

@@ -20,11 +20,14 @@ from sqlalchemy import (
     Text,
     Time,
     UniqueConstraint,
+    event,
     func,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+from app.core.request_context import current_request_id
 
 
 class Base(DeclarativeBase):
@@ -2166,6 +2169,14 @@ class RentalReturnQuote(Base):
 
 
 class AuditLog(Base):
+    """Nhật ký kiểm toán (AuditLog).
+
+    Lưu ý (SPEC-04 D1/H1): cột `request_id` được tự động điền từ ContextVar
+    `current_request_id()` thông qua event SQLAlchemy `before_insert` khi giá trị
+    còn `None` (giá trị gán tay được ưu tiên; ngoài ngữ cảnh HTTP/CLI sẽ là `NULL`).
+    Chỉ áp dụng cho ORM insert; nếu dùng Core bulk `insert(AuditLog)` phải tự truyền `request_id`.
+    """
+
     __tablename__ = "audit_logs"
     __table_args__ = (
         Index("idx_audit_logs_actor_created", "actor_id", "created_at"),
@@ -2187,6 +2198,12 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()
     )
+
+
+@event.listens_for(AuditLog, "before_insert")
+def _populate_audit_log_request_id(_mapper, _connection, target: AuditLog) -> None:
+    if target.request_id is None:
+        target.request_id = current_request_id()
 
 from uuid import UUID as UUIDValue, uuid4
 from sqlalchemy import Uuid

@@ -1,9 +1,5 @@
-"""Application-level errors mapped by API routers to stable HTTP responses."""
+"""Re-export lỗi nghiệp vụ từ `app.core.errors` để giữ đường import cũ (`app.services.errors`)."""
 
+from app.core.errors import BEARER_CHALLENGE, ServiceError
 
-class ServiceError(Exception):
-    def __init__(self, status_code: int, code: str, message: str) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-        self.code = code
-        self.message = message
+__all__ = ["BEARER_CHALLENGE", "ServiceError"]

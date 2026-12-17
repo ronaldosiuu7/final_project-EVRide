@@ -2,7 +2,7 @@
 
 EVRide là website quản lý dịch vụ cho thuê xe máy điện theo mô hình trạm. Khách hàng tìm xe đang có sẵn, đặt và giữ xe trong 30 phút, nhận xe tại một trạm và trả tại bất kỳ trạm nào còn chỗ trống.
 
-Phạm vi hệ thống gồm quản lý phương tiện, trạm xe, khách hàng, nhân viên, thanh toán, ví điện tử, khuyến mãi và xử lý sự cố. Công nghệ định hướng: React, FastAPI và PostgreSQL.
+Phạm vi hệ thống gồm quản lý phương tiện, trạm xe, khách hàng, nhân viên, thanh toán, ví điện tử, khuyến mãi và xử lý sự cố. Công nghệ định hướng: React, FastAPI, PostgreSQL 16 và Redis (Login Bloom Filter & Rate Limiter).
 
 ## Mô hình hoạt động
 
@@ -18,7 +18,7 @@ Phạm vi hệ thống gồm quản lý phương tiện, trạm xe, khách hàng
 
 Mốc lịch sử 20/10/2026: repo khi đó ở giai đoạn thiết kế và chuẩn bị triển khai. Mô tả này không còn đại diện cho toàn bộ trạng thái mã nguồn hiện tại.
 
-Cập nhật backend ngày 30/10/2026: đã khởi tạo FastAPI với `GET /api/v1/health` và Swagger tại `/docs`. Xem [hướng dẫn cài đặt và chạy backend](backend/README.md).
+Cập nhật backend ngày 30/10/2026: đã khởi tạo FastAPI với `GET /api/v1/health` và Swagger tại `/docs` (tự động tắt khi `APP_ENV=production`). Xem [hướng dẫn cài đặt và chạy backend](backend/README.md).
 
 Cập nhật xác thực backend ngày 06/11/2026: đã triển khai cơ chế **Rolling Session và Refresh Token Rotation** phía backend (`POST /api/v1/auth/login`, `/auth/refresh`, `/auth/logout`, `/users/me/change-password`, thu hồi phiên khi khóa tài khoản, kiểm thử tự động trên PostgreSQL 16). Xem chi tiết tại [backend/README.md](backend/README.md), [docs/api-contract.md](docs/api-contract.md).
 Xem [quy tắc nghiệp vụ](docs/requirements.md).
@@ -29,6 +29,10 @@ cáo doanh thu/tài chính (`/api/v1/analytics/*`), danh sách cần kiểm tra 
 (`/api/v1/rental-check-ins`) và phân hệ sự cố/bồi thường ngoài hệ thống thu gọn
 (`POST /compensation/external-settlement`, quyết toán thuê/cọc tách biệt, dùng chung
 `/maintenance-orders`). Xem [hợp đồng API](docs/api-contract.md) và [kiến trúc hệ thống](docs/architecture.md).
+
+Cập nhật backend 25/11/2026 – 12/2026:
+- **Phê duyệt nạp ví (PR #40, migration `d7e4b2c9a105`)**: chuyển nạp ví mô phỏng sang quy trình 2 bước (`PENDING` → `APPROVED`/`REJECTED`).
+- **Gia cố bảo mật Pentest & Rate Limiting Backend (PR #47, #48)**: bổ sung kiểm định ảnh tĩnh Pillow/magic bytes, giới hạn upload & JSON 1 MiB, chặn NUL byte & tràn `BIGINT`, kiểm tra quyền sở hữu tệp eKYC, bộ HTTP Security Headers + `TrustedHostMiddleware`, tắt Swagger ở `production`, tách nguồn FAQ công khai `PUBLIC_POLICY_SOURCES`, Redis Bloom Filter + Rate Limiter nguyên tử (Lua script + fallback RAM) cho toàn bộ endpoint nhạy cảm, cùng 16 bộ test tự động Backend (`pytest`).
 
 
 ## Cấu trúc dự án
@@ -42,7 +46,7 @@ evride/
 ├── backend/
 │   ├── app/
 │   │   ├── api/v1/             # Tập hợp các router API v1
-│   │   ├── core/               # Cấu hình, bảo mật, session, responses
+│   │   ├── core/               # Cấu hình, bảo mật, session, validation, rate_limit, login_guard, responses
 │   │   ├── schemas/            # Pydantic request/response schemas
 │   │   ├── services/           # Business logic theo từng nghiệp vụ
 │   │   ├── cleanup_auth.py     # CLI dọn phiên đăng nhập & replay cache

@@ -10,7 +10,7 @@ Tài liệu xác định phạm vi kiểm thử của hệ thống EVRide, công
 | Dữ liệu sai | Mã xe không tồn tại, số tiền âm, mô tả quá ngắn, tệp không phải ảnh | Tự động |
 | Giá trị biên | Số dư 109.999đ / 110.000đ với xe seed (cọc 100.000đ + block đầu 10.000đ); pin 29% / 30%; trạm còn đúng 1 chỗ | Tự động |
 | Phân quyền | Chưa đăng nhập (401); khách gọi API nhân viên (403); khách xem dữ liệu khách khác | Tự động |
-| Bảo mật | Chuỗi SQL injection ở ô tìm kiếm; mật khẩu lưu dạng băm | Tự động |
+| Bảo mật | SQLi/LIKE wildcard, băm mật khẩu + chính sách mật khẩu mạnh, quyền sở hữu file eKYC, kiểm định ảnh Pillow/magic bytes, Security Headers/TrustedHost/NUL/BIGINT, Redis Bloom Filter + Rate Limiter | Tự động (pytest) |
 | Rollback | Lỗi giữa chừng khi thuê, trả xe, đóng phiếu → không bảng nào bị ghi dở | Tự động |
 | Đồng thời | Hai khách thuê cùng một xe cùng lúc (2 kết nối thật) | Tự động |
 | Truy vấn | Kết quả các truy vấn nghiệp vụ khớp với phép tính lại độc lập | Tự động |
@@ -22,7 +22,7 @@ Tài liệu xác định phạm vi kiểm thử của hệ thống EVRide, công
 ## 2. Công cụ và môi trường
 
 - Kiểm thử tích hợp chạy trên **PostgreSQL thật**, sử dụng database riêng có tên kết thúc bằng `_test` (`evride_test`); không tác động vào database chính (`evride_db`).
-- Các bộ kiểm thử tự động hiện có trong `backend/tests/`:
+- Các bộ kiểm thử tự động hiện có trong `backend/tests/` (**21 file**):
   - `test_auth_sessions.py`: Rolling Session, Refresh Token Rotation, grace replay, thu hồi phiên và tranh chấp đồng thời trên PostgreSQL.
   - `test_rental_flow.py`: Giữ xe 30 phút, tranh chấp đồng thời 2 khách đặt cùng 1 xe, kiểm tra số dư, idempotency, hết hạn/hủy giữ chỗ và thu cọc khi pickup trên PostgreSQL.
   - `test_incident_checkin_flow.py`: Danh sách kiểm tra 24 giờ (`/rental-check-ins`), `NO_ANSWER`, `ESCALATE` nguyên tử, `FALSE_ALARM`, vòng đời sự cố `LOSS_THEFT`, quyết toán thuê/hoàn cọc dư, bồi thường ngoài hệ thống, đóng hồ sơ, thu hồi sau đóng, bảo trì dùng chung (`incident_id`), `MANAGER` giải phóng xe và phân quyền HTTP trên PostgreSQL.
@@ -30,7 +30,16 @@ Tài liệu xác định phạm vi kiểm thử của hệ thống EVRide, công
   - `test_wallet_topup_approval.py`: Kiểm thử tạo yêu cầu nạp ví `PENDING`, RBAC/cô lập dữ liệu khách, duyệt (`STAFF`/`MANAGER`) và từ chối (`reason`), điều kiện ví/tài khoản/`DEMO_PAYMENTS_ENABLED`/trần số dư, idempotency, rollback khi lỗi giữa quy trình, giữ nguyên `TOPUP` lịch sử, đồng thời 2 lần duyệt / duyệt-từ chối / duyệt đua với `pickup` và check constraints trên PostgreSQL.
   - `test_fresh_database_migrations.py`: Kiểm thử nâng cấp Alembic từ DB rỗng lên head (`d7e4b2c9a105`), bảo toàn dữ liệu `TOPUP SUCCESS` lịch sử và từ chối downgrade khi đã có `wallet_topup_requests`.
   - `test_domain_fixes.py`: Kiểm thử bảo vệ pin/trạng thái xe, lazy reservation expiration, deadlock retry, tràn số dư ví, idempotency key validation và các bất biến miền nghiệp vụ.
-  - `test_login_guard.py`: Kiểm thử Redis Bloom Filter lọc email đăng nhập và Rate Limiter chống brute-force (cùng cơ chế fallback sang PostgreSQL khi không có Redis).
+  - `test_login_guard.py`: Kiểm thử Redis Bloom Filter lọc email đăng nhập và Rate Limiter chống brute-force 3 tầng (`pair`/`IP`/`email`) cùng fallback an toàn.
+  - `test_rate_limiting.py`: Kiểm thử Lua script nguyên tử (`INCR`+`EXPIRE`), chặn brute-force phân tán theo email, fail-safe `register_email()`, fallback RAM có trần `max_keys`, fail-fast ở `production`, giới hạn endpoint nhạy cảm và trần độ dài mật khẩu đăng nhập.
+  - `test_security_group1.py`: Kiểm thử bảo mật nhóm 1 (quyền sở hữu file eKYC, chống MIME spoofing/APNG/animated WebP/decompression bomb bằng Pillow, giới hạn upload ASGI, xóa file dở khi lỗi, chính sách mật khẩu ≤ 72 byte UTF-8 & denylist).
+  - `test_security_group2.py`: Kiểm thử bảo mật nhóm 2 (HTTP Security Headers, `private, no-store`, `TrustedHostMiddleware`/`ALLOWED_HOSTS`, tắt Swagger ở `production`, global 500 handler, nguồn FAQ công khai `PUBLIC_POLICY_SOURCES`).
+  - `test_security_group3.py`: Kiểm thử bảo mật nhóm 3 (`SafeAPIRoute`, giới hạn JSON 1 MiB, NUL byte guard, `MAX_BIGINT`/`MAX_PAGE`, escape `ILIKE` ở `GET /users`, ràng buộc ngày xác minh CCCD và email unique race).
+  - `test_settings.py`: Kiểm thử cấu hình tập trung `app.core.settings` (ép kiểu, ràng buộc fail-fast ở `production`, chặn cứng `DEMO_PAYMENTS_ENABLED`/`DEMO_GPS_ENABLED` ở `production`, đối chiếu 100% khóa trong `.env.example`).
+  - `test_error_envelope.py`: Kiểm thử hồi quy quy ước lỗi `ServiceError` (kế thừa `HTTPException`, `WWW-Authenticate: Bearer`, `Retry-After`, JSON envelope cho 401/403/404/409/422/429/500).
+  - `test_observability.py`: Kiểm thử `X-Request-ID`, access log JSON, `redact()`, `AuditLog.request_id` (`before_insert`) và toàn bộ 13 sự kiện kiểm toán auth/users/documents/files.
+  - `test_upload_async.py`: Kiểm thử `async upload_file` chạy thao tác DB ngoài event loop qua `run_in_threadpool`, dọn file khi rollback và giữ nguyên chặn 413.
+  - `test_serialization.py`: Kiểm thử schema Pydantic tường minh phân tách Customer/Staff thay `ops.output()` (ẩn `check_cycle`/`alert_*` với Customer) và `mask_document_number()` (PT-25).
   - `test_rental_pricing.py`, `test_promotions.py`, `test_business_schemas.py`, `test_demo_fixtures.py`: Unit test cho tính giá thuê/cọc, khuyến mãi, ràng buộc schema tiền tệ và dữ liệu seed demo.
 - Các bộ kiểm thử tự động phía Frontend trong `frontend/tests/` (13 file, 75 test, chạy qua `npm test` / `node --test tests/*.test.mjs`): `apiClient.test.mjs`, `authSession.test.mjs`, `customerLifecycle.test.mjs`, `customerRentals.test.mjs`, `customerSupportAndFaq.test.mjs`, `customerUiRefresh.test.mjs`, `customerWallet.test.mjs`, `entityDisplay.test.mjs`, `fleetDiscovery.test.mjs`, `mapHelpers.test.mjs`, `operations.test.mjs`, `profileAndFiles.test.mjs`, `promotionsAndFinance.test.mjs`.
 - Kiểm thử giao diện (thủ công): trình duyệt Chrome ở kích thước 1280px và 390px.
@@ -60,7 +69,7 @@ Quy ước: mỗi ca kiểm thử tự động có tên hàm mô tả rõ (ví d
 | QT-11 | Hai giao dịch cùng CUSTOMER giữ hai xe khác nhau đồng thời | Một rental active thành công; request còn lại 409 `ACTIVE_RENTAL_EXISTS`; xác minh khóa customer, unique partial index và không có dữ liệu dở |
 | QT-12 | Replay cùng Idempotency-Key/body cho move, tạo giá hoặc phiếu bảo trì | Cùng HTTP status/body; không nhân đôi lịch sử giá, audit điều chuyển hoặc phiếu |
 | QT-13 | Gây lỗi sau cập nhật xe nhưng trước khi ghi move audit | Toàn transaction rollback; vị trí xe và audit đều không đổi |
-| QT-14 | Upload ảnh sai MIME/kích thước/hash; download file chưa READY | Upload bị từ chối/REJECTED; không tạo attachment hoặc URL download |
+| QT-14 | Upload ảnh sai MIME/magic bytes/APNG/WebP động/kích thước >10 MiB/quá 8192px; tải file không thuộc quyền | Upload bị từ chối trực tiếp với `415`/`413` và không tạo `StoredFile` hay file vật lý; tải file trái quyền nhận `404` |
 | AUTH-01 | Login tạo phiên mới và refresh rotation (`test_login_and_rolling`) | Mỗi login sinh `session_id` riêng; refresh tăng `generation`, đánh dấu `used_at` token cũ, gia hạn rolling 30 ngày và không lưu raw token trong DB |
 | AUTH-02 | Mất response refresh và retry trong grace 15 giây (`test_lost_response_replay_does_not_extend_grace`) | Trả lại nguyên kết quả đã mã hóa, không tạo token thứ 3 và không kéo dài `replay_until` |
 | AUTH-03 | Dùng lại refresh token cũ ngoài grace (`test_many_generations_and_reuse_committed`, `test_http_reuse_is_committed_without_set_cookie`) | Trả 401 `REFRESH_REUSED`, commit thu hồi phiên (`REFRESH_REUSE`) mà không bị rollback bởi `HTTPException`, không gửi `Set-Cookie` |
@@ -127,7 +136,7 @@ chối khi chưa có phương án bảo toàn, không drop mất lịch sử ti�
 | OPS-03 | GPS demo tắt, sai role/timestamp/tọa độ | Từ chối theo contract; không ghi điểm; không giả định thiết bị thật |
 | OPS-04 | GPS không điểm, tuổi điểm đúng 60 giây và quá 60 giây | Không điểm stale; code hiện dùng quá 60 giây; trả recorded_at/ngưỡng để UI hiển thị, không kết luận mất xe |
 | OPS-05 | Review owner COMPLETED, lần hai/đồng thời; trạng thái khác | Chỉ một review bằng unique; lần hai ALREADY_REVIEWED; không cho IN_RENT/CLOSED_INCIDENT hoặc khách khác |
-| OPS-06 | Ít nhất 10 FAQ chuẩn, link nguồn, câu mơ hồ/ngoài phạm vi | Hiện có 12 câu; mỗi đáp án khớp có nguồn truy cập được; không bịa khi không khớp/khớp nhiều; thiếu nguồn báo lỗi phụ thuộc |
+| OPS-06 | Ít nhất 10 FAQ chuẩn, link nguồn công khai, câu mơ hồ/ngoài phạm vi | Hiện có 12 câu; mỗi đáp án khớp dẫn nguồn `PUBLIC_POLICY_SOURCES` (`decisions`/`contract`/`overview`) dạng `text/plain` không lộ tài liệu nội bộ; `source_id` lạ trả `404 NOT_FOUND`; không bịa khi không khớp/khớp nhiều |
 
 ## 8. Ca kiểm thử phê duyệt nạp tiền ví (`test_wallet_topup_approval.py`)
 
@@ -143,3 +152,14 @@ chối khi chưa có phương án bảo toàn, không drop mất lịch sử ti�
 | TOPUP-08 | Idempotency-Key cho tạo, duyệt, từ chối | Thiếu key `400`; replay cùng key/body trả nguyên kết quả; khác body `409 IDEMPOTENCY_CONFLICT` |
 | TOPUP-09 | Concurrency trên PostgreSQL: 2 duyệt đồng thời, duyệt vs từ chối, duyệt vs `pickup`, lỗi giữa transaction duyệt | Chỉ 1 thao tác thắng; không mất cập nhật số dư; lỗi giữa quy trình rollback hoàn toàn |
 | TOPUP-10 | Dữ liệu `TOPUP SUCCESS` lịch sử & luồng thuê/trả/hoàn cọc | Vẫn đọc đúng qua `/wallets/me/transactions`, migration bảo toàn lịch sử, thuê/trả/hoàn cọc hoạt động bình thường |
+
+## 9. Ca kiểm thử gia cố bảo mật & Rate Limiting (`test_security_group1..3.py`, `test_rate_limiting.py`)
+
+| Mã | Tình huống | Kết quả bắt buộc |
+| --- | --- | --- |
+| SEC-01 | User B gắn `front_file_id`/`back_file_id` do User A tải lên hoặc gắn trùng file đã đính kèm | Từ chối `422 INVALID_FILE` / `409 FILE_ALREADY_ATTACHED`, không cho tải file của người khác |
+| SEC-02 | Upload giả mạo `Content-Type`, ảnh động APNG/WebP, ảnh vượt `8192px`/`16 MP` hoặc vượt `10 MiB` | Từ chối `415`/`413` trước khi lưu DB, xóa sạch file tạm nếu phát sinh lỗi ghi |
+| SEC-03 | Gửi JSON > 1 MiB, ký tự NUL (`\x00`/`%00`), ID vượt `MAX_BIGINT` hoặc `Host` ngoài `ALLOWED_HOSTS` | Trả `413 PAYLOAD_TOO_LARGE`, `422 VALIDATION_ERROR`, hoặc `400` từ `TrustedHostMiddleware`; lỗi bất ngờ trả `500 INTERNAL_ERROR` sạch |
+| SEC-04 | Kiểm tra HTTP Security Headers, `private, no-store`, và tắt `/docs`/`/openapi.json` ở `production` | Đầy đủ `nosniff`, `DENY`, `no-referrer`, `CSP`, `HSTS` (prod); `/docs` & `/openapi.json` trả `404` ở `production` |
+| RL-01 | Vượt ngưỡng đăng nhập sai (5 theo IP+email, 20 theo IP, 15 theo email) hoặc vượt ngưỡng `/register`, `/refresh`, `/upload`, `/analytics/*`, `/chatbot/messages` | Trả `429 RATE_LIMITED` kèm `Retry-After` (dùng Lua nguyên tử trên Redis và tự fallback sang RAM khi Redis gián đoạn) |
+| RL-02 | Nhập sai `current_password` đủ 5 lần tại `POST /users/me/change-password` | Tự động thu hồi phiên hiện tại (`CHANGE_PASSWORD_BRUTE_FORCE`) và trả `429 RATE_LIMITED` |

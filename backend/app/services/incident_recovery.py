@@ -13,8 +13,10 @@ from app.models import (
 )
 from app.services import fleet
 from app.services import incidents as core
+from app.schemas.serialization import serialize_resource
 from app.services import operations as ops
 from app.services.rental_guards import vehicle_blocking_clause
+from app.services.errors import ServiceError
 
 
 def iso(value):
@@ -52,7 +54,7 @@ def result(context):
 
     return {
         "incident": core.public_incident(context["incident"]),
-        "vehicle": ops.output(context["vehicle"]),
+        "vehicle": serialize_resource(context["vehicle"], is_staff=True),
         "rental": {
             "id": str(rental.id),
             "status": rental.status,
@@ -77,13 +79,13 @@ def lock_case_only(db, incident_id):
     )
 
     if rental_id is None:
-        ops.fail(404, "NOT_FOUND", "Không tìm thấy hồ sơ.")
+        raise ServiceError(404, "NOT_FOUND", "Không tìm thấy hồ sơ.")
 
     rental = ops.load(db, Rental, rental_id, lock=True)
     incident = ops.load(db, RentalIncident, incident_id, lock=True)
 
     if incident.rental_id != rental.id:
-        ops.fail(409, "INCIDENT_CHANGED", "Hồ sơ đã thay đổi.")
+        raise ServiceError(409, "INCIDENT_CHANGED", "Hồ sơ đã thay đổi.")
 
     return {
         "rental": rental,
@@ -121,7 +123,7 @@ def lock_context(
     ).one_or_none()
 
     if preliminary is None:
-        ops.fail(404, "NOT_FOUND", "Không tìm thấy hồ sơ.")
+        raise ServiceError(404, "NOT_FOUND", "Không tìm thấy hồ sơ.")
 
     original_station_id = preliminary.station_id
 
@@ -149,7 +151,7 @@ def lock_context(
     vehicle = context["vehicle"]
 
     if vehicle.current_station_id != original_station_id:
-        ops.fail(
+        raise ServiceError(
             409,
             "VEHICLE_LOCATION_CHANGED",
             "Vị trí xe đã thay đổi, hãy gửi lại yêu cầu.",
@@ -169,7 +171,7 @@ def lock_context(
         )
 
         if order is None:
-            ops.fail(
+            raise ServiceError(
                 404,
                 "MAINTENANCE_NOT_FOUND",
                 "Không tìm thấy phiếu bảo trì của xe này.",
@@ -192,7 +194,7 @@ def require_operational_case(db, context, actor):
         or incident.verified_outcome
         not in {"LOSS_THEFT", "ABANDONMENT"}
     ):
-        ops.fail(
+        raise ServiceError(
             409,
             "INCIDENT_NOT_CONFIRMED",
             "Luồng này cần hồ sơ sự cố đã được xác nhận.",
@@ -206,14 +208,14 @@ def require_operational_case(db, context, actor):
         expected_rental_status = "INCIDENT_PENDING"
 
     if rental.status != expected_rental_status:
-        ops.fail(
+        raise ServiceError(
             409,
             "INCIDENT_RENTAL_STATE_MISMATCH",
             "Trạng thái chuyến không khớp hồ sơ sự cố.",
         )
 
     if rental.vehicle_released_at is not None:
-        ops.fail(
+        raise ServiceError(
             409,
             "VEHICLE_ALREADY_RELEASED",
             "Xe đã được giải phóng khỏi hồ sơ này. "
@@ -231,7 +233,7 @@ def require_operational_case(db, context, actor):
     )
 
     if other_rental is not None:
-        ops.fail(
+        raise ServiceError(
             409,
             "VEHICLE_USED_BY_ANOTHER_RENTAL",
             "Xe đang thuộc quyền sử dụng của chuyến khác.",
@@ -252,7 +254,7 @@ def require_evidence(context, body, now):
 
 def require_time(value, lower_bound, now, field_name):
     if lower_bound is None or not lower_bound <= value <= now:
-        ops.fail(
+        raise ServiceError(
             422,
             "INVALID_EVENT_TIME",
             f"{field_name} không hợp lệ với trình tự nghiệp vụ.",
@@ -270,14 +272,14 @@ def require_at_received_station(context):
         or vehicle.current_station_id != station.id
         or incident.received_station_id != station.id
     ):
-        ops.fail(
+        raise ServiceError(
             409,
             "VEHICLE_NOT_AT_RECEIVED_STATION",
             "Xe chưa được tiếp nhận tại trạm của hồ sơ.",
         )
 
     if vehicle.status != "MAINTENANCE":
-        ops.fail(
+        raise ServiceError(
             409,
             "INVALID_VEHICLE_STATE",
             "Xe phải đang ở trạng thái bảo trì.",
@@ -322,7 +324,7 @@ def create_evidence(db, context, actor, body):
         "CONFIRMED",
         "CLOSED",
     }:
-        ops.fail(
+        raise ServiceError(
             409,
             "INVALID_INCIDENT_STATE",
             "Không tạo bằng chứng qua luồng này cho hồ sơ hiện tại.",
@@ -359,7 +361,7 @@ def create_evidence(db, context, actor, body):
     )
 
     db.flush()
-    return ops.output(ticket)
+    return serialize_resource(ticket, is_staff=True)
 
 
 def record_recovery(db, context, actor, body):
@@ -370,7 +372,7 @@ def record_recovery(db, context, actor, body):
     vehicle = context["vehicle"]
 
     if incident.recovered_at is not None:
-        ops.fail(
+        raise ServiceError(
             409,
             "RECOVERY_ALREADY_RECORDED",
             "Hồ sơ đã ghi nhận thu hồi xe.",
@@ -386,7 +388,7 @@ def record_recovery(db, context, actor, body):
         vehicle.status != expected_vehicle_status
         or vehicle.current_station_id is not None
     ):
-        ops.fail(
+        raise ServiceError(
             409,
             "INVALID_RECOVERY_STATE",
             "Trạng thái hoặc vị trí xe không phù hợp để ghi thu hồi.",
@@ -445,7 +447,7 @@ def record_arrival(db, context, actor, body):
         or vehicle.current_station_id is not None
         or vehicle.status != "MAINTENANCE"
     ):
-        ops.fail(
+        raise ServiceError(
             409,
             "INVALID_ARRIVAL_STATE",
             "Xe phải đã thu hồi, chưa về trạm và chưa ghi tình trạng kiểm tra ban đầu.",
@@ -472,17 +474,17 @@ def record_arrival(db, context, actor, body):
     )
 
     if station is None or station.id != body.station_id:
-        ops.fail(409, "INVALID_STATION", "Trạm tiếp nhận không hợp lệ.")
+        raise ServiceError(409, "INVALID_STATION", "Trạm tiếp nhận không hợp lệ.")
 
     if not fleet.station_is_open(station, now):
-        ops.fail(
+        raise ServiceError(
             409,
             "STATION_UNAVAILABLE",
             "Trạm tiếp nhận hiện không mở.",
         )
 
     if fleet.count_free_slots(db, station.id) <= 0:
-        ops.fail(409, "STATION_FULL", "Trạm đã hết chỗ.")
+        raise ServiceError(409, "STATION_FULL", "Trạm đã hết chỗ.")
 
     before = physical_snapshot(context)
 
@@ -519,7 +521,7 @@ def record_arrival(db, context, actor, body):
 
 def release_vehicle(db, context, actor, body):
     if actor.role != "MANAGER":
-        ops.fail(
+        raise ServiceError(
             403,
             "MANAGER_REQUIRED",
             "Chỉ MANAGER được giải phóng xe.",
@@ -534,7 +536,7 @@ def release_vehicle(db, context, actor, body):
     order = context["maintenance_order"]
 
     if incident.recovery_condition not in {"INTACT", "REPAIRABLE"}:
-        ops.fail(
+        raise ServiceError(
             409,
             "VEHICLE_NOT_RELEASABLE",
             "Xe chưa đủ điều kiện hoặc không thể sửa chữa.",
@@ -552,7 +554,7 @@ def release_vehicle(db, context, actor, body):
 
     if latest_linked_order_id is not None:
         if order.incident_id != incident.id or order.id != latest_linked_order_id:
-            ops.fail(
+            raise ServiceError(
                 409,
                 "MAINTENANCE_NOT_LINKED",
                 "Phải dùng phiếu bảo trì gần nhất được mở "
@@ -576,7 +578,7 @@ def release_vehicle(db, context, actor, body):
             or latest_order_event.after_data.get("maintenance_order_id")
             != str(order.id)
         ):
-            ops.fail(
+            raise ServiceError(
                 409,
                 "MAINTENANCE_NOT_LINKED",
                 "Phải dùng phiếu bảo trì gần nhất được mở "
@@ -592,14 +594,14 @@ def release_vehicle(db, context, actor, body):
         or order.opened_at < incident.inspected_at
         or order.completed_at > now
     ):
-        ops.fail(
+        raise ServiceError(
             409,
             "MAINTENANCE_NOT_COMPLETED",
             "Phiếu kiểm tra/sửa chữa chưa hoàn tất hợp lệ.",
         )
 
     if ticket.received_at < order.completed_at:
-        ops.fail(
+        raise ServiceError(
             422,
             "RELEASE_EVIDENCE_TOO_EARLY",
             "Cần ticket nghiệm thu được lập sau khi "
@@ -616,21 +618,21 @@ def release_vehicle(db, context, actor, body):
     )
 
     if active_order is not None:
-        ops.fail(
+        raise ServiceError(
             409,
             "ACTIVE_MAINTENANCE_ORDER",
             "Xe vẫn còn phiếu bảo trì đang xử lý.",
         )
 
     if station.status != "ACTIVE":
-        ops.fail(
+        raise ServiceError(
             409,
             "STATION_UNAVAILABLE",
             "Trạm hiện không hoạt động.",
         )
 
     if vehicle.battery_percent < 30:
-        ops.fail(
+        raise ServiceError(
             409,
             "BATTERY_TOO_LOW",
             "Cần sạc xe đạt ít nhất 30% trước khi giải phóng.",

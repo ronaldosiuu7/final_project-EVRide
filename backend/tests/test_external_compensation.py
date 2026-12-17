@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app.api.v1 import operations as ops_api
+from app.api import helpers as api_helpers
 from app.core.dependencies import get_current_user
 from app.database import get_db
 from app.main import app
@@ -707,8 +707,8 @@ def test_http_routes_rbac_idempotency_and_removed_endpoints(monkeypatch):
         record.response_status = status_code
         record.response_body = response_body
 
-    monkeypatch.setattr(ops_api, "begin_idempotent_request", fake_begin)
-    monkeypatch.setattr(ops_api, "complete_idempotent_request", fake_complete)
+    monkeypatch.setattr(api_helpers, "begin_idempotent_request", fake_begin)
+    monkeypatch.setattr(api_helpers, "complete_idempotent_request", fake_complete)
     monkeypatch.setattr(service, "lock_context", lambda *_a, **_kw: context)
 
     orig_settle = service.settle_external_compensation

@@ -41,7 +41,7 @@ from app.core.auth_http import cookie_name
 from app.core.security import hash_password, verify_password
 from app.database import get_db
 from app.main import app
-from app.models import Base, User, UserSession, RefreshToken
+from app.models import AuditLog, Base, User, UserSession, RefreshToken
 from app.schemas.user import UpdateUserRequest
 
 PASSWORD = "Test-password-2026"
@@ -56,7 +56,10 @@ def factory(monkeypatch):
     with admin.begin() as conn:
         conn.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
     engine = create_engine(url, connect_args={"options": f"-csearch_path={schema}"})
-    Base.metadata.create_all(engine, tables=[User.__table__, UserSession.__table__, RefreshToken.__table__])
+    Base.metadata.create_all(
+        engine,
+        tables=[User.__table__, UserSession.__table__, RefreshToken.__table__, AuditLog.__table__],
+    )
     factory = sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(service, "SessionLocal", factory)
     with factory.begin() as db:

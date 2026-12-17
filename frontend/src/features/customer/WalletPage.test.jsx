@@ -52,6 +52,14 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('WalletPage top-up request', () => {
+  it('explains the pending limit without treating the request as submitted', async () => {
+    mocks.topUpWallet.mockRejectedValueOnce({ status: 409, code: 'TOPUP_PENDING_LIMIT_EXCEEDED' });
+    render(<WalletPage />);
+    fireEvent.click(screen.getByRole('button', { name: /Gửi yêu cầu nạp/ }));
+    expect((await screen.findByRole('alert')).textContent).toContain('giới hạn yêu cầu nạp tiền đang chờ duyệt');
+    expect(mocks.invalidateForEvent).not.toHaveBeenCalled();
+  });
+
   it('shows a pending staff approval notice using the response amount, not an instant top-up', async () => {
     mocks.topUpWallet.mockResolvedValue({
       id: '12',
