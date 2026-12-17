@@ -12,3 +12,15 @@ c0b9f3922eab1428ec3403b2389090b4cd590093:backend/tests/test_external_compensatio
 
 # frontend/src/lib/transport.test.js:199 - synthetic register password ("secret-long-12") in unit test
 1455efa862f578de38234ba6026dac00a1e1ec75:frontend/src/lib/transport.test.js:generic-api-key:199
+
+# backend/tests/test_services_batch_a.py:359 — synthetic Idempotency-Key ("idempotency-key-123456")
+0fcf4a20dad08462a6624145b6d5f4d3a8adb37e:backend/tests/test_services_batch_a.py:generic-api-key:359
+
+# backend/tests/test_services_batch_a.py:411 — synthetic Idempotency-Key ("idempotency-key-654321")
+0fcf4a20dad08462a6624145b6d5f4d3a8adb37e:backend/tests/test_services_batch_a.py:generic-api-key:411
+
+# backend/tests/test_services_batch_c.py:221 — synthetic Idempotency-Key ("idem-key-integ-123456")
+57eef848fd093e60ff943b5c671c6c0f3acb131f:backend/tests/test_services_batch_c.py:generic-api-key:221
+
+# backend/tests/test_services_batch_c.py:251 — synthetic Idempotency-Key ("idem-key-return-123456")
+57eef848fd093e60ff943b5c671c6c0f3acb131f:backend/tests/test_services_batch_c.py:generic-api-key:251
