@@ -23,12 +23,12 @@ import { ERROR_MESSAGES_BY_CODE, getApiErrorMessage } from '../src/utils/errorMe
 import {
   apiRequest,
   buildQuery,
-  configurePlatformApi,
   encodeEntityId,
   getAccessToken,
   resetPlatformApi,
   resolveApiUrl,
 } from '../src/integrations/apiClient.js';
+import { applyGrant, clearSession, getSnapshot } from '../src/lib/session.js';
 import {
   downloadPrivateFileBlob,
   hasValidImageMagicBytes,
@@ -220,18 +220,9 @@ test('extended analytics fixtures and service adapters respect contract invarian
 });
 
 test('apiClient reads synchronously configured Bearer token immediately without waiting for effects', async () => {
-  const tokenRef = { current: null };
-  let authInvalidCount = 0;
-  configurePlatformApi({
-    getAccessToken: () => tokenRef.current,
-    customRequest: null,
-    onAuthInvalid: () => {
-      authInvalidCount += 1;
-    },
-  });
-
-  // Simulate synchronous token assignment right before mounting child queries
-  tokenRef.current = 'jwt_demo_sync_token';
+  // Simulate synchronous token assignment right before mounting child queries:
+  // lib/session is the single token source, readable immediately after applyGrant.
+  applyGrant({ access_token: 'jwt_demo_sync_token', session_id: 'ops-session', user: { id: '7', role: 'STAFF' } }, false);
   assert.equal(getAccessToken(), 'jwt_demo_sync_token');
 
   const originalFetch = globalThis.fetch;
@@ -248,10 +239,10 @@ test('apiClient reads synchronously configured Bearer token immediately without 
     const res = await apiRequest('/analytics/financial-summary');
     assert.equal(capturedAuthHeader, 'Bearer jwt_demo_sync_token');
     assert.deepEqual(res.data, { ok: true });
-    assert.equal(authInvalidCount, 0);
+    assert.equal(getSnapshot().status, 'authenticated');
   } finally {
     globalThis.fetch = originalFetch;
-    configurePlatformApi({ getAccessToken: () => null, customRequest: null, onAuthInvalid: null });
+    clearSession(false);
   }
 });
 
@@ -410,7 +401,7 @@ test('security hardening: same-origin URL enforcement, entity ID validation, tim
 
 test('STAFF/MANAGER top-up approval and manager user wallet ledger follow PR #40/#43 strict contracts', async () => {
   const originalFetch = globalThis.fetch;
-  configurePlatformApi({ getAccessToken: () => 'staff-ops-jwt' });
+  applyGrant({ access_token: 'staff-ops-jwt', session_id: 'test-session', user: { id: '1', role: 'CUSTOMER' } }, false);
 
   const calls = [];
   let topup12Status = 'PENDING';

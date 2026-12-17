@@ -1,0 +1,13 @@
+/* ---------- Promotions ---------- */
+.promo-intro { display: flex; align-items: center; gap: 18px; padding: 28px; border-radius: var(--radius-lg); background: linear-gradient(120deg, #FFF7ED, #FFEDD5); border: 1px solid #FED7AA; max-width: 760px; }
+.promo-intro-icon { display: grid; place-items: center; flex: 0 0 auto; width: 56px; height: 56px; border-radius: 18px; background: var(--surface); color: var(--accent); box-shadow: var(--shadow-1); }
+.promo-intro h3 { font-size: 1.125rem; }
+.promo-intro p { margin-top: 6px; font-size: .9375rem; color: #7C2D12; }
+.promo-intro .btn { margin-top: 18px; }
+.promo-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.promo-card { padding: 24px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); display: flex; flex-direction: column; gap: 12px; }
+.promo-code { font-family: var(--font-display); font-size: 1.25rem; font-weight: 800; color: var(--accent-ink); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+.promo-desc { font-size: .875rem; color: var(--muted); }
+.promo-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: .75rem; color: var(--faint); font-variant-numeric: tabular-nums; }
+.promo-card .btn { margin-top: auto; }
+

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, DataTable, FilterBar, TextField } from '../../components/ui';
 import useApiQuery from '../../hooks/useApiQuery';
-import { useAuth } from '../../integrations/authBridge';
+import { useAuth } from '../../lib/auth.jsx';
 import { listActiveEmployees } from '../../services/accountsApi';
 import { listPrices, listVehicles } from '../../services/fleetApi';
 import { buildIdMap, getUserDisplay, getVehicleDisplay } from '../../utils/entityDisplay';
@@ -11,8 +11,8 @@ import { isPositiveIdString } from '../../utils/validation';
 import PriceCreateModal from './PriceCreateModal';
 
 export default function AdminPriceList() {
-  const { hasRole } = useAuth();
-  const isManager = hasRole('MANAGER');
+  const { user } = useAuth();
+  const isManager = user?.role === 'MANAGER';
 
   const [vehicleIdInput, setVehicleIdInput] = useState('');
   const [appliedVehicleId, setAppliedVehicleId] = useState('');

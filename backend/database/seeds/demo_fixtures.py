@@ -86,6 +86,14 @@ USERS = (
         "role": "CUSTOMER",
         "status": "ACTIVE",
     },
+    {
+        "id": 990011,
+        "key": "customer_prototype_viewer",
+        "name": "Prototype Viewer",
+        "email": "prototype.viewer@example.com",
+        "role": "CUSTOMER",
+        "status": "ACTIVE",
+    },
 )
 
 # EVRide stations placed at verified street-access points in inner Hanoi
@@ -512,6 +520,16 @@ DOCUMENTS = (
         "verified_by": "manager",
         "verified_at": "2026-02-06T03:00:00+00:00",
     },
+    {
+        "user": "customer_prototype_viewer",
+        "document_number": "001096000008",
+        "birth_date": "1996-01-20",
+        "expires_on": "2036-01-20",
+        "verified_status": "VERIFIED",
+        "verified_birth_date": "1996-01-20",
+        "verified_by": "manager",
+        "verified_at": "2026-03-04T10:00:00+00:00",
+    },
 )
 
 WALLETS = (
@@ -523,6 +541,7 @@ WALLETS = (
     {"user": "customer_checkout", "balance": "450000.00", "status": "ACTIVE"},
     {"user": "customer_riding", "balance": "280000.00", "status": "ACTIVE"},
     {"user": "customer_returning", "balance": "180000.00", "status": "ACTIVE"},
+    {"user": "customer_prototype_viewer", "balance": "500000.00", "status": "ACTIVE"},
 )
 
 PROMOTIONS = (

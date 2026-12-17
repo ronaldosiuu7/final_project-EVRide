@@ -1,21 +1,16 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useAuth } from '../../integrations/authBridge.jsx';
+import { useAuth } from '../../lib/auth.jsx';
 import { Button, TextField, useToast } from '../../components/ui/index.js';
 import ElectricScooterIllustration from '../../components/customer/ElectricScooterIllustration.jsx';
-import {
-  BoltIcon,
-  CheckCircleIcon,
-  ClockIcon,
-  ShieldCheckIcon,
-} from '../../components/customer/CustomerIcons.jsx';
+import { Icon } from '../../lib/icons.jsx';
 import { getApiErrorMessage } from '../../utils/errorMessages.js';
 import { mapApiFieldErrors } from '../../utils/validation.js';
 
 const SIMPLE_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function RegisterPage() {
-  const { register } = useAuth();
+  const { signUp } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
 
@@ -57,11 +52,15 @@ export default function RegisterPage() {
     setFormError('');
 
     try {
-      await register({
+      const result = await signUp({
         name: trimmedName,
         email: trimmedEmail,
         password,
       });
+      if (result?.autoLogin) {
+        navigate('/', { replace: true });
+        return;
+      }
       toast.success('Tạo tài khoản thành công! Vui lòng đăng nhập.');
       navigate('/login', {
         replace: true,
@@ -85,7 +84,7 @@ export default function RegisterPage() {
           <div>
             <Link to="/" className="customer-brand" aria-label="Về trang chủ EVRide">
               <span className="customer-brand-mark">
-                <BoltIcon size={18} />
+                <Icon name="bolt" size={18} />
               </span>
               <span className="customer-brand-text">
                 <strong>EVRide</strong>
@@ -102,15 +101,15 @@ export default function RegisterPage() {
 
             <ul className="auth-aside-points">
               <li className="auth-aside-point">
-                <ShieldCheckIcon size={17} />
+                <Icon name="shield" size={17} />
                 <span>Hồ sơ CCCD lưu trữ riêng tư, chỉ tải qua phiên đăng nhập hợp lệ.</span>
               </li>
               <li className="auth-aside-point">
-                <ClockIcon size={17} />
+                <Icon name="clock" size={17} />
                 <span>Chủ động chọn trạm nhận xe và xem báo giá minh bạch trước khi trả.</span>
               </li>
               <li className="auth-aside-point">
-                <CheckCircleIcon size={17} />
+                <Icon name="checkCircle" size={17} />
                 <span>Theo dõi lịch sử chuyến thuê, ví điện tử và mã khuyến mãi trên một nơi.</span>
               </li>
             </ul>
@@ -123,7 +122,7 @@ export default function RegisterPage() {
           <div className="auth-panel-header">
             <Link to="/" className="customer-brand auth-panel-mobile-brand" aria-label="Về trang chủ EVRide">
               <span className="customer-brand-mark">
-                <BoltIcon size={18} />
+                <Icon name="bolt" size={18} />
               </span>
               <span>EVRide</span>
             </Link>

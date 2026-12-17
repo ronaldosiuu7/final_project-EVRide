@@ -4,6 +4,9 @@
 // - Không tự đặt header Content-Type cho FormData để trình duyệt tự sinh multipart boundary chuẩn.
 
 import { API_BASE_URL, ApiError, DEFAULT_BASE_URL, apiRequest } from './apiClient.js';
+
+// apiRequest delegates fetch to lib/transport and sources token/session from
+// lib/session, so uploads/downloads inherit Bearer + refresh-once rules.
 import { isPositiveIdString } from '../utils/validation.js';
 
 export const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);

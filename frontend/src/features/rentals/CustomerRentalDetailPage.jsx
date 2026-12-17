@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useAuth } from '../../integrations/authBridge.jsx';
+import { useAuth } from '../../lib/auth.jsx';
+import { captureIdentity, isSameIdentity } from '../../lib/api.js';
 import useApiQuery from '../../hooks/useApiQuery.js';
 import useIdempotentMutation from '../../hooks/useIdempotentMutation.js';
 import { getStation } from '../../services/fleetApi.js';
@@ -18,11 +19,7 @@ import {
   StatusBadge,
   useToast,
 } from '../../components/ui/index.js';
-import {
-  ClockIcon,
-  LifebuoyIcon,
-  RefreshIcon,
-} from '../../components/customer/CustomerIcons.jsx';
+import { Icon, LifebuoyIcon } from '../../lib/icons.jsx';
 import { formatDateTimeVN, formatDurationSeconds } from '../../utils/format.js';
 import { getCustomerStatusMeta } from '../../utils/statusConfig.js';
 import { getApiErrorMessage } from '../../utils/errorMessages.js';
@@ -54,6 +51,7 @@ export default function CustomerRentalDetailPage() {
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [countdownTick, setCountdownTick] = useState(0);
   const expiryReloadedForRef = useRef(null);
+  const identityRef = useRef(null);
 
   const rentalQuery = useApiQuery(
     ({ signal }) => getRental(rentalId, { signal }),
@@ -168,16 +166,19 @@ export default function CustomerRentalDetailPage() {
   }, [rentalId, rental?.status, rentalQuery.loading, handoversQuery.loading, rentalQuery.reload, handoversQuery.reload]);
 
   const handleConfirmCancel = async () => {
+    if (!isSameIdentity(identityRef.current)) { toast.error('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); setConfirmCancelOpen(false); return; }
     try {
       await cancelMutation.execute(`cancel-rental:${rentalId}`, {});
+      if (!isSameIdentity(identityRef.current)) { toast.error('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); setConfirmCancelOpen(false); return; }
       toast.success('Đã hủy lượt giữ xe thành công.');
       setConfirmCancelOpen(false);
       rentalQuery.reload();
     } catch (err) {
+      const sameIdentity = isSameIdentity(identityRef.current);
       setConfirmCancelOpen(false);
-      toast.error(getApiErrorMessage(err));
+      toast.error(sameIdentity ? getApiErrorMessage(err) : 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.');
       // Nếu lượt giữ chỗ vừa hết hạn hoặc đã được nhân viên bàn giao, tải lại ngay dữ liệu máy chủ!
-      if (err?.code === 'RESERVATION_EXPIRED' || err?.code === 'INVALID_RENTAL_STATE') {
+      if (sameIdentity && (err?.code === 'RESERVATION_EXPIRED' || err?.code === 'INVALID_RENTAL_STATE')) {
         rentalQuery.reload();
         handoversQuery.reload();
       }
@@ -272,7 +273,7 @@ export default function CustomerRentalDetailPage() {
               {rental.vehicle_name || 'Chuyến thuê xe máy điện'}
             </h1>
             <p className="station-card-hours-line">
-              <ClockIcon size={15} className="station-meta-icon" />
+              <Icon name="clock" size={15} className="station-meta-icon" />
               <span>
                 Tạo lúc <strong>{formatDateTimeVN(rental.created_at)}</strong>
               </span>
@@ -298,7 +299,7 @@ export default function CustomerRentalDetailPage() {
                 handoversQuery.reload();
               }}
             >
-              <RefreshIcon size={15} />
+              <Icon name="refresh" size={15} />
               <span>Đồng bộ trạng thái</span>
             </Button>
           </div>
@@ -369,7 +370,7 @@ export default function CustomerRentalDetailPage() {
                   variant="danger"
                   size="sm"
                   loading={cancelMutation.loading}
-                  onClick={() => setConfirmCancelOpen(true)}
+                  onClick={() => { identityRef.current = captureIdentity(); setConfirmCancelOpen(true); }}
                 >
                   Hủy giữ xe
                 </Button>
@@ -560,7 +561,7 @@ export default function CustomerRentalDetailPage() {
                     <div>
                       <h3 className="customer-card-title">{getHandoverKindLabel(ho.kind)}</h3>
                       <p className="station-card-hours-line" style={{ marginTop: 4 }}>
-                        <ClockIcon size={15} className="station-meta-icon" />
+                        <Icon name="clock" size={15} className="station-meta-icon" />
                         <span>
                           Thời điểm ghi nhận:{' '}
                           <strong>{formatDateTimeVN(ho.time, { withSeconds: true })}</strong>

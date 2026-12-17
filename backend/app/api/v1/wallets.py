@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime
@@ -14,7 +14,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user, require_role
+from app.core.rate_limit import enforce_user_rate_limit
 from app.core.responses import make_list_response, make_response
+from app.core.settings import get_settings
 from app.core.validation import OptionalQueryID, PageQuery, PathID, SafeAPIRoute
 from app.database import get_db
 from app.models import Promotion, User, UserPromotion, WalletTransaction
@@ -225,11 +227,21 @@ def patch_wallet_status(
 
 @router.post("/wallets/me/topups", status_code=status.HTTP_201_CREATED)
 def post_top_up(
+    request: Request,
     body: TopUpRequest,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     current_user: User = Depends(require_role("CUSTOMER")),
     db: Session = Depends(get_db),
 ):
+    settings = get_settings()
+    enforce_user_rate_limit(
+        request,
+        current_user.id,
+        scope="wallet_topup_create",
+        max_requests=settings.wallet_topup_rate_limit_max_attempts,
+        window_seconds=settings.wallet_topup_rate_limit_window_seconds,
+        message="Bạn gửi yêu cầu nạp tiền quá nhiều lần. Vui lòng thử lại sau.",
+    )
     try:
         record, replay = begin_idempotent_request(
             db,

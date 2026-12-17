@@ -175,7 +175,12 @@ export function VerifyIncidentModal({ incident, humanTickets, onClose, onSuccess
             </Button>
             <Button
               variant={outcome === 'FALSE_ALARM' ? 'primary' : 'danger'}
-              disabled={!evidenceTicketId || !reason.trim()}
+              disabled={
+                !evidenceTicketId
+                || !reason.trim()
+                || (outcome === 'LOSS_THEFT' && !validReportTicketId)
+                || (outcome === 'FALSE_ALARM' && !nextCheckAt)
+              }
               loading={mutation.loading}
               onClick={() => setConfirmOpen(true)}
             >

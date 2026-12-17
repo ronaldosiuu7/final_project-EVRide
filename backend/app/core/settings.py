@@ -182,6 +182,9 @@ class Settings:
     upload_rate_limit_window_seconds: int = 60
     analytics_rate_limit_window_seconds: int = 60
     chatbot_rate_limit_window_seconds: int = 60
+    wallet_topup_rate_limit_max_attempts: int = 10
+    wallet_topup_rate_limit_window_seconds: int = 60
+    wallet_topup_max_pending: int = 5
 
     # Payment & Demo flags
     payment_provider: str = "demo"
@@ -333,6 +336,9 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         upload_rate_limit_window_seconds=env_int("UPLOAD_RATE_LIMIT_WINDOW_SECONDS", 60, env=src),
         analytics_rate_limit_window_seconds=env_int("ANALYTICS_RATE_LIMIT_WINDOW_SECONDS", 60, env=src),
         chatbot_rate_limit_window_seconds=env_int("CHATBOT_RATE_LIMIT_WINDOW_SECONDS", 60, env=src),
+        wallet_topup_rate_limit_max_attempts=env_int("WALLET_TOPUP_RATE_LIMIT_MAX_ATTEMPTS", 10, env=src),
+        wallet_topup_rate_limit_window_seconds=env_int("WALLET_TOPUP_RATE_LIMIT_WINDOW_SECONDS", 60, env=src),
+        wallet_topup_max_pending=env_int("WALLET_TOPUP_MAX_PENDING", 5, env=src),
         payment_provider=payment_provider,
         demo_payments_enabled=demo_payments,
         demo_gps_enabled=demo_gps,

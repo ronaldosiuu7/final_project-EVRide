@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth } from '../integrations/authBridge.jsx';
+import { useAuth } from '../lib/auth.jsx';
 import { Button, Modal, StatusBadge, TextField, useToast } from '../components/ui/index.js';
 import {
   BoltIcon,
@@ -150,7 +150,8 @@ const PUBLIC_NAV_ITEMS = [
 ];
 
 export default function CustomerLayout() {
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, status, signOut } = useAuth();
+  const isAuthenticated = status === 'authenticated';
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -213,7 +214,7 @@ export default function CustomerLayout() {
   const handleLogout = async () => {
     setLoggingOut(true);
     try {
-      await logout();
+      await signOut();
       setAccountMenuOpen(false);
       setMobileMenuOpen(false);
       navigate('/login', { replace: true });

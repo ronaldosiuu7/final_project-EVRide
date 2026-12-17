@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button, Modal, StatusBadge, useToast } from '../../components/ui/index.js';
 import {
@@ -7,6 +7,7 @@ import {
   ShieldCheckIcon,
 } from '../../components/customer/CustomerIcons.jsx';
 import useIdempotentMutation from '../../hooks/useIdempotentMutation.js';
+import { captureIdentity, isSameIdentity } from '../../lib/api.js';
 import { createRental } from '../../services/rentalsApi.js';
 import {
   formatMoneyDisplay,
@@ -32,6 +33,7 @@ export default function ReserveVehicleModal({
 }) {
   const navigate = useNavigate();
   const toast = useToast();
+  const identityRef = useRef(captureIdentity());
 
   const { execute, loading, error } = useIdempotentMutation(
     ({ payload, idempotencyKey }) => createRental(payload, idempotencyKey)
@@ -49,10 +51,11 @@ export default function ReserveVehicleModal({
       ? String(station.id)
       : '';
 
-  const errorDetails = error ? describeReservationError(error) : null;
+  const errorDetails = error && isSameIdentity(identityRef.current) ? describeReservationError(error) : null;
 
   const handleConfirm = async () => {
     if (!vehicle?.id || !pickupStationId) return;
+    if (!isSameIdentity(identityRef.current)) { toast.error('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return; }
     try {
       const payload = buildCreateRentalPayload({
         vehicleId: vehicle.id,
@@ -63,6 +66,7 @@ export default function ReserveVehicleModal({
         payload
       );
       const createdRental = res?.data;
+      if (!isSameIdentity(identityRef.current)) { toast.error('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return; }
       toast.success('Đã giữ xe thành công! Bạn có 30 phút để đến trạm nhận xe.');
       onReserved?.(createdRental);
       onClose?.();
@@ -72,6 +76,7 @@ export default function ReserveVehicleModal({
         navigate('/rentals');
       }
     } catch {
+      if (!isSameIdentity(identityRef.current)) toast.error('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.');
       // Lỗi đã được lưu trong hook useIdempotentMutation để hiển thị hướng dẫn xử lý.
     }
   };

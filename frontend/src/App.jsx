@@ -1,166 +1,156 @@
-import React, { Suspense, lazy } from 'react';
-import { Route, Routes } from 'react-router-dom';
-import { GuestOnlyRoute, RequireRole } from './integrations/authBridge.jsx';
-import { LoadingState } from './components/ui/index.js';
-import AdminLayout from './layouts/AdminLayout.jsx';
-import { AuthProvider as PortalAuthProvider } from './lib/auth.jsx';
-import CustomerGuard from './features/customer/CustomerGuard.jsx';
-import PortalLayout from './features/customer/CustomerLayout.jsx';
-import ForbiddenPage from './features/auth/ForbiddenPage.jsx';
-import NotFoundPage from './features/auth/NotFoundPage.jsx';
+import React, { lazy, Suspense } from 'react';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { AuthProvider, isCustomer, isStaffOrManager } from './lib/auth.jsx';
+import { ThemeProvider } from './lib/theme.jsx';
+import NoticeToast from './lib/NoticeToast.jsx';
+import RoleGuard, { SessionSkeleton } from './lib/RoleGuard.jsx';
+import StatusPage from './lib/StatusPage.jsx';
+import LandingPage from './features/landing/LandingPage.jsx';
+import AuthModal from './features/landing/AuthModal.jsx';
+import { CustomerShellSkeleton } from './features/customer/CustomerShellSkeleton.jsx';
 
+// Route-split surfaces: customer, map and admin load (JS + their CSS) only
+// on their routes. Landing + auth modal stay eager — every route's guard
+// can open the modal, and the landing is the entry route.
+const CustomerLayout = lazy(() => import('./features/customer/CustomerLayout.jsx'));
+const CustomerOverview = lazy(() => import('./features/customer/OverviewPage.jsx').then((m) => ({ default: m.CustomerOverview })));
+const ProfilePage = lazy(() => import('./features/customer/ProfilePage.jsx'));
+const RentalsPage = lazy(() => import('./features/customer/RentalsPage.jsx'));
+const WalletPage = lazy(() => import('./features/customer/WalletPage.jsx'));
+const HistoryPage = lazy(() => import('./features/customer/HistoryPage.jsx'));
+const SupportPage = lazy(() => import('./features/customer/SupportPage.jsx'));
+const StationMapPage = lazy(() => import('./features/customer/StationMapPage.jsx'));
+const StationExplorerPage = lazy(() => import('./features/map/StationExplorerPage.jsx'));
 const LoginPage = lazy(() => import('./features/auth/LoginPage.jsx'));
 const RegisterPage = lazy(() => import('./features/auth/RegisterPage.jsx'));
+const AdminLayout = lazy(() => import('./layouts/AdminLayout.jsx'));
+const AdminDashboard = lazy(() => import('./features/admin/AdminDashboard.jsx'));
+const RevenueReportPage = lazy(() => import('./features/analytics/RevenueReportPage.jsx'));
+const OperationalAnalyticsPage = lazy(() => import('./features/analytics/OperationalAnalyticsPage.jsx'));
+const AdminVehicleList = lazy(() => import('./features/admin/AdminVehicleList.jsx'));
+const VehicleDetailPage = lazy(() => import('./features/vehicles/VehicleDetailPage.jsx'));
+const AdminStationList = lazy(() => import('./features/admin/AdminStationList.jsx'));
+const AdminPriceList = lazy(() => import('./features/prices/AdminPriceList.jsx'));
+const AdminRentalList = lazy(() => import('./features/rentals/AdminRentalList.jsx'));
+const RentalDetailPage = lazy(() => import('./features/rentals/RentalDetailPage.jsx'));
+const AdminCheckInList = lazy(() => import('./features/checkins/AdminCheckInList.jsx'));
+const AdminTicketList = lazy(() => import('./features/tickets/AdminTicketList.jsx'));
+const TicketDetailPage = lazy(() => import('./features/tickets/TicketDetailPage.jsx'));
+const AdminMaintenanceList = lazy(() => import('./features/maintenance/AdminMaintenanceList.jsx'));
+const AdminIncidentList = lazy(() => import('./features/incidents/AdminIncidentList.jsx'));
+const IncidentDetailPage = lazy(() => import('./features/incidents/IncidentDetailPage.jsx'));
+const AdminUserList = lazy(() => import('./features/users/AdminUserList.jsx'));
+const UserDetailPage = lazy(() => import('./features/users/UserDetailPage.jsx'));
+const AdminTopupList = lazy(() => import('./features/topups/AdminTopupList.jsx'));
+const AdminDocumentVerifyPage = lazy(() => import('./features/documents/AdminDocumentVerifyPage.jsx'));
+const AdminPromotionList = lazy(() => import('./features/promotions/AdminPromotionList.jsx'));
 
-// Khu vực khách hàng (#15, PR #44): landing + /app portal + TNGo map dung lib/auth rieng.
-// Cac trang customer phia develop (#41/#42) van con trong repo nhung khong con duoc route toi.
-const LandingPage = lazy(() => import('./features/landing/LandingPage.jsx'));
-const StationExplorerPage = lazy(() => import('./features/map/StationExplorerPage.jsx'));
-const PortalOverviewPage = lazy(() => import('./features/customer/CustomerPages.jsx').then((m) => ({ default: m.CustomerOverview })));
-const PortalRentalsPage = lazy(() => import('./features/customer/RentalsPage.jsx'));
-const PortalWalletPage = lazy(() => import('./features/customer/WalletPage.jsx'));
-const PortalHistoryPage = lazy(() => import('./features/customer/HistoryPage.jsx'));
-const PortalProfilePage = lazy(() => import('./features/customer/ProfilePage.jsx'));
-const PortalSupportPage = lazy(() => import('./features/customer/SupportPage.jsx'));
-
-// Tách bundle theo từng màn hình khu vực vận hành (#16 — giữ nguyên toàn bộ route).
-const AdminDashboard = lazy(() => import('./features/admin/AdminDashboard'));
-const RevenueReportPage = lazy(() => import('./features/analytics/RevenueReportPage'));
-const OperationalAnalyticsPage = lazy(() => import('./features/analytics/OperationalAnalyticsPage'));
-const AdminVehicleList = lazy(() => import('./features/vehicles/AdminVehicleList'));
-const VehicleDetailPage = lazy(() => import('./features/vehicles/VehicleDetailPage'));
-const AdminStationList = lazy(() => import('./features/stations/AdminStationList'));
-const AdminPriceList = lazy(() => import('./features/prices/AdminPriceList'));
-const AdminUserList = lazy(() => import('./features/users/AdminUserList'));
-const UserDetailPage = lazy(() => import('./features/users/UserDetailPage'));
-const AdminTopupList = lazy(() => import('./features/topups/AdminTopupList'));
-const AdminDocumentVerifyPage = lazy(() => import('./features/documents/AdminDocumentVerifyPage'));
-const AdminPromotionList = lazy(() => import('./features/promotions/AdminPromotionList'));
-const AdminRentalList = lazy(() => import('./features/rentals/AdminRentalList'));
-const RentalDetailPage = lazy(() => import('./features/rentals/RentalDetailPage'));
-const AdminCheckInList = lazy(() => import('./features/checkins/AdminCheckInList'));
-const AdminTicketList = lazy(() => import('./features/tickets/AdminTicketList'));
-const TicketDetailPage = lazy(() => import('./features/tickets/TicketDetailPage'));
-const AdminMaintenanceList = lazy(() => import('./features/maintenance/AdminMaintenanceList'));
-const AdminIncidentList = lazy(() => import('./features/incidents/AdminIncidentList'));
-const IncidentDetailPage = lazy(() => import('./features/incidents/IncidentDetailPage'));
+// Develop gated /admin/promotions to MANAGER only (RequireRole); the single
+// lib/ RoleGuard takes a predicate instead. Top-level so the guard's effect
+// dependency stays stable across renders.
+const isManager = (user) => user?.role === 'MANAGER';
 
 function LazyRoute({ children }) {
-  return <Suspense fallback={<LoadingState message="Đang tải màn hình..." />}>{children}</Suspense>;
+  return <Suspense fallback={<SessionSkeleton label="Đang tải trang…" />}>{children}</Suspense>;
 }
 
-export default function App() {
+const NOT_FOUND = <StatusPage code="404" title="Không tìm thấy trang" text="Đường dẫn bạn truy cập không tồn tại hoặc đã được di chuyển." />;
+
+function App() {
   return (
-    <Routes>
-      {/* Trang xác thực công khai */}
-      <Route
-        path="/login"
-        element={
-          <GuestOnlyRoute>
-            <LazyRoute>
-              <LoginPage />
-            </LazyRoute>
-          </GuestOnlyRoute>
-        }
-      />
-      <Route
-        path="/register"
-        element={
-          <GuestOnlyRoute>
-            <LazyRoute>
-              <RegisterPage />
-            </LazyRoute>
-          </GuestOnlyRoute>
-        }
-      />
+    <BrowserRouter>
+      <ThemeProvider>
+        <AuthProvider>
+          <Routes>
+            <Route path="/" element={<LandingPage />} />
+            <Route path="/login" element={<LazyRoute><LoginPage /></LazyRoute>} />
+            <Route path="/register" element={<LazyRoute><RegisterPage /></LazyRoute>} />
+            <Route path="/map" element={<LazyRoute><StationExplorerPage /></LazyRoute>} />
 
-      {/* Trang thông báo quyền truy cập & đường dẫn */}
-      <Route path="/403" element={<ForbiddenPage />} />
-      <Route path="/404" element={<NotFoundPage />} />
+            <Route path="/app" element={(
+              <RoleGuard
+                allow={isCustomer}
+                forbiddenMessage="Tài khoản của bạn không có quyền truy cập khu vực khách hàng."
+                anonymousAction="login"
+                loginMessage="Vui lòng đăng nhập tài khoản CUSTOMER để tiếp tục vào khu vực này."
+                loginSuccess="Đăng nhập thành công. Đang đưa bạn vào trang đã yêu cầu."
+                returnToPrefix="/app"
+                restoringFallback={<CustomerShellSkeleton />}
+              ><LazyRoute><CustomerLayout /></LazyRoute></RoleGuard>
+            )}>
+              <Route index element={<LazyRoute><CustomerOverview /></LazyRoute>} />
+              <Route path="overview" element={<Navigate to="/app" replace />} />
+              <Route path="rentals" element={<LazyRoute><RentalsPage /></LazyRoute>} />
+              <Route path="rental" element={<Navigate to="/app/rentals" replace />} />
+              <Route path="ride" element={<Navigate to="/app/rentals" replace />} />
+              <Route path="wallet" element={<LazyRoute><WalletPage /></LazyRoute>} />
+              <Route path="history" element={<LazyRoute><HistoryPage /></LazyRoute>} />
+              <Route path="profile" element={<LazyRoute><ProfilePage /></LazyRoute>} />
+              <Route path="map" element={<LazyRoute><StationMapPage /></LazyRoute>} />
+              <Route path="support" element={<LazyRoute><SupportPage /></LazyRoute>} />
+              <Route path="*" element={NOT_FOUND} />
+            </Route>
 
-      {/* Khu vực khách hàng (#15, PR #44): landing cong khai, ban do TNGo va cong /app/*.
-    Cac route nay dung PortalAuthProvider (lib/auth) rieng, khong dung authBridge phia tren. */}
-      <Route
-        path="/"
-        element={
-          <PortalAuthProvider>
-            <LazyRoute>
-              <LandingPage />
-            </LazyRoute>
-          </PortalAuthProvider>
-        }
-      />
-      <Route
-        path="/map"
-        element={
-          <PortalAuthProvider>
-            <LazyRoute>
-              <StationExplorerPage />
-            </LazyRoute>
-          </PortalAuthProvider>
-        }
-      />
-      <Route
-        path="/app"
-        element={
-          <PortalAuthProvider>
-            <CustomerGuard>
-              <PortalLayout />
-            </CustomerGuard>
-          </PortalAuthProvider>
-        }
-      >
-        <Route index element={<LazyRoute><PortalOverviewPage /></LazyRoute>} />
-        <Route path="rentals" element={<LazyRoute><PortalRentalsPage /></LazyRoute>} />
-        <Route path="wallet" element={<LazyRoute><PortalWalletPage /></LazyRoute>} />
-        <Route path="history" element={<LazyRoute><PortalHistoryPage /></LazyRoute>} />
-        <Route path="profile" element={<LazyRoute><PortalProfilePage /></LazyRoute>} />
-        <Route path="map" element={<LazyRoute><StationExplorerPage /></LazyRoute>} />
-        <Route path="support" element={<LazyRoute><PortalSupportPage /></LazyRoute>} />
-      </Route>
+            <Route path="/admin" element={(
+              <RoleGuard
+                allow={isStaffOrManager}
+                forbiddenMessage="Tài khoản của bạn không có quyền truy cập khu vực quản trị."
+                anonymousAction="login"
+                loginMessage="Vui lòng đăng nhập tài khoản STAFF/MANAGER để tiếp tục vào khu vực quản trị."
+                loginSuccess="Đăng nhập thành công. Đang đưa bạn vào trang quản trị đã yêu cầu."
+                returnToPrefix="/admin"
+                forbiddenTo="/admin/403"
+                restoringFallback={<SessionSkeleton label="Đang tải trang…" />}
+              ><LazyRoute><AdminLayout /></LazyRoute></RoleGuard>
+            )}>
+              <Route index element={<LazyRoute><AdminDashboard /></LazyRoute>} />
+              <Route path="reports" element={<LazyRoute><RevenueReportPage /></LazyRoute>} />
+              <Route path="reports/operations" element={<LazyRoute><OperationalAnalyticsPage /></LazyRoute>} />
+              <Route path="vehicles" element={<LazyRoute><AdminVehicleList /></LazyRoute>} />
+              <Route path="vehicles/:vehicleId" element={<LazyRoute><VehicleDetailPage /></LazyRoute>} />
+              <Route path="stations" element={<LazyRoute><AdminStationList /></LazyRoute>} />
+              <Route path="prices" element={<LazyRoute><AdminPriceList /></LazyRoute>} />
+              <Route path="rentals" element={<LazyRoute><AdminRentalList /></LazyRoute>} />
+              <Route path="rentals/:rentalId" element={<LazyRoute><RentalDetailPage /></LazyRoute>} />
+              <Route path="check-ins" element={<LazyRoute><AdminCheckInList /></LazyRoute>} />
+              <Route path="tickets" element={<LazyRoute><AdminTicketList /></LazyRoute>} />
+              <Route path="tickets/:ticketId" element={<LazyRoute><TicketDetailPage /></LazyRoute>} />
+              <Route path="maintenance" element={<LazyRoute><AdminMaintenanceList /></LazyRoute>} />
+              <Route path="incidents" element={<LazyRoute><AdminIncidentList /></LazyRoute>} />
+              <Route path="incidents/:incidentId" element={<LazyRoute><IncidentDetailPage /></LazyRoute>} />
+              <Route path="users" element={<LazyRoute><AdminUserList /></LazyRoute>} />
+              <Route path="users/:userId" element={<LazyRoute><UserDetailPage /></LazyRoute>} />
+              <Route path="topups" element={<LazyRoute><AdminTopupList /></LazyRoute>} />
+              <Route path="documents" element={<LazyRoute><AdminDocumentVerifyPage /></LazyRoute>} />
+              <Route path="promotions" element={(
+                <RoleGuard
+                  allow={isManager}
+                  forbiddenMessage="Tài khoản của bạn không có quyền truy cập khu vực quản trị."
+                  anonymousAction="login"
+                  loginMessage="Vui lòng đăng nhập tài khoản MANAGER để tiếp tục vào khu vực này."
+                  loginSuccess="Đăng nhập thành công. Đang đưa bạn vào trang quản trị đã yêu cầu."
+                  returnToPrefix="/admin"
+                  forbiddenTo="/admin/403"
+                  restoringFallback={<SessionSkeleton label="Đang tải trang…" />}
+                ><LazyRoute><AdminPromotionList /></LazyRoute></RoleGuard>
+              )} />
+              <Route path="*" element={NOT_FOUND} />
+            </Route>
 
-      {/* Khu vực vận hành STAFF/MANAGER (#16 — giữ nguyên toàn bộ cấu trúc định tuyến) */}
-      <Route
-        path="/admin"
-        element={
-          <RequireRole allowedRoles={['STAFF', 'MANAGER']}>
-            <AdminLayout />
-          </RequireRole>
-        }
-      >
-        <Route index element={<LazyRoute><AdminDashboard /></LazyRoute>} />
-        <Route path="reports" element={<LazyRoute><RevenueReportPage /></LazyRoute>} />
-        <Route path="reports/operations" element={<LazyRoute><OperationalAnalyticsPage /></LazyRoute>} />
-        <Route path="vehicles" element={<LazyRoute><AdminVehicleList /></LazyRoute>} />
-        <Route path="vehicles/:vehicleId" element={<LazyRoute><VehicleDetailPage /></LazyRoute>} />
-        <Route path="stations" element={<LazyRoute><AdminStationList /></LazyRoute>} />
-        <Route path="prices" element={<LazyRoute><AdminPriceList /></LazyRoute>} />
-        <Route path="rentals" element={<LazyRoute><AdminRentalList /></LazyRoute>} />
-        <Route path="rentals/:rentalId" element={<LazyRoute><RentalDetailPage /></LazyRoute>} />
-        <Route path="check-ins" element={<LazyRoute><AdminCheckInList /></LazyRoute>} />
-        <Route path="tickets" element={<LazyRoute><AdminTicketList /></LazyRoute>} />
-        <Route path="tickets/:ticketId" element={<LazyRoute><TicketDetailPage /></LazyRoute>} />
-        <Route path="maintenance" element={<LazyRoute><AdminMaintenanceList /></LazyRoute>} />
-        <Route path="incidents" element={<LazyRoute><AdminIncidentList /></LazyRoute>} />
-        <Route path="incidents/:incidentId" element={<LazyRoute><IncidentDetailPage /></LazyRoute>} />
-        <Route path="users" element={<LazyRoute><AdminUserList /></LazyRoute>} />
-        <Route path="users/:userId" element={<LazyRoute><UserDetailPage /></LazyRoute>} />
-        <Route path="topups" element={<LazyRoute><AdminTopupList /></LazyRoute>} />
-        <Route path="documents" element={<LazyRoute><AdminDocumentVerifyPage /></LazyRoute>} />
-        <Route
-          path="promotions"
-          element={
-            <RequireRole allowedRoles={['MANAGER']}>
-              <LazyRoute>
-                <AdminPromotionList />
-              </LazyRoute>
-            </RequireRole>
-          }
-        />
-        <Route path="*" element={<NotFoundPage />} />
-      </Route>
-
-      <Route path="*" element={<NotFoundPage />} />
-    </Routes>
+            {/* 403 pages live OUTSIDE the guards: a forbidden user must be able
+                to render them (inside the guarded subtree the guard returns
+                null and the page would be blank). */}
+            <Route path="/admin/403" element={<StatusPage code="403" title="Không có quyền truy cập" text="Tài khoản của bạn không đủ quyền để mở khu vực quản trị của EVRide." />} />
+            <Route path="/403" element={<StatusPage code="403" title="Không có quyền truy cập" text="Tài khoản của bạn không đủ quyền để mở khu vực khách hàng của EVRide." />} />
+            <Route path="/404" element={NOT_FOUND} />
+            <Route path="*" element={NOT_FOUND} />
+          </Routes>
+          <AuthModal />
+          <NoticeToast />
+        </AuthProvider>
+      </ThemeProvider>
+    </BrowserRouter>
   );
 }
+
+export default App;

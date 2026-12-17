@@ -10,15 +10,15 @@ import {
 } from '../../components/ui';
 import useApiQuery from '../../hooks/useApiQuery';
 import useDebouncedValue from '../../hooks/useDebouncedValue';
-import { useAuth } from '../../integrations/authBridge';
+import { useAuth } from '../../lib/auth.jsx';
 import { listUsers } from '../../services/accountsApi';
 import { formatDateTimeVN } from '../../utils/format';
 import StaffCreateModal from './StaffCreateModal';
 import UserEditModal from './UserEditModal';
 
 export default function AdminUserList() {
-  const { hasRole } = useAuth();
-  const isManager = hasRole('MANAGER');
+  const { user } = useAuth();
+  const isManager = user?.role === 'MANAGER';
 
   const [role, setRole] = useState('');
   const [status, setStatus] = useState('');

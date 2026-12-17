@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Button, Modal, TextField, TextareaField, useToast } from '../../components/ui';
 import { createTicket } from '../../services/operationsApi';
+import { captureIdentity, isSameIdentity } from '../../lib/api.js';
 import { getApiErrorMessage } from '../../utils/errorMessages';
 import { isPositiveIdString, mapApiFieldErrors } from '../../utils/validation';
 
@@ -29,11 +30,16 @@ export default function TicketCreateModal({ initialRentalId = '', onClose, onSuc
     setSubmitting(true);
     setFieldErrors({});
     setFormError('');
+    const identity = captureIdentity();
     try {
       const res = await createTicket(rentalId.trim(), {
         title: title.trim(),
         description: description.trim(),
       });
+      if (!isSameIdentity(identity)) {
+        setFormError('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.');
+        return;
+      }
       toast.success(`Đã tạo ticket hỗ trợ #${res.data.id}.`);
       onSuccess(res.data);
     } catch (err) {

@@ -18,11 +18,7 @@ import {
   Tabs,
   useToast,
 } from '../../components/ui/index.js';
-import {
-  ArrowRightIcon,
-  RefreshIcon,
-  TagIcon,
-} from '../../components/customer/CustomerIcons.jsx';
+import { Icon, TagIcon } from '../../lib/icons.jsx';
 import { formatDateTimeVN } from '../../utils/format.js';
 import { getApiErrorMessage } from '../../utils/errorMessages.js';
 import { applyFilterPatch, getSystemTotalFromMeta } from '../../utils/fleetDisplay.js';
@@ -151,12 +147,12 @@ export default function CustomerPromotionsPage() {
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <Button size="sm" variant="secondary" onClick={handleRefreshAll}>
-            <RefreshIcon size={15} />
+            <Icon name="refresh" size={15} />
             <span>Làm mới</span>
           </Button>
           <Link to="/rentals" className="btn btn-sm btn-primary">
             <span>Chuyến của tôi</span>
-            <ArrowRightIcon size={15} />
+            <Icon name="arrowRight" size={15} />
           </Link>
         </div>
       </div>

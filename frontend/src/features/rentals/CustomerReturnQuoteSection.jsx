@@ -4,6 +4,7 @@ import useApiQuery from '../../hooks/useApiQuery.js';
 import useDebouncedValue from '../../hooks/useDebouncedValue.js';
 import { listStations } from '../../services/fleetApi.js';
 import { createReturnQuote } from '../../services/rentalsApi.js';
+import { captureIdentity, isSameIdentity } from '../../lib/api.js';
 import { listMyPromotions } from '../../services/walletsApi.js';
 import {
   Button,
@@ -137,6 +138,7 @@ export default function CustomerReturnQuoteSection({ rental }) {
     }
 
     const version = ++quoteRequestVersion.current;
+    const identity = captureIdentity();
     setQuoteData(null);
     setSelectedStationId(stationIdToUse);
     setQuoteLoading(true);
@@ -150,10 +152,11 @@ export default function CustomerReturnQuoteSection({ rental }) {
       }
       const res = await createReturnQuote(rental.id, payload);
       if (version !== quoteRequestVersion.current) return;
+      if (!isSameIdentity(identity)) { setQuoteError('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return; }
       setQuoteData(res?.data || null);
       setQuoteTick(0);
     } catch (err) {
-      if (version === quoteRequestVersion.current) setQuoteError(getApiErrorMessage(err));
+      if (version === quoteRequestVersion.current) setQuoteError(isSameIdentity(identity) ? getApiErrorMessage(err) : 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.');
     } finally {
       if (version === quoteRequestVersion.current) setQuoteLoading(false);
     }

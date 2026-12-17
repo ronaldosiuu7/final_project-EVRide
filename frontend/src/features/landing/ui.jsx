@@ -1,67 +1,17 @@
-import React, { useEffect, useState } from 'react';
-import { Icon } from '../../lib/icons.jsx';
+import React from 'react';
+import { AsyncSection, EmptyState, Skeleton } from '../../lib/primitives.jsx';
 
-export function Photo({ src, alt = '', className = '', ratio, priority = false, children }) {
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => { setFailed(false); }, [src]);
-
+// Dual-layer rolling label for primary CTAs. Visual only (aria-hidden):
+// the parent control must carry the real name via aria-label.
+export function RollingText({ text }) {
   return (
-    <div className={`photo ${className}`} style={ratio ? { aspectRatio: ratio } : undefined}>
-      {src && !failed && (
-        <img
-          src={src}
-          alt={alt}
-          width="1200"
-          height="900"
-          loading={priority ? 'eager' : 'lazy'}
-          fetchpriority={priority ? 'high' : undefined}
-          decoding="async"
-          onError={() => setFailed(true)}
-        />
-      )}
-      {children}
-    </div>
+    <span className="cta-roll" aria-hidden="true">
+      <span className="cta-roll-track">
+        <span className="cta-layer">{text}</span>
+        <span className="cta-layer">{text}</span>
+      </span>
+    </span>
   );
-}
-
-export function Skeleton({ count = 3, className = '' }) {
-  return (
-    <div className={`skeleton-grid ${className}`} aria-hidden="true">
-      {Array.from({ length: count }, (_, index) => (
-        <div className="skeleton-card" key={index}>
-          <div className="skeleton-media shimmer" />
-          <div className="skeleton-line shimmer" />
-          <div className="skeleton-line short shimmer" />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-export function ErrorState({ error, onRetry }) {
-  return (
-    <div className="state-block" role="alert">
-      <span className="state-icon state-icon-error"><Icon name="alert" size={22} /></span>
-      <p className="state-title">Không tải được dữ liệu</p>
-      <p className="state-text">{error?.message || 'Vui lòng kiểm tra kết nối và thử lại.'}</p>
-      {onRetry && <button className="btn btn-ghost btn-sm" type="button" onClick={onRetry}><Icon name="refresh" size={16} /> Thử lại</button>}
-    </div>
-  );
-}
-
-export function EmptyState({ title = 'Chưa có dữ liệu', text }) {
-  return (
-    <div className="state-block">
-      <span className="state-icon"><Icon name="search" size={22} /></span>
-      <p className="state-title">{title}</p>
-      {text && <p className="state-text">{text}</p>}
-    </div>
-  );
-}
-
-export function StatusBadge({ tone = 'success', children }) {
-  return <span className={`badge badge-${tone}`}>{children}</span>;
 }
 
 export function SectionHeading({ id, title, description, action }) {
@@ -71,5 +21,21 @@ export function SectionHeading({ id, title, description, action }) {
       {description && <p>{description}</p>}
       {action && <div className="section-action">{action}</div>}
     </div>
+  );
+}
+
+// Presentation-only shell for the landing catalog sections: heading plus
+// the shared async state around a caller-built grid. Fetches nothing and
+// owns no copy — each section passes its own heading, empty state and cards.
+export function CatalogSection({ className, label, id, title, description, action, query, onRetry, emptyTitle, emptyText, children }) {
+  return (
+    <section className={className} aria-label={label}>
+      <div className="container">
+        <SectionHeading id={id} title={title} description={description} action={action} />
+        <AsyncSection query={query} onRetry={onRetry} skeleton={<Skeleton count={3} />} empty={<EmptyState title={emptyTitle} text={emptyText} />}>
+          {children}
+        </AsyncSection>
+      </div>
+    </section>
   );
 }

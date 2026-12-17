@@ -13,7 +13,8 @@ import {
 } from '../../components/ui';
 import useApiQuery from '../../hooks/useApiQuery';
 import useIdempotentMutation from '../../hooks/useIdempotentMutation';
-import { useAuth } from '../../integrations/authBridge';
+import { useAuth } from '../../lib/auth.jsx';
+import { captureIdentity, isSameIdentity } from '../../lib/api.js';
 import { uploadEvidenceFile, validateEvidenceFile } from '../../integrations/fileBridge';
 import { getUser, listActiveEmployees } from '../../services/accountsApi';
 import {
@@ -27,6 +28,21 @@ import { buildIdMap, getReportSourceLabel, getUserDisplay } from '../../utils/en
 import { getApiErrorMessage } from '../../utils/errorMessages';
 import { formatDateTimeVN } from '../../utils/format';
 import { isPositiveIdString } from '../../utils/validation';
+
+const SESSION_CHANGED_MESSAGE = 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.';
+// Loads: capture identity at fetcher start; a switch mid-flight turns the
+// result (and any stale error) into the session-changed error so
+// useApiQuery never applies the previous account's data.
+const withSessionGuard = (load) => async (...args) => {
+  const identity = captureIdentity();
+  try {
+    const result = await load(...args);
+    if (!isSameIdentity(identity)) throw new Error(SESSION_CHANGED_MESSAGE);
+    return result;
+  } catch (err) {
+    throw isSameIdentity(identity) ? err : new Error(SESSION_CHANGED_MESSAGE);
+  }
+};
 
 const NEXT_STATUS = {
   OPEN: 'IN_PROGRESS',
@@ -42,12 +58,12 @@ export default function TicketDetailPage() {
   const validTicketId = isPositiveIdString(ticketId);
 
   const ticketQuery = useApiQuery(
-    ({ signal }) => getTicket(ticketId, { signal }),
+    withSessionGuard(({ signal }) => getTicket(ticketId, { signal })),
     [ticketId],
     { enabled: validTicketId }
   );
   const employeesQuery = useApiQuery(
-    ({ signal }) => listActiveEmployees({ signal }),
+    withSessionGuard(({ signal }) => listActiveEmployees({ signal })),
     [],
     { enabled: validTicketId }
   );
@@ -57,12 +73,12 @@ export default function TicketDetailPage() {
   const ticketCreatorId = ticketQuery.data?.created_by;
 
   const rentalQuery = useApiQuery(
-    ({ signal }) => getRental(ticketRentalId, { signal }),
+    withSessionGuard(({ signal }) => getRental(ticketRentalId, { signal })),
     [ticketRentalId],
     { enabled: Boolean(validTicketId && ticketRentalId) }
   );
   const creatorQuery = useApiQuery(
-    ({ signal }) => getUser(ticketCreatorId, { signal }),
+    withSessionGuard(({ signal }) => getUser(ticketCreatorId, { signal })),
     [ticketCreatorId],
     {
       enabled: Boolean(
@@ -71,7 +87,7 @@ export default function TicketDetailPage() {
     }
   );
   const attachmentsQuery = useApiQuery(
-    ({ signal }) => listTicketAttachments(ticketId, { page: 1, page_size: 50 }, { signal }),
+    withSessionGuard(({ signal }) => listTicketAttachments(ticketId, { page: 1, page_size: 50 }, { signal })),
     [ticketId],
     { enabled: validTicketId }
   );
@@ -132,15 +148,17 @@ export default function TicketDetailPage() {
   const isSystemAlert = ticket.check_cycle !== null && ticket.check_cycle !== undefined;
 
   const submitPatch = async (payload) => {
+    const identity = captureIdentity();
     setConfirmAction(null);
     setUpdating(true);
     setUpdateError('');
     try {
       await updateTicket(ticket.id, payload);
+      if (!isSameIdentity(identity)) { setUpdateError(SESSION_CHANGED_MESSAGE); return; }
       toast.success(`Đã cập nhật yêu cầu hỗ trợ #${ticket.id}.`);
       ticketQuery.reload();
     } catch (err) {
-      setUpdateError(getApiErrorMessage(err));
+      setUpdateError(isSameIdentity(identity) ? getApiErrorMessage(err) : SESSION_CHANGED_MESSAGE);
     } finally {
       setUpdating(false);
     }
@@ -148,6 +166,7 @@ export default function TicketDetailPage() {
 
   const handleUploadEvidence = async (event) => {
     event.preventDefault();
+    const identity = captureIdentity();
     const validationErr = validateEvidenceFile(selectedFile);
     if (validationErr) {
       setUploadError(validationErr);
@@ -157,15 +176,18 @@ export default function TicketDetailPage() {
     setUploadError('');
     try {
       const uploaded = await uploadEvidenceFile(selectedFile);
+      // Checkpoint between steps: attach must never fire for a new account.
+      if (!isSameIdentity(identity)) { setUploadError(SESSION_CHANGED_MESSAGE); return; }
       await attachMutation.execute(`attach_ticket_${ticket.id}_${uploaded.file_id}`, {
         file_id: uploaded.file_id,
       });
+      if (!isSameIdentity(identity)) { setUploadError(SESSION_CHANGED_MESSAGE); return; }
       toast.success(`Đã tải lên và gắn ảnh bằng chứng #${uploaded.file_id} vào yêu cầu hỗ trợ.`);
       setSelectedFile(null);
       setFileInputKey((k) => k + 1);
       attachmentsQuery.reload();
     } catch (err) {
-      setUploadError(getApiErrorMessage(err));
+      setUploadError(isSameIdentity(identity) ? getApiErrorMessage(err) : SESSION_CHANGED_MESSAGE);
     } finally {
       setUploading(false);
     }

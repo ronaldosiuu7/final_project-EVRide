@@ -1,25 +1,60 @@
-/* EVRide shared design tokens + utilities.
-   Scoped to the app surfaces only — never :root, so /admin is untouched. */.landing, .overlay, .customer-app, .ev-map, .ev-explorer {
-  --bg: #FAF9F6;
+/* EVRide shared design tokens + surface typography. Component
+   primitives live in primitives.css; feature rules in their chunks.
+   Scoped to the app surfaces only — never :root. /admin receives the
+   variables only (font/typography remain owned by admin.css). */
+
+.landing, .overlay, .customer-app, .ev-map, .ev-explorer, .admin-container, .toast, .status-page, .route-loading {
+  /* Palette synced to the landing hero artwork: deep navy ink, forest
+     greens from the scooters/meadow, electric lime accent, pale grass tints. */
+  --bg: #F7FAF4;
   --surface: #FFFFFF;
-  --surface-2: #F8FAFC;
-  --surface-3: #F1F5F9;
-  --ink: #0F172A;
-  --ink-soft: #334155;
-  --muted: #475569;
-  --faint: #64748B;
-  --line: #E2E8F0;
-  --line-soft: #EEF2F6;
-  --primary: #0F766E;
-  --primary-dark: #115E59;
-  --primary-mid: #14B8A6;
-  --primary-soft: #ECFDF5;
-  --accent: #C2410C;
-  --accent-bright: #F97316;
-  --accent-soft: #FFF7ED;
-  --success: #047857;
+  --surface-2: #F1F6EE;
+  --surface-3: #E7F0E2;
+  --ink: #0B2436;
+  --ink-soft: #2C4A57;
+  --muted: #4E6B74;
+  --faint: #46626E;
+  --line: #DCE8DE;
+  --line-soft: #EDF3EC;
+  --line-input: #7B9388;
+  --line-btn: #7B9388;
+  --primary: #175C2E;
+  --primary-dark: #0D3524;
+  --primary-hover: #0D3524;
+  --on-primary-hover: #FFFFFF;
+  --primary-mid: #639B06;
+  --primary-soft: #EDF6E0;
+  --accent: #D97706;
+  --accent-ink: #92400E;
+  --focus-ring: rgba(23, 92, 46, .20);
+  --success: #15803D;
   --warning: #B45309;
   --danger: #B91C1C;
+  /* Semantic aliases + theme-aware foregrounds (dark values overridden below). */
+    --bg-glass: rgba(255, 255, 255, .92);
+  --text-primary: var(--ink);
+  --text-secondary: var(--ink-soft); --text-muted: var(--muted);
+  --accent-on-accent: #0D3524;
+  --on-primary: #FFFFFF;
+  --primary-soft-ink: #0D3524;
+  /* Electric lime kept constant across themes (brand mark, hero CTA pill);
+     --primary flips to this same lime only in dark mode — use this token
+     where the lime itself is the design intent. */
+  --brand-lime: #C5F063;
+  /* Sky sampled from the hero artwork; only shows behind/before the photo. */
+  --hero-sky: #2E7FC2;
+  --hero-scrim: linear-gradient(to bottom, rgba(10, 34, 58, .48) 0%, transparent 150px), linear-gradient(to top, rgba(10, 34, 58, .20) 0%, transparent 34%), linear-gradient(95deg, rgba(10, 34, 58, .68) 0%, rgba(10, 34, 58, .62) 40%, rgba(10, 34, 58, .45) 55%, rgba(10, 34, 58, .16) 70%, rgba(10, 34, 58, .04) 82%, transparent 100%);
+  --wipe-tile: #639B06;
+  --pin-high: #175C2E; --pin-medium: #B45309; --pin-low: #64748B;
+  --badge-success-bg: #E2F3CF; --badge-success-ink: #1E5B28;
+  --badge-warning-bg: #FEF3C7; --badge-warning-ink: #92400E;
+  --badge-danger-bg: #FEE2E2; --badge-danger-ink: #991B1B;
+  --badge-neutral-bg: #E2E8F0; --badge-neutral-ink: #334155;
+  --badge-accent-bg: #FDEBC8; --badge-accent-ink: #92400E;
+  --badge-info-bg: #DBEAFE; --badge-info-ink: #1E40AF;
+  --alert-bg: #FEF2F2; --alert-line: #FECACA; --alert-ink: #991B1B;
+  --alert-success-line: #CFE8AE;
+  --shimmer: rgba(255, 255, 255, .75);
   --shadow-1: 0 1px 2px rgba(15, 23, 42, .05);
   --shadow-2: 0 12px 32px -12px rgba(15, 23, 42, .18);
   --shadow-3: 0 28px 64px -24px rgba(15, 23, 42, .30);
@@ -34,184 +69,188 @@
   --header-h: 76px;
 }
 
-/* Legacy aliases so existing customer/map CSS keeps working without edits. */.customer-app {
-  --c-bg: var(--bg); --c-surface: var(--surface); --c-surface-2: var(--surface-2);
-  --c-ink: var(--ink); --c-muted: var(--muted); --c-faint: var(--faint);
-  --c-line: var(--line); --c-line-soft: var(--line-soft);
-  --c-primary: var(--primary); --c-primary-dark: var(--primary-dark);
-  --c-primary-soft: var(--primary-soft); --c-accent: var(--accent);
-  --c-shadow: var(--shadow-2); --c-ease: var(--ease-out);
-}
-.ev-explorer, .ev-map {
-  --ev-bg: var(--bg); --ev-surface: var(--surface); --ev-ink: var(--ink);
-  --ev-muted: var(--muted); --ev-line: var(--line); --ev-primary: var(--primary);
-  --ev-primary-soft: var(--primary-soft); --ev-accent: var(--accent); --ev-ease: var(--ease-out);
+/* Customer-surface tokens with no core equivalent. Everything else is a
+   core token defined above/below; consume those names directly. */
+.customer-app {
+  --c-sidebar: var(--surface);
+  --c-line-strong: #CFE8AE;
+  --c-on-dark: #E7F5C8;
 }
 
-.landing, .landing *, .overlay, .overlay *, .customer-app, .customer-app *, .ev-map, .ev-map * { box-sizing: border-box; }
+/* Dark theme: values only ever land on a real surface container.
+   `data-theme` on <html> is just the state hook set pre-paint by index.html;
+   colour-scheme/body paint are the approved minimal globals. */
+html[data-theme='dark'] { color-scheme: dark; }
+html[data-theme='dark'] body { background: #0B0F12; }
+[data-theme='dark'] .landing, [data-theme='dark'] .overlay,
+[data-theme='dark'] .customer-app, [data-theme='dark'] .ev-map,
+[data-theme='dark'] .ev-explorer, [data-theme='dark'] .admin-container,
+[data-theme='dark'] .toast, [data-theme='dark'] .status-page, [data-theme='dark'] .route-loading {
+  --bg: #0B0F12;
+  --surface: #12181D;
+  --surface-2: #171E24;
+  --surface-3: #1E272F;
+  --ink: #F3F6F8;
+  --ink-soft: #CBD5E1;
+  --muted: #98A4AE;
+  --faint: #8494A9;
+  --line: rgba(243, 246, 248, .12);
+  --line-soft: rgba(243, 246, 248, .07);
+  --line-input: rgba(243, 246, 248, .36);
+  --line-btn: rgba(243, 246, 248, .12);
 
-.landing, .overlay, .customer-app, .ev-explorer, .ev-map {
+  --primary: #C5F063;
+  --on-primary: #0B1408;
+  --primary-hover: #D5F786;
+  --on-primary-hover: #0B1408;
+  --primary-mid: #C5F063;
+  --primary-soft: rgba(197, 240, 99, .14);
+  --primary-soft-ink: #E6F9B8;
+  --accent-on-accent: #0B1408;
+
+  --accent: #FFB224; --accent-ink: #FFB224;
+  --focus-ring: rgba(197, 240, 99, .24);
+  --success: #7DD3A8; --warning: #FFB224; --danger: #FF9C9C;
+  --bg-glass: rgba(18, 24, 29, .82);
+  --hero-sky: #0B0F12;
+  --hero-scrim: linear-gradient(to bottom, rgba(11, 15, 18, .55) 0%, transparent 150px), linear-gradient(to top, rgba(11, 15, 18, .88) 0%, transparent 38%), linear-gradient(95deg, rgba(11, 15, 18, .72) 0%, rgba(11, 15, 18, .66) 40%, rgba(11, 15, 18, .48) 55%, rgba(11, 15, 18, .18) 70%, rgba(11, 15, 18, .05) 82%, transparent 100%);
+  --wipe-tile: #C5F063;
+  --pin-high: #4ADE80; --pin-medium: #FFB224; --pin-low: #94A3B8;
+  --badge-success-bg: rgba(125, 211, 168, .16); --badge-success-ink: #7DD3A8;
+  --badge-warning-bg: rgba(255, 178, 36, .16); --badge-warning-ink: #FFB224;
+  --badge-danger-bg: rgba(255, 156, 156, .14); --badge-danger-ink: #FFB4B4;
+  --badge-neutral-bg: rgba(243, 246, 248, .10); --badge-neutral-ink: #CBD5E1;
+  --badge-accent-bg: rgba(255, 178, 36, .16); --badge-accent-ink: #FFB224;
+  --badge-info-bg: rgba(125, 211, 252, .16); --badge-info-ink: #7DD3FC;
+  --alert-bg: rgba(255, 156, 156, .12); --alert-line: rgba(255, 156, 156, .35); --alert-ink: #FFB4B4;
+  --alert-success-line: rgba(197, 240, 99, .4);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .35);
+  --shadow-2: 0 12px 32px -12px rgba(0, 0, 0, .5);
+  --shadow-3: 0 28px 64px -24px rgba(0, 0, 0, .65);
+  --shimmer: rgba(255, 255, 255, .14);
+}
+
+[data-theme='dark'] .customer-app {
+  --c-line-strong: rgba(197, 240, 99, .45);
+  --c-sidebar: #0B0F12;
+  --c-on-dark: #E7F5C8;
+  /* Ported --cust-* neutrals (light values in customer-shell.css port block)
+     synced to the core dark palette above: page/surface/subtle + ink/body/muted
+     + borders. Mint/primary stay: they are a paired pale-accent scheme whose
+     teal-on-mint contrast is already AA, and --cust-primary is also a
+     white-text background. */
+  --cust-page: #0B0F12;
+  --cust-surface: #12181D;
+  --cust-subtle: #171E24;
+  --cust-ink: #F3F6F8;
+  --cust-body: #CBD5E1;
+  --cust-muted: #98A4AE;
+  --cust-border: rgba(243, 246, 248, .12);
+  --cust-border-strong: rgba(243, 246, 248, .36);
+}
+
+/* Colour-only crossfade, enabled only during an explicit toggle (the provider
+   adds .theme-ready for ~260ms). Leaflet panes and imagery are excluded so no
+   tile/marker repaint or coordinate shift can occur. Reduced-motion below
+   still wins via !important durations. */
+html.theme-ready .landing, html.theme-ready .overlay,
+html.theme-ready .customer-app, html.theme-ready .ev-explorer,
+html.theme-ready .ev-map, html.theme-ready .admin-container, html.theme-ready .status-page {
+  transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease;
+}
+html.theme-ready .landing *, html.theme-ready .overlay *,
+html.theme-ready .customer-app *, html.theme-ready .ev-explorer *,
+html.theme-ready .admin-container *, html.theme-ready .status-page * {
+  transition: background-color 200ms ease, border-color 200ms ease, color 200ms ease, fill 200ms ease, stroke 200ms ease;
+}
+html.theme-ready .ev-map .leaflet-container,
+html.theme-ready .ev-map .leaflet-pane,
+html.theme-ready .ev-map img,
+html.theme-ready .landing img { transition: none; }
+
+.landing, .landing *, .overlay, .overlay *,
+.customer-app, .customer-app *, .ev-map, .ev-map *,
+.admin-container, .admin-container *, .status-page, .status-page * { box-sizing: border-box; }
+
+.landing, .overlay, .customer-app, .ev-explorer, .ev-map, .admin-container, .status-page {
   font-family: var(--font-body);
   font-size: 16px;
   line-height: 1.6;
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
 }
-.landing h1, .landing h2, .landing h3, .landing h4, .overlay h1, .overlay h2, .overlay h3, .customer-app h1, .customer-app h2, .customer-app h3, .ev-explorer h1, .ev-explorer h2, .ev-explorer h3 {
+.landing h1, .landing h2, .landing h3, .landing h4,
+.overlay h1, .overlay h2, .overlay h3,
+.customer-app h1, .customer-app h2, .customer-app h3,
+.ev-explorer h1, .ev-explorer h2, .ev-explorer h3,
+.admin-container h1, .admin-container h2, .admin-container h3, .admin-container h4,
+.status-page h1 {
   font-family: var(--font-display);
   line-height: 1.15;
   letter-spacing: -.035em;
   text-wrap: balance;
 }
-.landing p, .overlay p, .customer-app p, .ev-explorer p { text-wrap: pretty; }
-.landing button, .landing input, .landing select, .overlay button, .overlay input, .overlay select, .customer-app button, .customer-app input, .customer-app select, .customer-app textarea, .ev-explorer button, .ev-explorer input, .ev-explorer select, .ev-map button { font: inherit; }
+.landing p, .overlay p, .customer-app p, .ev-explorer p, .admin-container p { text-wrap: pretty; }
+.landing button, .landing input, .landing select,
+.overlay button, .overlay input, .overlay select,
+.customer-app button, .customer-app input, .customer-app select, .customer-app textarea,
+.ev-explorer button, .ev-explorer input, .ev-explorer select,
+.admin-container button, .admin-container input, .admin-container select, .admin-container textarea,
+.ev-map button { font: inherit; }
 
-.landing :focus-visible, .overlay :focus-visible, .customer-app :focus-visible, .ev-explorer :focus-visible, .ev-map :focus-visible {
-  outline: 2px solid var(--primary-mid);
+.landing :focus-visible, .overlay :focus-visible,
+.customer-app :focus-visible, .ev-explorer :focus-visible, .ev-map :focus-visible,
+.admin-container :focus-visible, .status-page :focus-visible {
+  outline: 2px solid var(--primary);
   outline-offset: 3px;
   border-radius: 4px;
 }
 
-/* Shared buttons — same radii, shadow and tactile response everywhere. */.landing .btn, .customer-app .btn, .overlay .btn, .ev-map .btn, .ev-explorer .btn, .customer-save, .wal-primary, .wal-pagination button, .hist-primary, .rent-primary, .rent-secondary, .rent-direction, .customer-doc-actions button, .nav-account-toggle, .support-error-actions button, .support-sources button, .support-quick button, .support-chat-form button, .customer-logout, .customer-back-link {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  min-height: 44px; padding: 9px 16px; border-radius: var(--radius-sm);
-  font-size: .875rem; font-weight: 700; text-decoration: none; cursor: pointer;
-  white-space: nowrap;
-  transition: transform 160ms var(--ease-out), background-color 180ms ease,
-              border-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
-}
-.landing .btn:active, .customer-app .btn:active, .overlay .btn:active, .ev-map .btn:active, .ev-explorer .btn:active, .customer-save:active, .wal-primary:active, .wal-pagination button:active, .hist-primary:active, .rent-primary:active, .rent-secondary:active, .customer-doc-actions button:active, .support-quick button:active, .support-chat-form button:active, .customer-logout:active, .customer-back-link:active {
-  transform: scale(.98);
-}
-.landing .btn:disabled, .customer-app .btn:disabled, .overlay .btn:disabled, .ev-map .btn:disabled, .ev-explorer .btn:disabled, .customer-save:disabled, .wal-primary:disabled, .hist-primary:disabled, .rent-primary:disabled, .support-chat-form button:disabled { opacity: .55; cursor: not-allowed; }
-
-.landing .btn-primary, .customer-app .btn-primary, .overlay .btn-primary, .ev-map .btn-primary, .ev-explorer .btn-primary, .customer-save, .wal-primary, .hist-primary, .rent-primary {
-  background: var(--accent); color: #fff; border: 1px solid transparent;
-}
-.btn-teal { background: var(--primary); color: #fff; border: 1px solid transparent; }
-.btn-outline, .rent-secondary { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
-.landing .btn-ghost, .customer-app .btn-ghost, .overlay .btn-ghost, .ev-map .btn-ghost, .ev-explorer .btn-ghost { background: transparent; color: var(--ink); border: 1px solid transparent; }
-.btn-icon { min-width: 44px; min-height: 44px; padding: 0; }
-.landing .btn-block, .customer-app .btn-block, .overlay .btn-block, .ev-map .btn-block, .ev-explorer .btn-block { width: 100%; }
-.landing .btn-sm, .customer-app .btn-sm, .overlay .btn-sm, .ev-map .btn-sm, .ev-explorer .btn-sm { min-height: 44px; padding: 8px 14px; font-size: .8125rem; }
-
-/* Shared badges. */.landing .badge, .customer-app .badge, .overlay .badge, .ev-map .badge, .ev-explorer .badge, .customer-status-badge {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 5px 11px; border-radius: 999px;
-  font-size: .75rem; font-weight: 700; letter-spacing: .01em; white-space: nowrap;
-}
-.landing .badge::before, .customer-app .badge::before, .overlay .badge::before, .ev-map .badge::before, .ev-explorer .badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.landing .badge-success, .customer-app .badge-success, .overlay .badge-success, .ev-map .badge-success, .ev-explorer .badge-success, .landing .tone-success, .customer-app .tone-success, .overlay .tone-success, .ev-map .tone-success, .ev-explorer .tone-success { background: #D1FAE5; color: #065F46; }
-.landing .badge-warning, .customer-app .badge-warning, .overlay .badge-warning, .ev-map .badge-warning, .ev-explorer .badge-warning, .landing .tone-warning, .customer-app .tone-warning, .overlay .tone-warning, .ev-map .tone-warning, .ev-explorer .tone-warning { background: #FEF3C7; color: #92400E; }
-.landing .badge-danger, .customer-app .badge-danger, .overlay .badge-danger, .ev-map .badge-danger, .ev-explorer .badge-danger, .landing .tone-danger, .customer-app .tone-danger, .overlay .tone-danger, .ev-map .tone-danger, .ev-explorer .tone-danger { background: #FEE2E2; color: #991B1B; }
-.landing .badge-neutral, .customer-app .badge-neutral, .overlay .badge-neutral, .ev-map .badge-neutral, .ev-explorer .badge-neutral, .landing .tone-neutral, .customer-app .tone-neutral, .overlay .tone-neutral, .ev-map .tone-neutral, .ev-explorer .tone-neutral { background: #E2E8F0; color: #334155; }
-.badge-accent { background: #FFEDD5; color: #9A3412; }
-.tone-info { background: #DBEAFE; color: #1E40AF; }
-
-/* Shared form + state + skeleton. */.landing .form-field, .customer-app .form-field, .overlay .form-field, .ev-map .form-field, .ev-explorer .form-field, .customer-form-field, .support-form label { display: grid; gap: 7px; }
-.form-label, .customer-form-field label { font-size: .8125rem; font-weight: 700; color: var(--ink-soft); }
-.form-input, .customer-form-field input, .customer-form-field select, .support-form input, .support-form select, .support-form textarea {
-  width: 100%; min-height: 46px; padding: 10px 12px;
-  border: 1px solid var(--line); border-radius: var(--radius-sm);
-  background: var(--surface); color: var(--ink); font: inherit;
-  transition: border-color 180ms ease, box-shadow 180ms ease;
-}
-.form-input:focus, .customer-form-field input:focus, .support-form input:focus {
-  border-color: var(--primary-mid); box-shadow: 0 0 0 3px rgba(20, 184, 166, .16); outline: none;
-}
-.form-input[aria-invalid='true'], .customer-form-field input[aria-invalid='true'] { border-color: var(--danger); }
-.form-error, .customer-field-error { font-size: .75rem; color: var(--danger); }
-.form-alert, .wal-alert, .rent-alert, .customer-alert {
-  padding: 12px 14px; border-radius: var(--radius-sm);
-  background: #FEF2F2; border: 1px solid #FECACA; color: #991B1B; font-size: .875rem;
-}
-.form-alert.is-success, .wal-alert.is-success, .rent-alert.is-success {
-  background: var(--primary-soft); border-color: #99F6E4; color: var(--primary-dark);
-}
-.state-block {
-  grid-column: 1 / -1; padding: 52px 24px; text-align: center;
-  border: 1px dashed var(--line); border-radius: var(--radius-lg); background: var(--surface);
-  display: flex; flex-direction: column; align-items: center; gap: 10px;
-}
-.landing .state-icon, .customer-app .state-icon, .overlay .state-icon, .ev-map .state-icon, .ev-explorer .state-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--primary-soft); color: var(--primary); }
-.state-icon-error { background: #FEF2F2; color: var(--danger); }
-.landing .state-title, .customer-app .state-title, .overlay .state-title, .ev-map .state-title, .ev-explorer .state-title { font-family: var(--font-display); font-weight: 800; font-size: 1.0625rem; }
-.state-text { color: var(--muted); font-size: .875rem; max-width: 46ch; }
-.skeleton-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
-.skeleton-card { padding: 18px; min-height: 300px; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--line-soft); }
-.skeleton-media, .skeleton-line { border-radius: 10px; background: var(--surface-3); }
-.skeleton-media { height: 170px; }
-.skeleton-line { height: 16px; margin-top: 18px; }
-.skeleton-line.short { width: 55%; }
-.shimmer { position: relative; overflow: hidden; }
-.shimmer::after {
-  content: ''; position: absolute; inset: 0; transform: translateX(-100%);
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .75), transparent);
-  animation: ev-shimmer 1.4s infinite;
-}
-@keyframes ev-shimmer { to { transform: translateX(100%); } }
-
-/* Shared motion. Never applied to an ancestor of .ev-map or the Overlay portal. */@keyframes ev-enter { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
-.ev-enter { animation: ev-enter 340ms var(--ease-out) backwards; }
-.ev-stagger > * { animation: ev-enter 320ms var(--ease-out) backwards; }
-.ev-stagger > *:nth-child(1) { animation-delay: 0ms; }
-.ev-stagger > *:nth-child(2) { animation-delay: 40ms; }
-.ev-stagger > *:nth-child(3) { animation-delay: 80ms; }
-.ev-stagger > *:nth-child(4) { animation-delay: 120ms; }
-.ev-stagger > *:nth-child(5) { animation-delay: 160ms; }
-.ev-stagger > *:nth-child(6) { animation-delay: 200ms; }
-.ev-stagger > *:nth-child(7) { animation-delay: 240ms; }
-.ev-stagger > *:nth-child(8) { animation-delay: 280ms; }
-.ev-stagger > *:nth-child(9) { animation-delay: 320ms; }
-.ev-stagger > *:nth-child(10) { animation-delay: 360ms; }
-
-@media (hover: hover) and (pointer: fine) {
-  .customer-app .ev-hover-card:hover, .customer-app .hist-item:hover, .customer-app .ev-station-item:hover, .customer-app .wal-row:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); }
-  .customer-app .customer-active-rental:hover { transform: translateY(-2px); }
-}
-
-/* Feature-specific motion, all transform/opacity/color only. */@keyframes ev-drop { from { opacity: 0; transform: scale(.98) translateY(-4px); } to { opacity: 1; transform: none; } }
-.ev-search-dropdown { animation: ev-drop 180ms var(--ease-out) both; transform-origin: top center; }
-.support-bubble { animation: ev-enter 200ms var(--ease-out) both; }
-.support-typing::after { content: '•••'; letter-spacing: .16em; animation: ev-typing 1.1s var(--ease-in-out) infinite; }
-@keyframes ev-typing { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
-.landing .ev-pin.is-active, .customer-app .ev-pin.is-active, .overlay .ev-pin.is-active, .ev-map .ev-pin.is-active, .ev-explorer .ev-pin.is-active { animation: ev-pin-pulse 2s var(--ease-in-out) infinite; }
-@keyframes ev-pin-pulse {
-  0%, 100% { box-shadow: 0 0 0 6px rgba(20, 184, 166, .22), 0 8px 20px -6px rgba(15, 23, 42, .5); }
-  50% { box-shadow: 0 0 0 11px rgba(20, 184, 166, .06), 0 8px 20px -6px rgba(15, 23, 42, .5); }
-}
-.rent-hold-timer strong { transition: color 240ms var(--ease-out); }
-.rent-hold-timer.is-urgent strong { color: var(--accent); }
-.wal-card.is-featured { background: var(--primary); border-color: var(--primary-dark); color: #fff; }
-.wal-card.is-featured .wal-balance span, .wal-card.is-featured .wal-hint { color: #CCFBF1; }
-.wal-card.is-featured .wal-balance strong { color: #fff; }
-.hist-stars button { transition: transform 160ms var(--ease-out), background-color 180ms ease, border-color 180ms ease; }
-.hist-stars button:active { transform: scale(.98); }
-.hist-stars button[aria-checked='true'], .landing .hist-stars button.is-active, .customer-app .hist-stars button.is-active, .overlay .hist-stars button.is-active, .ev-map .hist-stars button.is-active, .ev-explorer .hist-stars button.is-active { transform: scale(1.12); }
-.customer-form-field input[type='file'], .support-form input[type='file'] {
-  border-style: dashed; transition: border-color 180ms ease, background-color 180ms ease;
-}
-.customer-form-field input[type='file']:hover, .support-form input[type='file']:hover {
-  border-color: var(--primary-mid); background: var(--primary-soft);
-}
-.customer-session-loading::before {
-  content: ''; width: 180px; height: 8px; border-radius: 999px;
-  background: var(--surface-3); animation: ev-shimmer 1.4s infinite;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .landing .btn-primary:hover:not(:disabled), .customer-app .btn-primary:hover:not(:disabled), .overlay .btn-primary:hover:not(:disabled), .ev-map .btn-primary:hover:not(:disabled), .ev-explorer .btn-primary:hover:not(:disabled), .customer-save:hover:not(:disabled), .wal-primary:hover:not(:disabled), .hist-primary:hover:not(:disabled), .rent-primary:hover:not(:disabled) { background: #9A3412; }
-  .btn-teal:hover:not(:disabled) { background: var(--primary-dark); }
-  .btn-outline:hover:not(:disabled), .rent-secondary:hover:not(:disabled) { border-color: var(--primary-mid); color: var(--primary); }
-  .landing .btn-ghost:hover:not(:disabled), .customer-app .btn-ghost:hover:not(:disabled), .overlay .btn-ghost:hover:not(:disabled), .ev-map .btn-ghost:hover:not(:disabled), .ev-explorer .btn-ghost:hover:not(:disabled) { background: var(--surface-3); }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .landing *, .landing, .overlay *, .overlay, .customer-app *, .customer-app, .ev-map *, .ev-map, .ev-explorer *, .ev-explorer {
+  .landing *, .landing, .overlay *, .overlay,
+  .customer-app *, .customer-app, .ev-map *, .ev-map, .ev-explorer *, .ev-explorer,
+  .admin-container *, .admin-container, .status-page *, .status-page {
     animation-duration: .01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: .01ms !important;
     scroll-behavior: auto !important;
   }
   .ev-enter, .ev-stagger > * { opacity: 1 !important; transform: none !important; animation: none !important; }
+}
+
+/* Hero scrim per breakpoint (light values; the dark desktop value above
+   outranks these by specificity at every width, as before). */
+@media (max-width: 1080px) {
+  .landing { --hero-scrim: linear-gradient(to bottom, rgba(10, 34, 58, .48) 0%, transparent 150px), linear-gradient(to top, rgba(10, 34, 58, .20) 0%, transparent 34%), linear-gradient(95deg, rgba(10, 34, 58, .72) 0%, rgba(10, 34, 58, .68) 50%, rgba(10, 34, 58, .58) 68%, rgba(10, 34, 58, .30) 82%, rgba(10, 34, 58, .08) 100%); }
+}
+@media (max-width: 760px) {
+  .landing { --hero-scrim: linear-gradient(to bottom, rgba(10, 34, 58, .38) 0%, rgba(10, 34, 58, .20) 52%, rgba(10, 34, 58, .18) 100%), linear-gradient(95deg, rgba(10, 34, 58, .72) 0%, rgba(10, 34, 58, .66) 55%, rgba(10, 34, 58, .50) 100%); }
+}
+
+/* Print: force light grounds on the invoice panel regardless of theme.
+   Token definitions only; panel layout stays with its own rules. */
+@media print {
+  body:has(.hist-invoice-panel) .overlay .overlay-panel.hist-invoice-panel {
+    --surface: #FFFFFF; --surface-2: #F4F4F4; --ink: #111111; --muted: #444444;
+    --line: #CCCCCC; --line-soft: #DDDDDD; --primary: #175C2E;
+  }
+}
+
+/* ===== Develop-only token aliases (merge Phase 3, T4) ===== */
+.landing, .overlay, .customer-app, .ev-map, .ev-explorer {
+  --accent-bright: #F97316;
+  --accent-soft: #FFF7ED;
+}
+.customer-app {
+  --c-bg: var(--bg); --c-surface: var(--surface); --c-surface-2: var(--surface-2);
+  --c-ink: var(--ink); --c-muted: var(--muted); --c-faint: var(--faint);
+  --c-line: var(--line); --c-line-soft: var(--line-soft);
+  --c-primary: var(--primary); --c-primary-dark: var(--primary-dark); --c-primary-soft: var(--primary-soft);
+  --c-accent: var(--accent); --c-shadow: var(--shadow-2); --c-ease: var(--ease-out);
+}
+.ev-explorer, .ev-map {
+  --ev-bg: var(--bg); --ev-surface: var(--surface); --ev-ink: var(--ink);
+  --ev-muted: var(--muted); --ev-line: var(--line);
+  --ev-primary: var(--primary); --ev-primary-soft: var(--primary-soft);
+  --ev-accent: var(--accent); --ev-ease: var(--ease-out);
 }

@@ -5,6 +5,8 @@ Bộ tài liệu kỹ thuật và nghiệp vụ của hệ thống cho thuê xe 
 | Tài liệu | Vai trò chính |
 | --- | --- |
 | [Phạm vi chức năng (`requirements.md`)](requirements.md) | Tóm tắt chức năng theo vai trò (`CUSTOMER`, `STAFF`, `MANAGER`) và giới hạn phạm vi V1. |
+| [Sản phẩm và giao diện](product-design.md) | Hành trình thuê xe, cách hiển thị dữ liệu demo, hình ảnh và khả năng tiếp cận. |
+| [Thuật ngữ dùng chung](GLOSSARY.md) | Cách gọi trạng thái chuyến đi, báo giá và cước thuê trên các màn hình. |
 | [Sổ quyết định V1 (`v1-decisions.md`)](v1-decisions.md) | Nguồn chính sách nghiệp vụ và cấu hình dùng chung của EVRide V1. |
 | [Kiến trúc hệ thống (`architecture.md`)](architecture.md) | Các thành phần hệ thống, middleware bảo mật & rate limiting, bất biến giao dịch (`Global Lock Order`), ranh giới xử lý sự cố và phiên đăng nhập. |
 | [API bàn giao Frontend (`api.md`)](api.md) | Tra cứu ngắn các endpoint đã có, quyền truy cập, dữ liệu chính và thứ tự gọi API. |

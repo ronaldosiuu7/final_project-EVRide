@@ -11,10 +11,13 @@ import {
   TextField,
   useToast,
 } from '../../components/ui';
+import { captureIdentity, isSameIdentity } from '../../lib/api.js';
 import { getDocumentSensitive, verifyDocument } from '../../services/accountsApi';
 import { getApiErrorMessage } from '../../utils/errorMessages';
 import { formatDateTimeVN, formatDateVN } from '../../utils/format';
 import { isPositiveIdString } from '../../utils/validation';
+
+const SESSION_CHANGED_MSG = 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.';
 
 function maskDocumentNumber(value) {
   const raw = String(value || '');
@@ -50,6 +53,7 @@ export default function AdminDocumentVerifyPage() {
   };
 
   const handleLookup = async () => {
+    const identity = captureIdentity();
     const id = docIdInput.trim();
     const seq = lookupSeqRef.current + 1;
     lookupSeqRef.current = seq;
@@ -67,9 +71,11 @@ export default function AdminDocumentVerifyPage() {
     try {
       const res = await getDocumentSensitive(id);
       if (lookupSeqRef.current !== seq) return;
+      if (!isSameIdentity(identity)) { setLookupError({ code: 'SESSION_CHANGED', message: SESSION_CHANGED_MSG }); return; }
       setSensitiveDoc(res.data);
     } catch (err) {
       if (lookupSeqRef.current !== seq) return;
+      if (!isSameIdentity(identity)) { setLookupError({ code: 'SESSION_CHANGED', message: SESSION_CHANGED_MSG }); return; }
       setLookupError(err);
     } finally {
       if (lookupSeqRef.current === seq) {
@@ -96,6 +102,7 @@ export default function AdminDocumentVerifyPage() {
   };
 
   const executeVerify = async () => {
+    const identity = captureIdentity();
     setConfirmOpen(false);
     const payload = validateVerifyForm();
     if (!payload || !sensitiveDoc) return;
@@ -103,6 +110,7 @@ export default function AdminDocumentVerifyPage() {
     setFormError('');
     try {
       const res = await verifyDocument(sensitiveDoc.id, payload);
+      if (!isSameIdentity(identity)) { setFormError(SESSION_CHANGED_MSG); return; }
       setVerifiedDoc(res.data);
       resetVerifyForm();
       toast.success(
@@ -111,6 +119,7 @@ export default function AdminDocumentVerifyPage() {
         }).`
       );
     } catch (err) {
+      if (!isSameIdentity(identity)) { setFormError(SESSION_CHANGED_MSG); return; }
       setFormError(getApiErrorMessage(err));
     } finally {
       setSubmitting(false);

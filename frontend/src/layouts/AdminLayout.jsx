@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { useAuth } from '../integrations/authBridge';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Button,
   Modal,
@@ -19,6 +18,10 @@ import { getApiErrorMessage } from '../utils/errorMessages';
 import { getStatusMeta } from '../utils/statusConfig';
 import { mapApiFieldErrors } from '../utils/validation';
 import '../styles/admin.css';
+import { api, captureIdentity, isSameIdentity } from '../lib/api.js';
+import { useSession } from '../lib/auth.jsx';
+import { ThemeToggle } from '../lib/theme.jsx';
+import { Icon } from '../lib/icons.jsx';
 
 const NAV_GROUPS = [
   {
@@ -124,10 +127,14 @@ function AccountSecurityModal({ user, displayName, onProfileUpdated, onChangePas
     setFieldErrors({});
     setFormError('');
     try {
-      await onChangePassword({
+      const changed = await onChangePassword({
         currentPassword,
         newPassword,
       });
+      if (!changed) {
+        setFormError('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.');
+        return;
+      }
       toast.success('Đã đổi mật khẩu. Toàn bộ phiên đã được thu hồi, vui lòng đăng nhập lại.');
     } catch (err) {
       setFieldErrors(mapApiFieldErrors(err));
@@ -247,7 +254,8 @@ export default function AdminLayout() {
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [overrideName, setOverrideName] = useState(null);
   const location = useLocation();
-  const { user, logout, changePassword, updateSessionUser } = useAuth();
+  const { user, signOut, setUser } = useSession();
+  const navigate = useNavigate();
 
   useEffect(() => {
     setSidebarOpen(false);
@@ -270,6 +278,11 @@ export default function AdminLayout() {
 
   const role = user?.role;
   const displayName = overrideName ?? user?.name;
+
+  const handleLogout = async () => {
+    try { await signOut(); } catch { /* session already gone */ }
+    navigate('/');
+  };
 
   return (
     <div className="admin-container">
@@ -342,6 +355,11 @@ export default function AdminLayout() {
       <div className="admin-main">
         <header className="admin-header">
           <div className="admin-header-title">
+            <Link className="admin-header-brand" to="/" aria-label="EVRide — về trang chủ">
+              <span className="admin-brand-mark" aria-hidden="true">
+                <BoltIcon size={18} />
+              </span>
+            </Link>
             <Button
               size="sm"
               className="menu-toggle"
@@ -355,7 +373,7 @@ export default function AdminLayout() {
             <h3>Hệ thống Vận hành EVRide</h3>
           </div>
 
-          <div className="admin-header-meta">
+          <div className="admin-header-meta admin-header-actions">
             {user && (
               <>
                 <span className="admin-header-user">
@@ -363,10 +381,12 @@ export default function AdminLayout() {
                   {user.email ? <span className="muted"> ({user.email})</span> : null}
                 </span>
                 <StatusBadge domain="userRole" value={user.role} />
+                <ThemeToggle />
+                <Link className="btn btn-outline btn-sm" to="/"><Icon name="home" size={15} /> Trang chủ</Link>
                 <Button size="sm" onClick={() => setAccountModalOpen(true)}>
                   Hồ sơ &amp; Bảo mật
                 </Button>
-                <Button size="sm" variant="ghost" onClick={logout}>
+                <Button size="sm" variant="ghost" onClick={handleLogout}>
                   Đăng xuất
                 </Button>
               </>
@@ -386,12 +406,19 @@ export default function AdminLayout() {
           onClose={() => setAccountModalOpen(false)}
           onProfileUpdated={(nextName) => {
             setOverrideName(nextName);
-            updateSessionUser?.({ name: nextName });
+            setUser({ ...user, name: nextName });
             setAccountModalOpen(false);
           }}
           onChangePassword={async ({ currentPassword, newPassword }) => {
-            await changePassword({ currentPassword, newPassword });
+            // Identity continuity across the await (PasswordTab pattern):
+            // never close/sign out a session that replaced ours mid-flight.
+            const identity = captureIdentity();
+            await api.changePassword({ current_password: currentPassword, new_password: newPassword });
+            if (!isSameIdentity(identity)) return false;
             setAccountModalOpen(false);
+            try { await signOut(); } catch { /* backend already revoked the session */ }
+            navigate('/');
+            return true;
           }}
         />
       )}

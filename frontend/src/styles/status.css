@@ -1,0 +1,42 @@
+/* Standalone status + route-loading surfaces (403/404 pages, session
+   restore, lazy-route fallback). Deliberately independent of
+   customer.css: error pages must not drag the whole customer sheet into
+   every route's bundle. Token vars come from evride-tokens.css (the
+   .status-page / .route-loading scopes are listed there); the shimmer
+   keyframes live in primitives.css, loaded eagerly by main.jsx. */
+
+.status-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+}
+.status-shell {
+  margin: auto; max-width: 680px; padding: 48px 28px; text-align: center;
+  display: flex; flex-direction: column; align-items: center; gap: 14px;
+}
+.status-code {
+  font-family: var(--font-display);
+  font-size: clamp(3rem, 8vw, 5rem); font-weight: 800; color: var(--accent-ink);
+  letter-spacing: -.03em; font-variant-numeric: tabular-nums;
+}
+.status-shell h1 { font-family: var(--font-display); font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 800; }
+.status-shell p { color: var(--muted); }
+.status-actions { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+
+.route-loading {
+  margin: auto; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 14px;
+  padding: 48px 20px; color: var(--muted); font-family: var(--font-body);
+}
+.route-loading::before {
+  content: ''; width: 180px; height: 8px; border-radius: 999px;
+  background: var(--surface-3); animation: ev-shimmer 1.4s infinite;
+}
+.route-spinner {
+  display: grid; place-items: center; width: 56px; height: 56px;
+  border-radius: 18px; background: var(--primary-soft); color: var(--primary);
+  animation: route-spin 1.4s linear infinite;
+}
+@keyframes route-spin { to { transform: rotate(360deg); } }

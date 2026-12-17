@@ -5,6 +5,8 @@
 // - Phân biệt rõ lỗi mạng (network), quá hạn chờ (timeout), hủy chủ động (abort), lỗi nghiệp vụ (business) và lỗi máy chủ (server).
 // - Chụp nguyên tử token & định danh phiên (sessionId, epoch) ngay tại thời điểm gửi request:
 //   không bao giờ refresh/retry request của phiên A bằng phiên B, và không để lỗi từ request cũ hay lỗi mạng tạm thời xóa phiên mới.
+// - Token/session/CSRF chỉ lấy từ lib/session + lib/transport (nguồn duy nhất);
+//   module này chỉ là adapter giữ nguyên hình dạng kết quả cũ cho services/features.
 
 import {
   ERROR_MESSAGES_BY_CODE,
@@ -12,6 +14,19 @@ import {
   sanitizeErrorDetails,
 } from '../utils/errorMessages.js';
 import { recordServerTime } from '../utils/format.js';
+import {
+  ApiError as LibApiError,
+  TERMINAL_AUTH_ERROR_CODES,
+  isTerminalAuthError,
+  transportFetch,
+} from '../lib/transport.js';
+import { authFailureAction, sameActiveSession } from '../lib/authPolicy.js';
+import {
+  clearSession,
+  getAccessToken as getLibAccessToken,
+  getSessionContext as getLibSessionContext,
+  refreshSession,
+} from '../lib/session.js';
 
 export const DEFAULT_BASE_URL = 'http://localhost:8000/api/v1';
 export const DEFAULT_TIMEOUT_MS = 15000;
@@ -134,87 +149,40 @@ export function extractPagination(meta) {
   };
 }
 
-const AUTH_TERMINAL_401_CODES = new Set([
-  'UNAUTHENTICATED',
-  'SESSION_INVALID',
-  'SESSION_EXPIRED',
-  'SESSION_REVOKED',
-  'REFRESH_INVALID',
-  'REFRESH_EXPIRED',
-  'REFRESH_REUSED',
-]);
-
-/**
- * Danh sách mã lỗi xác nhận phiên hoặc tài khoản đã thực sự chấm dứt hiệu lực.
- * Các lỗi mạng (NETWORK_ERROR), timeout (REQUEST_TIMEOUT), 5xx, 429 hoặc 409 tạm thời KHÔNG nằm trong tập này.
- */
-export const TERMINAL_AUTH_ERROR_CODES = new Set([
-  ...AUTH_TERMINAL_401_CODES,
-  'ACCOUNT_DISABLED',
-  'SESSION_SELECTION_REQUIRED',
-  'TOO_MANY_AUTH_COOKIES',
-]);
-
-export function isTerminalAuthError(error) {
-  if (!error || isAbortError(error)) return false;
-  if (error.kind === 'network' || error.kind === 'timeout' || error.kind === 'server') {
-    return false;
-  }
-  const status = Number(error.status) || 0;
-  if (status === 0 || status >= 500 || status === 429) {
-    return false;
-  }
-  const code = error.code || '';
-  if (status === 401 && AUTH_TERMINAL_401_CODES.has(code)) {
-    return true;
-  }
-  if (status === 403 && code === 'ACCOUNT_DISABLED') {
-    return true;
-  }
-  if (status === 400 && (code === 'SESSION_SELECTION_REQUIRED' || code === 'TOO_MANY_AUTH_COOKIES')) {
-    return true;
-  }
-  return false;
-}
+// Terminal-session classification lives in lib/transport (single source for
+// both stacks: which backend codes prove a session/account is really gone).
+// Re-exported here so existing adapter imports keep working.
+export { TERMINAL_AUTH_ERROR_CODES, isTerminalAuthError };
 
 const AUTH_ENDPOINT_PATTERNS = [
   /^\/?(?:api\/v1\/)?auth\/(login|register|refresh|logout)(?:$|\?)/i,
 ];
 
-function createDefaultHandlers() {
-  return {
-    getAccessToken: () => null,
-    getSessionContext: null, // () => { accessToken, sessionId, epoch, isLoggingOut }
-    onTokenExpired: null,    // async ({ error, path, method, failedToken, sessionId, epoch }) => string | null
-    onAuthInvalid: null,     // (apiError, requestAuthContext) => void
-    onForbidden: null,       // (apiError) => void
-    customRequest: null,
-  };
-}
-
-let platformHandlers = createDefaultHandlers();
-
-export function configurePlatformApi(handlers = {}) {
-  platformHandlers = {
-    ...platformHandlers,
-    ...handlers,
-  };
-}
-
-export function resetPlatformApi() {
-  platformHandlers = createDefaultHandlers();
-}
-
+// Token/session now come solely from lib/session (single source, wired into
+// lib/transport via registerAuthHooks). The old external configuration seam
+// is gone: nothing outside lib/session may inject a token into this adapter.
 export function getAccessToken() {
-  if (typeof platformHandlers.getSessionContext === 'function') {
-    const ctx = platformHandlers.getSessionContext();
-    if (ctx && 'accessToken' in ctx) {
-      return ctx.accessToken || null;
-    }
+  return getLibAccessToken();
+}
+
+// Kept as a no-op for existing test harnesses: session state is owned by
+// lib/session and reset through its lifecycle (clearSession/applyGrant),
+// not through this adapter.
+export function resetPlatformApi() {}
+
+// lib/transport throws its own ApiError class; map it onto this module's
+// ApiError so callers keep seeing one error shape (kind/status/code/details).
+function toClientApiError(error) {
+  if (error instanceof ApiError) return error;
+  if (error instanceof LibApiError) {
+    const mapped = new ApiError(error.status, error.code, error.message, {
+      details: error.details || null,
+      kind: error.kind || null,
+    });
+    mapped.fieldErrors = error.fieldErrors || {};
+    return mapped;
   }
-  return typeof platformHandlers.getAccessToken === 'function'
-    ? platformHandlers.getAccessToken()
-    : null;
+  return null;
 }
 
 export function buildQuery(params = {}) {
@@ -410,8 +378,8 @@ function captureRequestAuthSnapshot({
   overrideAccessToken,
   explicitSessionContext,
 }) {
-  const hasSessionProvider = typeof platformHandlers.getSessionContext === 'function';
-  const liveCtx = hasSessionProvider ? platformHandlers.getSessionContext() : null;
+  const liveCtx = getLibSessionContext();
+  const hasSessionProvider = true;
 
   const rawExplicitHeader = requestHeaders.Authorization || requestHeaders.authorization || null;
   const explicitBearer =
@@ -431,49 +399,20 @@ function captureRequestAuthSnapshot({
   const epoch = explicitSessionContext
     ? explicitSessionContext.epoch || null
     : liveCtx?.epoch || null;
+  const userId = explicitSessionContext?.userId != null
+    ? String(explicitSessionContext.userId)
+    : liveCtx?.userId != null
+      ? String(liveCtx.userId)
+      : null;
 
   return {
     sentToken,
     sessionId,
     epoch,
+    userId,
     hasSessionProvider,
     hadExplicitAuthHeader: Boolean(rawExplicitHeader && !overrideAccessToken),
   };
-}
-
-/**
- * Kiểm tra xem request vừa nhận kết quả có còn thuộc đúng phiên đăng nhập đang hoạt động hay không.
- * - Request không mang phiên (ẩn danh) KHÔNG được tác động lên phiên vừa đăng nhập mới.
- * - Request của phiên A (sessionId_A / epoch_A) KHÔNG được refresh/retry bằng phiên B hoặc xóa phiên B.
- */
-function doesRequestMatchActiveSession(requestAuthContext) {
-  if (!requestAuthContext) return false;
-
-  if (typeof platformHandlers.getSessionContext === 'function') {
-    const live = platformHandlers.getSessionContext();
-    if (!live || live.isLoggingOut) {
-      return false;
-    }
-    // Request lúc gửi không thuộc phiên nào -> không được xóa hay refresh phiên hiện tại.
-    if (!requestAuthContext.sessionId) {
-      return false;
-    }
-    if (!live.sessionId || live.sessionId !== requestAuthContext.sessionId) {
-      return false;
-    }
-    if (requestAuthContext.epoch && live.epoch && live.epoch !== requestAuthContext.epoch) {
-      return false;
-    }
-    return true;
-  }
-
-  // Chế độ fallback cho các unit test độc lập chỉ cấu hình getAccessToken mà không cấu hình getSessionContext.
-  if (!requestAuthContext.sentToken) {
-    const currentToken = getAccessToken();
-    return !currentToken;
-  }
-  const currentToken = getAccessToken();
-  return Boolean(currentToken);
 }
 
 async function executeSingleRequest(path, options, _retriedAfterRefresh = false) {
@@ -512,12 +451,38 @@ async function executeSingleRequest(path, options, _retriedAfterRefresh = false)
     explicitSessionContext,
   });
 
+  // Scope-aware session headers (mirrors lib/transport): auth lifecycle endpoints
+  // never carry an auto Bearer; /auth/register is pre-session (no Bearer, no CSRF).
+  const upperMethod = method.toUpperCase();
+  const isAuthEndpoint = isAuthEndpointPath(path);
+  const isRegisterEndpoint = /^\/?(?:api\/v1\/)?auth\/register(?:$|\?)/i.test(String(path || ''));
+  const isSessionScopedAuthEndpoint = /^\/?(?:api\/v1\/)?auth\/(refresh|logout)(?:$|\?)/i.test(String(path || ''));
+  const hasHeader = (name) => Object.keys(requestHeaders).some((key) => key.toLowerCase() === name);
+
   if (
     requestAuthContext.sentToken &&
+    !isAuthEndpoint &&
     !requestHeaders.Authorization &&
     !requestHeaders.authorization
   ) {
     requestHeaders.Authorization = `Bearer ${requestAuthContext.sentToken}`;
+  }
+  if (
+    requestAuthContext.sessionId &&
+    !isRegisterEndpoint &&
+    !hasHeader('x-session-id') &&
+    ((requestHeaders.Authorization || requestHeaders.authorization) || isSessionScopedAuthEndpoint)
+  ) {
+    requestHeaders['X-Session-ID'] = requestAuthContext.sessionId;
+  }
+  const isMutatingMethod = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(upperMethod);
+  if (
+    isMutatingMethod &&
+    !isRegisterEndpoint &&
+    !hasHeader('x-evride-csrf') &&
+    (requestAuthContext.sentToken || requestAuthContext.sessionId || isAuthEndpoint)
+  ) {
+    requestHeaders['X-EVRide-CSRF'] = '1';
   }
   if (idempotencyKey) {
     requestHeaders['Idempotency-Key'] = idempotencyKey;
@@ -538,7 +503,7 @@ async function executeSingleRequest(path, options, _retriedAfterRefresh = false)
 
   let response;
   try {
-    response = await fetch(url, {
+    response = await transportFetch(url, {
       method: method.toUpperCase(),
       headers: requestHeaders,
       body: requestBody,
@@ -596,88 +561,27 @@ async function executeSingleRequest(path, options, _retriedAfterRefresh = false)
       retryAfter,
     });
 
-    const matchesCurrentSession = doesRequestMatchActiveSession(requestAuthContext);
-
-    // Chỉ thử refresh & retry tối đa 1 lần khi:
-    // 1. Lỗi là 401 TOKEN_EXPIRED trên endpoint nghiệp vụ,
-    // 2. Request lúc gửi có mang Bearer token (sentToken),
-    // 3. Phiên hiện tại VẪN là đúng phiên (sessionId, epoch) đã gửi request này!
-    const canSilentRefresh =
-      response.status === 401 &&
-      code === 'TOKEN_EXPIRED' &&
-      Boolean(requestAuthContext.sentToken) &&
-      !requestAuthContext.hadExplicitAuthHeader &&
-      matchesCurrentSession &&
-      !_retriedAfterRefresh &&
-      !skipAuthRefresh &&
-      !skipAuthCallback &&
-      !isAuthEndpointPath(path) &&
-      typeof platformHandlers.onTokenExpired === 'function';
-
-    if (canSilentRefresh) {
-      let refreshedToken = null;
-      try {
-        refreshedToken = await platformHandlers.onTokenExpired({
-          error: apiError,
-          path,
-          method: method.toUpperCase(),
-          failedToken: requestAuthContext.sentToken,
-          sessionId: requestAuthContext.sessionId,
-          epoch: requestAuthContext.epoch,
-        });
-      } catch (refreshErr) {
-        const finalErr = refreshErr instanceof ApiError ? refreshErr : apiError;
-        // CHỈ gọi onAuthInvalid nếu lỗi refresh là mã lỗi kết thúc phiên thực sự VÀ phiên vẫn khớp!
-        // Tuyệt đối KHÔNG xóa phiên khi refresh gặp NETWORK_ERROR, REQUEST_TIMEOUT, 429 hay lỗi server 5xx tạm thời.
-        if (
-          !skipAuthCallback &&
-          isTerminalAuthError(finalErr) &&
-          doesRequestMatchActiveSession(requestAuthContext)
-        ) {
-          platformHandlers.onAuthInvalid?.(finalErr, requestAuthContext);
-        }
-        throw finalErr;
-      }
-
-      if (callerSignal?.aborted) {
-        throw createCallerAbortError();
-      }
-
-      // Kiểm tra lại lần nữa sau khi chờ refresh: nếu người dùng vừa logout hoặc chuyển sang phiên B thì KHÔNG retry!
-      if (refreshedToken && doesRequestMatchActiveSession(requestAuthContext)) {
-        return executeSingleRequest(
-          path,
-          {
-            ...options,
-            sessionContext: {
-              sessionId: requestAuthContext.sessionId,
-              epoch: requestAuthContext.epoch,
-            },
-            overrideAccessToken: refreshedToken,
-          },
-          true
-        );
-      }
-
-      if (!skipAuthCallback && doesRequestMatchActiveSession(requestAuthContext)) {
-        platformHandlers.onAuthInvalid?.(apiError, requestAuthContext);
-      }
+    if (callerSignal?.aborted) throw createCallerAbortError();
+    if (skipAuthCallback || !requestAuthContext.sentToken || requestAuthContext.hadExplicitAuthHeader || isAuthEndpoint) {
       throw apiError;
     }
 
-    if (!skipAuthCallback) {
-      const isAuthFailureOnRequest =
-        Boolean(requestAuthContext.sentToken) &&
-        ((response.status === 401 && code === 'TOKEN_EXPIRED') || isTerminalAuthError(apiError));
+    const action = authFailureAction(apiError, requestAuthContext, getLibSessionContext(), {
+      method: upperMethod,
+      allowRefresh: !_retriedAfterRefresh && !skipAuthRefresh,
+    });
+    if (action === 'clear') clearSession();
+    if (action !== 'refresh') throw apiError;
 
-      if (isAuthFailureOnRequest && matchesCurrentSession) {
-        platformHandlers.onAuthInvalid?.(apiError, requestAuthContext);
-      } else if (response.status === 403 && code !== 'ACCOUNT_DISABLED' && matchesCurrentSession) {
-        platformHandlers.onForbidden?.(apiError);
-      }
+    try {
+      await refreshSession();
+    } catch (refreshErr) {
+      throw toClientApiError(refreshErr) || apiError;
     }
-
-    throw apiError;
+    if (callerSignal?.aborted) throw createCallerAbortError();
+    const live = getLibSessionContext();
+    if (!live.accessToken || !sameActiveSession(requestAuthContext, live)) throw apiError;
+    return executeSingleRequest(path, { ...options, overrideAccessToken: live.accessToken }, true);
   }
 
   // Nhánh thành công (2xx)
@@ -823,8 +727,5 @@ async function executeSingleRequest(path, options, _retriedAfterRefresh = false)
 }
 
 export async function apiRequest(path, options = {}) {
-  if (typeof platformHandlers.customRequest === 'function') {
-    return platformHandlers.customRequest(path, options);
-  }
   return executeSingleRequest(path, options, false);
 }

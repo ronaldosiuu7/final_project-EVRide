@@ -1,20 +1,15 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth } from '../../integrations/authBridge.jsx';
-import { resolvePostLoginPath } from '../../integrations/authSession.js';
+import { useAuth } from '../../lib/auth.jsx';
 import { Button, TextField } from '../../components/ui/index.js';
 import ElectricScooterIllustration from '../../components/customer/ElectricScooterIllustration.jsx';
-import {
-  BoltIcon,
-  CheckCircleIcon,
-  ClockIcon,
-  ShieldCheckIcon,
-} from '../../components/customer/CustomerIcons.jsx';
+import { Icon } from '../../lib/icons.jsx';
 import { getApiErrorMessage } from '../../utils/errorMessages.js';
 import { mapApiFieldErrors } from '../../utils/validation.js';
 
 export default function LoginPage() {
-  const { login, authNotice, clearAuthNotice } = useAuth();
+  const { signIn, notice, clearNotice, returnTo, setReturnTo } = useAuth();
+  const authNotice = notice?.text || null;
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -45,11 +40,25 @@ export default function LoginPage() {
     setSubmitting(true);
     setFieldErrors({});
     setFormError('');
-    clearAuthNotice();
+    clearNotice();
 
     try {
-      const loggedInUser = await login(trimmedEmail, password);
-      const destination = resolvePostLoginPath(loggedInUser, location.state?.from);
+      const grant = await signIn({ email: trimmedEmail, password });
+      const role = grant?.user?.role;
+      // G3: honor a return target only inside the signed-in role's own
+      // prefix (fail closed on '//', cross-role, or malformed values).
+      const fromState = location.state?.from;
+      const fromPath = typeof fromState === 'string' ? fromState : fromState?.pathname;
+      let destination = role === 'STAFF' || role === 'MANAGER' ? '/admin' : '/';
+      for (const candidate of [fromPath, returnTo]) {
+        if (typeof candidate !== 'string' || !candidate.startsWith('/') || candidate.startsWith('//')) continue;
+        const pathOnly = candidate.split('?')[0].split('#')[0];
+        const isCustomerHome = pathOnly === '/app' || pathOnly.startsWith('/app/');
+        const isAdminHome = pathOnly === '/admin' || pathOnly.startsWith('/admin/');
+        if (role === 'CUSTOMER' && isCustomerHome) { destination = candidate; break; }
+        if ((role === 'STAFF' || role === 'MANAGER') && isAdminHome && !(role === 'STAFF' && pathOnly.startsWith('/admin/promotions'))) { destination = candidate; break; }
+      }
+      setReturnTo(null);
       navigate(destination, { replace: true });
     } catch (err) {
       setFieldErrors(mapApiFieldErrors(err));
@@ -66,7 +75,7 @@ export default function LoginPage() {
           <div>
             <Link to="/" className="customer-brand" aria-label="Về trang chủ EVRide">
               <span className="customer-brand-mark">
-                <BoltIcon size={18} />
+                <Icon name="bolt" size={18} />
               </span>
               <span className="customer-brand-text">
                 <strong>EVRide</strong>
@@ -83,15 +92,15 @@ export default function LoginPage() {
 
             <ul className="auth-aside-points">
               <li className="auth-aside-point">
-                <ClockIcon size={17} />
+                <Icon name="clock" size={17} />
                 <span>Giữ xe miễn phí 30 phút và trả xe tại bất kỳ trạm nào còn chỗ.</span>
               </li>
               <li className="auth-aside-point">
-                <ShieldCheckIcon size={17} />
+                <Icon name="shield" size={17} />
                 <span>Xác minh CCCD bảo mật và bàn giao trực tiếp cùng nhân viên trạm.</span>
               </li>
               <li className="auth-aside-point">
-                <CheckCircleIcon size={17} />
+                <Icon name="checkCircle" size={17} />
                 <span>Biểu giá 30 phút đầu, phút thêm và tiền cọc công khai rõ ràng.</span>
               </li>
             </ul>
@@ -104,7 +113,7 @@ export default function LoginPage() {
           <div className="auth-panel-header">
             <Link to="/" className="customer-brand auth-panel-mobile-brand" aria-label="Về trang chủ EVRide">
               <span className="customer-brand-mark">
-                <BoltIcon size={18} />
+                <Icon name="bolt" size={18} />
               </span>
               <span>EVRide</span>
             </Link>

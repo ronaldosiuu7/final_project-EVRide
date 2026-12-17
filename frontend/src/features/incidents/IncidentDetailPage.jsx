@@ -9,7 +9,7 @@ import {
   Tabs,
 } from '../../components/ui';
 import useApiQuery from '../../hooks/useApiQuery';
-import { useAuth } from '../../integrations/authBridge';
+import { useAuth } from '../../lib/auth.jsx';
 import { getUser, listActiveEmployees } from '../../services/accountsApi';
 import { listAdminStations } from '../../services/fleetApi';
 import {
@@ -45,8 +45,8 @@ import {
 
 export default function IncidentDetailPage() {
   const { incidentId } = useParams();
-  const { hasRole } = useAuth();
-  const isManager = hasRole('MANAGER');
+  const { user } = useAuth();
+  const isManager = user?.role === 'MANAGER';
 
   const [activeTab, setActiveTab] = useState('overview');
   const [eventsPage, setEventsPage] = useState(1);

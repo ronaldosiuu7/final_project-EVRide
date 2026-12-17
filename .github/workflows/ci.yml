@@ -130,6 +130,10 @@ jobs:
         working-directory: frontend
         run: npm test
 
+      - name: Run Node integration tests
+        working-directory: frontend
+        run: npm run test:node
+
       - name: Build frontend production bundle
         working-directory: frontend
         env:

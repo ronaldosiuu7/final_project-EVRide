@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { useAuth } from '../../integrations/authBridge.jsx';
+import { useAuth } from '../../lib/auth.jsx';
+import { captureIdentity, isSameIdentity } from '../../lib/api.js';
 import useApiQuery from '../../hooks/useApiQuery.js';
 import { getRentalReview } from '../../services/rentalsApi.js';
 import { createRentalReview } from '../../services/operationsApi.js';
@@ -74,12 +75,17 @@ export default function CustomerReviewSection({ rental }) {
     setSubmitting(true);
     setFieldErrors({});
     setFormError('');
+    const identity = captureIdentity();
     try {
       const payload = { rating: Number(rating) };
       if (comment.trim()) {
         payload.comment = comment.trim();
       }
       await createRentalReview(rental.id, payload);
+      if (!isSameIdentity(identity)) {
+        setFormError('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.');
+        return;
+      }
       toast.success('Cảm ơn bạn đã gửi đánh giá cho chuyến thuê!');
       reviewQuery.reload();
     } catch (err) {
