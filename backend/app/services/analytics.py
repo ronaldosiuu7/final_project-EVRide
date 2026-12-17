@@ -534,3 +534,456 @@ def revenue_details(
         "total": row["total"],
         "missing_snapshot_count": row["missing_snapshot_count"],
     }
+
+
+OPERATIONS_TIME_BASIS = {
+    "trips": "rentals.actual_start_time",
+    "cancelled_rentals": "rentals.cancelled_at",
+    "expired_rentals": "rentals.expires_at",
+    "maintenance": "maintenance_orders.opened_at",
+    "incidents": "rental_incidents.created_at",
+    "tickets": "support_tickets.created_at",
+    "snapshot": "CURRENT_SNAPSHOT",
+}
+
+
+def operations_report(
+    db,
+    from_date: date | None = None,
+    to_date: date | None = None,
+):
+    """Tổng hợp chỉ số vận hành thực tế theo khoảng ngày giờ Việt Nam."""
+    params = period_params(from_date, to_date)
+
+    summary_row = db.execute(
+        text(
+            """
+            SELECT
+                clock_timestamp() AS generated_at,
+                COUNT(*) FILTER (
+                    WHERE actual_start_time IS NOT NULL
+                      AND (
+                          CAST(:start_at AS timestamptz) IS NULL
+                          OR (
+                              actual_start_time >= CAST(:start_at AS timestamptz)
+                              AND actual_start_time < CAST(:end_at AS timestamptz)
+                          )
+                      )
+                )::int AS trip_count,
+                COUNT(*) FILTER (
+                    WHERE status = 'COMPLETED'
+                      AND actual_start_time IS NOT NULL
+                      AND (
+                          CAST(:start_at AS timestamptz) IS NULL
+                          OR (
+                              actual_start_time >= CAST(:start_at AS timestamptz)
+                              AND actual_start_time < CAST(:end_at AS timestamptz)
+                          )
+                      )
+                )::int AS completed_trip_count,
+                ROUND(
+                    AVG(
+                        EXTRACT(EPOCH FROM (actual_end_time - actual_start_time)) / 60.0
+                    ) FILTER (
+                        WHERE status = 'COMPLETED'
+                          AND actual_start_time IS NOT NULL
+                          AND actual_end_time IS NOT NULL
+                          AND (
+                              CAST(:start_at AS timestamptz) IS NULL
+                              OR (
+                                  actual_start_time >= CAST(:start_at AS timestamptz)
+                                  AND actual_start_time < CAST(:end_at AS timestamptz)
+                              )
+                          )
+                    )
+                )::int AS average_trip_minutes,
+                COUNT(DISTINCT customer_id) FILTER (
+                    WHERE actual_start_time IS NOT NULL
+                      AND (
+                          CAST(:start_at AS timestamptz) IS NULL
+                          OR (
+                              actual_start_time >= CAST(:start_at AS timestamptz)
+                              AND actual_start_time < CAST(:end_at AS timestamptz)
+                          )
+                      )
+                )::int AS customer_count,
+                COUNT(*) FILTER (
+                    WHERE cancelled_at IS NOT NULL
+                      AND (
+                          CAST(:start_at AS timestamptz) IS NULL
+                          OR (
+                              cancelled_at >= CAST(:start_at AS timestamptz)
+                              AND cancelled_at < CAST(:end_at AS timestamptz)
+                          )
+                      )
+                )::int AS cancelled_count,
+                COUNT(*) FILTER (
+                    WHERE status = 'EXPIRED'
+                      AND (
+                          CAST(:start_at AS timestamptz) IS NULL
+                          OR (
+                              expires_at >= CAST(:start_at AS timestamptz)
+                              AND expires_at < CAST(:end_at AS timestamptz)
+                          )
+                      )
+                )::int AS expired_count
+            FROM rentals
+            """
+        ),
+        params,
+    ).mappings().one()
+
+    vehicle_status_rows = db.execute(
+        text(
+            """
+            SELECT
+                s.status,
+                COUNT(v.id)::int AS count
+            FROM (
+                VALUES
+                    ('AVAILABLE', 1),
+                    ('RESERVED', 2),
+                    ('RENTED', 3),
+                    ('RETURN_PENDING', 4),
+                    ('MAINTENANCE', 5),
+                    ('SUSPECTED_STOLEN', 6),
+                    ('STOLEN', 7)
+            ) AS s(status, ord)
+            LEFT JOIN vehicles v ON v.status = s.status
+            GROUP BY s.status, s.ord
+            ORDER BY s.ord
+            """
+        )
+    ).mappings().all()
+
+    snapshot_row = db.execute(
+        text(
+            """
+            SELECT
+                (SELECT COUNT(*)::int FROM vehicles) AS vehicle_count,
+                (
+                    SELECT COUNT(*)::int
+                    FROM vehicles
+                    WHERE status = 'AVAILABLE' AND battery_percent < 20
+                ) AS low_battery_count,
+                (
+                    SELECT ROUND(AVG(battery_percent))::int
+                    FROM vehicles
+                ) AS average_battery_percent,
+                (
+                    SELECT COUNT(*)::int
+                    FROM rentals
+                    WHERE status = 'RESERVED'
+                ) AS reserved_rentals,
+                (
+                    SELECT COUNT(*)::int
+                    FROM rentals
+                    WHERE status = 'IN_RENT'
+                ) AS in_rent_rentals,
+                (
+                    SELECT COUNT(*)::int
+                    FROM rentals
+                    WHERE status = 'RETURN_PENDING'
+                ) AS return_pending_rentals,
+                (
+                    SELECT COUNT(*)::int
+                    FROM rentals
+                    WHERE status = 'IN_RENT'
+                      AND next_check_at IS NOT NULL
+                      AND next_check_at <= clock_timestamp()
+                ) AS check_ins_due,
+                (
+                    SELECT COUNT(*)::int
+                    FROM maintenance_orders
+                    WHERE status IN ('OPEN', 'IN_PROGRESS')
+                ) AS open_maintenance,
+                (
+                    SELECT COUNT(*)::int
+                    FROM rental_incidents
+                    WHERE status IN ('OPEN', 'INVESTIGATING')
+                ) AS open_incidents,
+                (
+                    SELECT COUNT(*)::int
+                    FROM support_tickets
+                    WHERE status IN ('OPEN', 'IN_PROGRESS')
+                ) AS open_tickets
+            """
+        )
+    ).mappings().one()
+
+    station_rows = db.execute(
+        text(
+            """
+            WITH vehicle_counts AS (
+                SELECT
+                    current_station_id AS station_id,
+                    COUNT(*)::int AS vehicles_present,
+                    COUNT(*) FILTER (WHERE status = 'AVAILABLE')::int AS available_vehicles
+                FROM vehicles
+                WHERE current_station_id IS NOT NULL
+                GROUP BY current_station_id
+            ),
+            pickup_counts AS (
+                SELECT
+                    pickup_station_id AS station_id,
+                    COUNT(*)::int AS pickups
+                FROM rentals
+                WHERE actual_start_time IS NOT NULL
+                  AND (
+                      CAST(:start_at AS timestamptz) IS NULL
+                      OR (
+                          actual_start_time >= CAST(:start_at AS timestamptz)
+                          AND actual_start_time < CAST(:end_at AS timestamptz)
+                      )
+                  )
+                GROUP BY pickup_station_id
+            ),
+            return_counts AS (
+                SELECT
+                    actual_return_station_id AS station_id,
+                    COUNT(*)::int AS returns
+                FROM rentals
+                WHERE actual_return_station_id IS NOT NULL
+                  AND actual_end_time IS NOT NULL
+                  AND (
+                      CAST(:start_at AS timestamptz) IS NULL
+                      OR (
+                          actual_end_time >= CAST(:start_at AS timestamptz)
+                          AND actual_end_time < CAST(:end_at AS timestamptz)
+                      )
+                  )
+                GROUP BY actual_return_station_id
+            )
+            SELECT
+                st.id::text AS station_id,
+                st.name AS station_name,
+                st.status,
+                st.capacity::int AS capacity,
+                COALESCE(vc.vehicles_present, 0)::int AS vehicles_present,
+                COALESCE(vc.available_vehicles, 0)::int AS available_vehicles,
+                COALESCE(
+                    ROUND(
+                        COALESCE(vc.vehicles_present, 0) * 100.0
+                        / NULLIF(st.capacity, 0)
+                    )::int,
+                    0
+                ) AS occupancy_percent,
+                COALESCE(pc.pickups, 0)::int AS pickups,
+                COALESCE(rc.returns, 0)::int AS returns
+            FROM stations st
+            LEFT JOIN vehicle_counts vc ON vc.station_id = st.id
+            LEFT JOIN pickup_counts pc ON pc.station_id = st.id
+            LEFT JOIN return_counts rc ON rc.station_id = st.id
+            ORDER BY pickups DESC, vehicles_present DESC, st.id ASC
+            """
+        ),
+        params,
+    ).mappings().all()
+
+    peak_hour_rows = db.execute(
+        text(
+            """
+            WITH hourly AS (
+                SELECT
+                    EXTRACT(
+                        HOUR FROM timezone('Asia/Ho_Chi_Minh', actual_start_time)
+                    )::int AS hour,
+                    COUNT(*)::int AS rental_count
+                FROM rentals
+                WHERE actual_start_time IS NOT NULL
+                  AND (
+                      CAST(:start_at AS timestamptz) IS NULL
+                      OR (
+                          actual_start_time >= CAST(:start_at AS timestamptz)
+                          AND actual_start_time < CAST(:end_at AS timestamptz)
+                      )
+                  )
+                GROUP BY 1
+            )
+            SELECT
+                h.hour::int AS hour,
+                COALESCE(hourly.rental_count, 0)::int AS rental_count
+            FROM generate_series(0, 23) AS h(hour)
+            LEFT JOIN hourly ON hourly.hour = h.hour
+            ORDER BY h.hour ASC
+            """
+        ),
+        params,
+    ).mappings().all()
+
+    top_route_rows = db.execute(
+        text(
+            """
+            SELECT
+                r.pickup_station_id::text AS pickup_station_id,
+                ps.name AS pickup_station_name,
+                r.actual_return_station_id::text AS return_station_id,
+                rs.name AS return_station_name,
+                COUNT(*)::int AS rental_count
+            FROM rentals r
+            JOIN stations ps ON ps.id = r.pickup_station_id
+            JOIN stations rs ON rs.id = r.actual_return_station_id
+            WHERE r.status = 'COMPLETED'
+              AND r.actual_start_time IS NOT NULL
+              AND r.actual_return_station_id IS NOT NULL
+              AND (
+                  CAST(:start_at AS timestamptz) IS NULL
+                  OR (
+                      r.actual_start_time >= CAST(:start_at AS timestamptz)
+                      AND r.actual_start_time < CAST(:end_at AS timestamptz)
+                  )
+              )
+            GROUP BY r.pickup_station_id, ps.name, r.actual_return_station_id, rs.name
+            ORDER BY rental_count DESC, r.pickup_station_id ASC, r.actual_return_station_id ASC
+            LIMIT 10
+            """
+        ),
+        params,
+    ).mappings().all()
+
+    period_ops_row = db.execute(
+        text(
+            """
+            SELECT
+                (
+                    SELECT COUNT(*)::int
+                    FROM maintenance_orders
+                    WHERE CAST(:start_at AS timestamptz) IS NULL
+                       OR (
+                           opened_at >= CAST(:start_at AS timestamptz)
+                           AND opened_at < CAST(:end_at AS timestamptz)
+                       )
+                ) AS maint_opened,
+                (
+                    SELECT COUNT(*)::int
+                    FROM maintenance_orders
+                    WHERE status = 'COMPLETED'
+                      AND completed_at IS NOT NULL
+                      AND (
+                          CAST(:start_at AS timestamptz) IS NULL
+                          OR (
+                              completed_at >= CAST(:start_at AS timestamptz)
+                              AND completed_at < CAST(:end_at AS timestamptz)
+                          )
+                      )
+                ) AS maint_completed,
+                (
+                    SELECT COUNT(*)::int
+                    FROM maintenance_orders
+                    WHERE status = 'CANCELLED'
+                      AND (
+                          CAST(:start_at AS timestamptz) IS NULL
+                          OR (
+                              updated_at >= CAST(:start_at AS timestamptz)
+                              AND updated_at < CAST(:end_at AS timestamptz)
+                          )
+                      )
+                ) AS maint_cancelled,
+                (
+                    SELECT COUNT(*)::int
+                    FROM rental_incidents
+                    WHERE CAST(:start_at AS timestamptz) IS NULL
+                       OR (
+                           created_at >= CAST(:start_at AS timestamptz)
+                           AND created_at < CAST(:end_at AS timestamptz)
+                       )
+                ) AS inc_reported,
+                (
+                    SELECT COUNT(*)::int
+                    FROM rental_incidents
+                    WHERE status IN ('CONFIRMED', 'CLOSED')
+                      AND (verified_outcome IS NULL OR verified_outcome <> 'FALSE_ALARM')
+                      AND (
+                          CAST(:start_at AS timestamptz) IS NULL
+                          OR (
+                              created_at >= CAST(:start_at AS timestamptz)
+                              AND created_at < CAST(:end_at AS timestamptz)
+                          )
+                      )
+                ) AS inc_confirmed,
+                (
+                    SELECT COUNT(*)::int
+                    FROM rental_incidents
+                    WHERE status = 'DISMISSED'
+                      AND (
+                          CAST(:start_at AS timestamptz) IS NULL
+                          OR (
+                              created_at >= CAST(:start_at AS timestamptz)
+                              AND created_at < CAST(:end_at AS timestamptz)
+                          )
+                      )
+                ) AS inc_dismissed,
+                (
+                    SELECT COUNT(*)::int
+                    FROM support_tickets
+                    WHERE CAST(:start_at AS timestamptz) IS NULL
+                       OR (
+                           created_at >= CAST(:start_at AS timestamptz)
+                           AND created_at < CAST(:end_at AS timestamptz)
+                       )
+                ) AS ticket_created,
+                (
+                    SELECT COUNT(*)::int
+                    FROM support_tickets
+                    WHERE status IN ('RESOLVED', 'CLOSED')
+                      AND resolved_at IS NOT NULL
+                      AND (
+                          CAST(:start_at AS timestamptz) IS NULL
+                          OR (
+                              resolved_at >= CAST(:start_at AS timestamptz)
+                              AND resolved_at < CAST(:end_at AS timestamptz)
+                          )
+                      )
+                ) AS ticket_resolved
+            """
+        ),
+        params,
+    ).mappings().one()
+
+    return {
+        "from_date": from_date.isoformat() if from_date else None,
+        "to_date": to_date.isoformat() if to_date else None,
+        "timezone": "Asia/Ho_Chi_Minh",
+        "time_basis": OPERATIONS_TIME_BASIS,
+        "generated_at": summary_row["generated_at"],
+        "summary": {
+            "trip_count": summary_row["trip_count"],
+            "completed_trip_count": summary_row["completed_trip_count"],
+            "average_trip_minutes": summary_row["average_trip_minutes"],
+            "customer_count": summary_row["customer_count"],
+            "cancelled_count": summary_row["cancelled_count"],
+            "expired_count": summary_row["expired_count"],
+        },
+        "current": {
+            "vehicles_by_status": [dict(r) for r in vehicle_status_rows],
+            "vehicle_count": snapshot_row["vehicle_count"],
+            "active_rentals": {
+                "reserved": snapshot_row["reserved_rentals"],
+                "in_rent": snapshot_row["in_rent_rentals"],
+                "return_pending": snapshot_row["return_pending_rentals"],
+            },
+            "low_battery_count": snapshot_row["low_battery_count"],
+            "average_battery_percent": snapshot_row["average_battery_percent"],
+            "check_ins_due": snapshot_row["check_ins_due"],
+            "open_maintenance": snapshot_row["open_maintenance"],
+            "open_incidents": snapshot_row["open_incidents"],
+            "open_tickets": snapshot_row["open_tickets"],
+        },
+        "stations": [dict(r) for r in station_rows],
+        "peak_hours": [dict(r) for r in peak_hour_rows],
+        "top_routes": [dict(r) for r in top_route_rows],
+        "maintenance": {
+            "opened": period_ops_row["maint_opened"],
+            "completed": period_ops_row["maint_completed"],
+            "cancelled": period_ops_row["maint_cancelled"],
+        },
+        "incidents": {
+            "reported": period_ops_row["inc_reported"],
+            "confirmed": period_ops_row["inc_confirmed"],
+            "dismissed": period_ops_row["inc_dismissed"],
+        },
+        "tickets": {
+            "created": period_ops_row["ticket_created"],
+            "resolved": period_ops_row["ticket_resolved"],
+        },
+    }

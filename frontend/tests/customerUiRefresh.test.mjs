@@ -607,7 +607,7 @@ test('AdminLayout and /admin route guard remain intact without regressions from 
 // shows honest unconnected status': the CustomerWalletPage portion is dropped
 // with that ratified-DROP page; its Tabs items-prop assertion is preserved by
 // rendering the shared Tabs component directly.
-test('Tabs renders items prop, CustomerRentalDetailPage shows 4-step stepper, and OperationalAnalyticsPage shows honest unconnected status', async () => {
+test('Tabs renders items prop, CustomerRentalDetailPage shows 4-step stepper, and OperationalAnalyticsPage renders live operations KPIs', async () => {
   const originalFetch = globalThis.fetch;
   resetPlatformApi();
 
@@ -623,6 +623,72 @@ test('Tabs renders items prop, CustomerRentalDetailPage shows 4-step stepper, an
     const u = String(url);
     if (u.endsWith('/auth/refresh')) return jsonResponse({ data: customerGrant });
     if (u.endsWith('/users/me')) return jsonResponse({ data: customerGrant.user });
+    if (u.includes('/analytics/operations')) {
+      return jsonResponse({
+        data: {
+          from_date: '2026-12-01',
+          to_date: '2026-12-17',
+          timezone: 'Asia/Ho_Chi_Minh',
+          generated_at: '2026-12-17T11:00:00Z',
+          summary: {
+            trip_count: 14,
+            completed_trip_count: 12,
+            average_trip_minutes: 48,
+            customer_count: 6,
+            cancelled_count: 1,
+            expired_count: 1,
+          },
+          current: {
+            vehicles_by_status: [
+              { status: 'AVAILABLE', count: 8 },
+              { status: 'RESERVED', count: 1 },
+              { status: 'RENTED', count: 2 },
+              { status: 'RETURN_PENDING', count: 0 },
+              { status: 'MAINTENANCE', count: 1 },
+              { status: 'SUSPECTED_STOLEN', count: 0 },
+              { status: 'STOLEN', count: 0 },
+            ],
+            vehicle_count: 12,
+            active_rentals: { reserved: 1, in_rent: 2, return_pending: 0 },
+            low_battery_count: 1,
+            average_battery_percent: 78,
+            check_ins_due: 0,
+            open_maintenance: 1,
+            open_incidents: 0,
+            open_tickets: 2,
+          },
+          stations: [
+            {
+              station_id: '1',
+              station_name: 'Trạm Hồ Gươm',
+              status: 'ACTIVE',
+              capacity: 10,
+              vehicles_present: 6,
+              available_vehicles: 5,
+              occupancy_percent: 60,
+              pickups: 9,
+              returns: 8,
+            },
+          ],
+          peak_hours: Array.from({ length: 24 }, (_, hour) => ({
+            hour,
+            rental_count: hour === 8 ? 5 : 0,
+          })),
+          top_routes: [
+            {
+              pickup_station_id: '1',
+              pickup_station_name: 'Trạm Hồ Gươm',
+              return_station_id: '2',
+              return_station_name: 'Trạm Cầu Giấy',
+              rental_count: 4,
+            },
+          ],
+          maintenance: { opened: 2, completed: 1, cancelled: 0 },
+          incidents: { reported: 1, confirmed: 0, dismissed: 1 },
+          tickets: { created: 3, resolved: 1 },
+        },
+      });
+    }
     if (u.includes('/handovers')) {
       return jsonResponse({ data: [], meta: { page: 1, page_size: 20, total: 0 } });
     }
@@ -707,7 +773,12 @@ test('Tabs renders items prop, CustomerRentalDetailPage shows 4-step stepper, an
     assert.match(extractVisibleText(rentalRoot.toJSON()), /Giữ xe 30 phút/);
 
     const opsText = extractVisibleText(opsRoot.toJSON());
-    assert.match(opsText, /Chưa kết nối dữ liệu trực tiếp/);
+    assert.match(opsText, /Lượt thuê trong kỳ/);
+    assert.match(opsText, /14/);
+    assert.match(opsText, /48 phút/);
+    assert.match(opsText, /Trạm Hồ Gươm/);
+    assert.match(opsText, /Trạm Cầu Giấy/);
+    assert.doesNotMatch(opsText, /Chưa kết nối dữ liệu trực tiếp/);
     assert.doesNotMatch(opsText, /Q3|Q5|Q8|RANK|as_of_date|OBSERVED_|demo|mock|fixture/i);
   } finally {
     act(() => tabsRoot?.unmount());
