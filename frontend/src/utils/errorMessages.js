@@ -103,6 +103,8 @@ export const ERROR_MESSAGES_BY_CODE = {
   RENT_SETTLEMENT_REQUIRED: 'Phải quyết toán tiền thuê sự cố trước khi hoàn cọc dư.',
   BILLING_CUTOFF_REQUIRED: 'Chưa có mốc dừng cước để quyết toán tiền thuê sự cố.',
   RENT_ALREADY_SETTLED: 'Tiền thuê của hồ sơ sự cố này đã được quyết toán trước đó.',
+  UNSUPPORTED_PRICING_SNAPSHOT: 'Chuyến thuê dùng chính sách giá cũ/không hợp lệ nên hệ thống không tự tính tiền thuê sự cố. Cần đối chiếu thủ công hoặc làm sạch dữ liệu.',
+  DEPOSIT_HELD_MISMATCH: 'Tiền cọc đang giữ không khớp sổ giao dịch (thiếu bút toán cọc). Cần đối chiếu dữ liệu trước khi quyết toán.',
   INVOICE_ALREADY_EXISTS: 'Chuyến thuê đã có hóa đơn được phát hành.',
   COMPENSATION_NOT_APPROVED: 'Nghĩa vụ bồi thường ngoài hệ thống chưa được ghi nhận hợp lệ.',
   COMPENSATION_ALREADY_SETTLED: 'Kết quả bồi thường đã được chốt trước đó.',
@@ -117,6 +119,7 @@ export const ERROR_MESSAGES_BY_CODE = {
   UNSUPPORTED_MEDIA_TYPE: 'Định dạng tệp không hợp lệ (chỉ chấp nhận ảnh JPEG, PNG hoặc WebP).',
   VALIDATION_ERROR: 'Dữ liệu gửi lên không hợp lệ. Vui lòng kiểm tra lại các trường nhập.',
   INVALID_AMOUNT: 'Số tiền nạp phải lớn hơn 0 và đúng định dạng cho phép.',
+  TOPUP_AMOUNT_TOO_LOW: 'Số tiền nạp tối thiểu là 10.000 ₫.',
   TOPUP_BACKEND_INCOMPATIBLE:
     'Chức năng gửi yêu cầu nạp tiền hiện tạm thời bảo trì. Vui lòng thử lại sau hoặc liên hệ quầy trạm.',
   INVALID_ASSIGNEE: 'Người phụ trách phải là nhân viên hoặc quản lý đang hoạt động.',
