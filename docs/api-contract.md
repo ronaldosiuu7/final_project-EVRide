@@ -13,7 +13,7 @@ Tài liệu này là nguồn hợp đồng API chính của EVRide V1, đối ch
 | Ticket hỗ trợ, bảo trì (`incident_id` tùy chọn), GPS demo, đánh giá, 12 FAQ | Đã triển khai (`operations.py`) |
 | Tải lên/tải xuống file cục bộ & đính kèm bằng chứng ticket | Đã triển khai (`files.py`, `operations.py`); luồng presigned URL (`upload-intents`/`complete`) là mở rộng dự kiến |
 | Kiểm tra chuyến 24 giờ & phân hệ sự cố thu gọn (bồi thường ngoài hệ thống) | Đã triển khai (`rental_check_ins.py`, `incidents.py`, `incident_recovery.py`, `incident_finance.py`, `incident_completion.py`) |
-| Báo cáo thống kê (`/analytics/*`) | Đã triển khai 3 API doanh thu/tài chính (`revenue`, `financial-summary`, `revenue-details` trong `analytics.py`) |
+| Báo cáo thống kê (`/analytics/*`) | Đã triển khai 4 API doanh thu/tài chính & vận hành (`revenue`, `financial-summary`, `revenue-details`, `operations` trong `analytics.py`) |
 
 Số mục chính sách (1–12) được trích dẫn trong tài liệu này thuộc [Sổ quyết định V1](v1-decisions.md); mục 12 của tài liệu này là phần kiểm tra hệ thống và tiêu chí nghiệm thu.
 
@@ -251,6 +251,7 @@ Với `file_attachments`, `owner_id` là trường response suy ra từ đúng m
 | PATCH `/users/me` | C/S/M | `{name}` | User |
 | POST `/users/me/change-password` | C/S/M (Web CSRF) | `{current_password, new_password}`; header `Origin`, `X-EVRide-CSRF: 1` | 200 `{changed: true, reauthenticate: true}` |
 | GET `/users/me/documents` | C/S/M | Phân trang | Document[] |
+| GET `/user-documents` | S/M | `status?` (mặc định `PENDING`, thứ tự FIFO), `document_type?`, `user_id?`, phân trang | Document[] kèm `customer_name`, `customer_email` (số che, không ảnh) |
 | POST `/users/me/documents` | C/S/M | `{document_type, document_number, front_file_id, back_file_id, expires_on?, birth_date?}` | 201 Document, trạng thái PENDING |
 | GET `/user-documents/{id}/sensitive` | Owner/S/M | — | `{id, document_number, document_type, front_download_url, back_download_url}` |
 | PATCH `/user-documents/{id}/verification` | S/M | `{verified_status: "VERIFIED" hoặc "REJECTED", verified_birth_date?, expires_on?}` | Document |
@@ -263,7 +264,7 @@ Với `file_attachments`, `owner_id` là trường response suy ra từ đúng m
 
 M không tự khóa/hạ quyền tài khoản MANAGER cuối cùng; không đổi CUSTOMER thành nhân viên bằng PATCH để tránh nhập nhằng quyền sở hữu dữ liệu. Tạo nhân viên dùng POST `/users`. Không có DELETE tài khoản trong V1.
 
-Giấy tờ chỉ nhận loại CCCD/PASSPORT/DRIVER_LICENSE. `front_file_id` và `back_file_id` phải là **2 ID khác nhau**, cùng trỏ tới file ảnh `READY` thuộc chính người dùng đang đăng nhập (`uploaded_by == current_user.id`) và chưa đính kèm cho tài nguyên nào khác (`409 FILE_ALREADY_ATTACHED`); không nhận URL tùy ý để backend tải về. Endpoint `/sensitive` trả đường dẫn tải có xác thực `/api/v1/files/{id}/download` kèm `Cache-Control: private, no-store` (chưa trả presigned URL và chưa ghi `AuditLog` khi đọc ở bản hiện tại); các API danh sách không trả ảnh hoặc số đầy đủ. S/M không tự duyệt giấy tờ của mình. Nộp lại giấy tờ tạo bản PENDING mới, không sửa bằng chứng đã duyệt.
+Giấy tờ chỉ nhận loại CCCD/PASSPORT/DRIVER_LICENSE. `front_file_id` và `back_file_id` phải là **2 ID khác nhau**, cùng trỏ tới file ảnh `READY` thuộc chính người dùng đang đăng nhập (`uploaded_by == current_user.id`) và chưa đính kèm cho tài nguyên nào khác (`409 FILE_ALREADY_ATTACHED`); không nhận URL tùy ý để backend tải về. Endpoint `/sensitive` trả đường dẫn tải có xác thực `/api/v1/files/{id}/download` kèm `Cache-Control: private, no-store` và ghi `AuditLog` (`DOCUMENT_SENSITIVE_VIEWED`); các API danh sách không trả ảnh hoặc số đầy đủ. S/M không tự duyệt giấy tờ của mình. Nộp lại giấy tờ tạo bản PENDING mới, không sửa bằng chứng đã duyệt.
 
 Khi POST giấy tờ, backend khóa các bản ghi `StoredFile` theo thứ tự ID tăng dần rồi gắn với tài liệu mới bằng `USER_DOCUMENT_FRONT`/`USER_DOCUMENT_BACK` trong cùng transaction; client không gửi URL file hoặc ID tài liệu do mình chọn.
 
@@ -344,6 +345,7 @@ Luồng sự cố theo mục 9.1 và quyết định 12: khách gửi ticket ch�
 | --- | --- | --- | --- |
 | POST `/rentals` | C, I | `{vehicle_id, pickup_station_id}` | 201 Rental |
 | GET `/rentals` | C/S/M | `status?, vehicle_id?, pickup_station_id?, created_from?, created_to?`, phân trang; S/M thêm `customer_id?` | Rental[]; C chỉ của mình |
+| GET `/users/me/rental-summary` | C | `created_from?, created_to?` | `{completed_count, total_spent, total_duration_seconds, total_distance_km, distance_is_estimate}` |
 | GET `/rentals/{id}` | Owner/S/M | — | Rental |
 | POST `/rentals/{id}/cancel` | C sở hữu, I | `{}` | Rental CANCELLED |
 | POST `/rentals/{id}/cancel-operational` | S/M, I | `{reason, note}` | Rental CANCELLED; chỉ RESERVED trước pickup, lý do lỗi xe/hệ thống được xác nhận, audit và miễn hạn mức |
@@ -680,9 +682,10 @@ Gọi initiate-return lần nữa với cùng dữ liệu trả phiên đã có,
 | Method / path | Quyền | Request | Thành công |
 | --- | --- | --- | --- |
 | GET `/wallets/me` | C | — | Wallet |
+| GET `/wallets/me/summary` | C | — | `{topped_up_this_month, spent_this_month, pending_topup_count, pending_topup_amount, period_start, period_end, timezone}` |
 | GET `/wallets/me/transactions` | C | `type?, status?, from?, to?`, phân trang | WalletTransaction[] |
 | GET `/wallets/me/topups` | C | `status?` (`PENDING` \| `APPROVED` \| `REJECTED`), phân trang | TopUpRequest[] |
-| POST `/wallets/me/topups` | C, I | `{amount}` (chuỗi thập phân dương, `extra="forbid"`) | 201 TopUpRequest (`status: "PENDING"`, `payment_mode: "DEMO"`) — **Breaking change:** không cộng tiền ngay |
+| POST `/wallets/me/topups` | C, I | `{amount}` (chuỗi thập phân dương `>= WALLET_TOPUP_MIN_AMOUNT`, mặc định `10000`, `extra="forbid"`) | 201 TopUpRequest (`status: "PENDING"`, `payment_mode: "DEMO"`) — **Breaking change:** không cộng tiền ngay |
 | GET `/wallet-topup-requests` | S/M | `status?`, `customer_id?`, phân trang | TopUpRequest[] |
 | GET `/wallet-topup-requests/{id}` | Chủ yêu cầu/S/M | — | TopUpRequest (khách khác nhận `404`) |
 | POST `/wallet-topup-requests/{id}/approve` | S/M, I | `{}` (tùy chọn, `extra="forbid"`) | 200 `{...TopUpRequest, wallet_transaction: WalletTransaction, wallet: Wallet}` |
@@ -695,7 +698,7 @@ Gọi initiate-return lần nữa với cùng dữ liệu trả phiên đã có,
 
 Quy trình nạp tiền mô phỏng gồm 2 bước (thay thế luồng cộng ngay trước đây):
 
-- **Tạo yêu cầu (`POST /wallets/me/topups`)**: chỉ bật khi cấu hình `DEMO_PAYMENTS_ENABLED` (`503 FEATURE_NOT_ENABLED` nếu tắt). Kiểm tra tài khoản khách `ACTIVE` (`403 ACCOUNT_DISABLED`), ví `ACTIVE` (`409 WALLET_UNAVAILABLE`), `amount > 0` hợp lệ với `Numeric(12,2)`. Tạo bản ghi `wallet_topup_requests` ở trạng thái `PENDING`; **không** thay đổi số dư ví và **không** tạo `WalletTransaction TOPUP SUCCESS`. Không cho khách truyền `status`, `reviewed_by`, `wallet_transaction_id` hoặc `wallet_id` (`422 VALIDATION_ERROR`).
+- **Tạo yêu cầu (`POST /wallets/me/topups`)**: chỉ bật khi cấu hình `DEMO_PAYMENTS_ENABLED` (`503 FEATURE_NOT_ENABLED` nếu tắt). Kiểm tra tài khoản khách `ACTIVE` (`403 ACCOUNT_DISABLED`), ví `ACTIVE` (`409 WALLET_UNAVAILABLE`), `amount > 0` hợp lệ với `Numeric(12,2)` và đạt mức tối thiểu `WALLET_TOPUP_MIN_AMOUNT` (mặc định `10000`, nhỏ hơn trả `422 TOPUP_AMOUNT_TOO_LOW`). Tạo bản ghi `wallet_topup_requests` ở trạng thái `PENDING`; **không** thay đổi số dư ví và **không** tạo `WalletTransaction TOPUP SUCCESS`. Không cho khách truyền `status`, `reviewed_by`, `wallet_transaction_id` hoặc `wallet_id` (`422 VALIDATION_ERROR`).
 - **Phê duyệt (`POST /wallet-topup-requests/{id}/approve`)**: `STAFF` hoặc `MANAGER` xác nhận yêu cầu `PENDING`. Chỉ hoạt động khi `DEMO_PAYMENTS_ENABLED` bật (`503 FEATURE_NOT_ENABLED` nếu tắt). Dưới khóa `customer -> wallet -> wallet_topup_requests`, kiểm tra lại trạng thái `PENDING`, không tự duyệt (`403 FORBIDDEN`), tài khoản khách `ACTIVE` (`403 ACCOUNT_DISABLED`), ví `ACTIVE` (`409 WALLET_UNAVAILABLE`), số dư sau cộng không vượt `9999999999.99` (`409 WALLET_LIMIT_EXCEEDED`). Nếu đạt điều kiện, cộng đúng `amount` vào `wallets.balance`, tạo đúng một `WalletTransaction` (`type = "TOPUP"`, `status = "SUCCESS"`, ghi `balance_before`/`balance_after`), cập nhật yêu cầu sang `APPROVED` (`reviewed_by`, `reviewed_at`, `wallet_transaction_id`) và ghi `AuditLog` nguyên tử; lỗi ở bất kỳ bước nào sẽ giữ `PENDING` và rollback toàn bộ.
 - **Từ chối (`POST /wallet-topup-requests/{id}/reject`)**: `STAFF` hoặc `MANAGER` từ chối yêu cầu `PENDING` kèm `reason` không rỗng (`422 VALIDATION_ERROR` nếu thiếu/rỗng). Từ chối và các API tra cứu (`GET /wallets/me/topups`, `GET /wallet-topup-requests*`) **không** yêu cầu bật `DEMO_PAYMENTS_ENABLED`; cho phép từ chối yêu cầu `PENDING` ngay cả khi ví hoặc tài khoản khách đã bị khóa. Không thay đổi số dư hoặc tạo `WalletTransaction`.
 - **Tính bất biến & chống trùng**: Số tiền yêu cầu là bất biến; yêu cầu đã `APPROVED` hoặc `REJECTED` không thể mở lại hay chuyển trạng thái (`409 INVALID_STATE_TRANSITION`). Hai thao tác duyệt hoặc duyệt/từ chối đồng thời chỉ có tối đa một thao tác thành công. Retry cùng `Idempotency-Key` và body replay nguyên kết quả; cùng key khác body trả `409 IDEMPOTENCY_CONFLICT`. Các giao dịch `TOPUP SUCCESS` lịch sử trong `wallet_transactions` được giữ nguyên và vẫn đọc được qua `GET /wallets/me/transactions`.
@@ -745,7 +748,7 @@ Chính sách mục 12 đã được thu gọn ngày 13/11/2026: thay workflow c�
 | POST `/maintenance-orders/{id}/complete` | S/M, I | `{resolution_note}` | MaintenanceOrder COMPLETED |
 | POST `/maintenance-orders/{id}/cancel` | S/M, I | `{reason}` | MaintenanceOrder CANCELLED |
 | POST `/rentals/{id}/review` | C sở hữu | `{rating, comment?}` | 201 Review |
-| GET `/rentals/{id}/review` | Owner/S/M | — | Review hoặc 404 |
+| GET `/rentals/{id}/review` | Owner/S/M | — | Review hoặc `data: null` (200) nếu chưa đánh giá; người khác nhận 404 |
 
 Code ticket hiện nhận IN_RENT/RETURN_PENDING/INCIDENT_PENDING/STOLEN/COMPLETED. Assignee phải STAFF/MANAGER ACTIVE; IN_PROGRESS cần người phụ trách, RESOLVED cần resolution_note. OPEN → IN_PROGRESS → RESOLVED → CLOSED, không chuyển ngược. Trên COMPLETED chỉ lưu phản ánh/bằng chứng; không mở hồ sơ tài chính, mở lại rental, sửa hóa đơn hoặc thu hồi khuyến mãi. Kiểm tra/bảo trì vẫn được phép theo điều kiện vận hành.
 
@@ -803,13 +806,14 @@ Chatbot FAQ không lưu lịch sử hội thoại DB, message 1–2.000 ký tự
 
 S/M được truy cập. Các endpoint dưới trả 200 theo envelope chung. Tham số `from_date`, `to_date` phải đi cùng nhau; bỏ cả hai lấy toàn bộ dữ liệu, có cả hai thì `from_date <= to_date`. Khoảng thời gian bao gồm ngày cuối bằng cách chuyển sang khoảng UTC `[đầu ngày from_date, đầu ngày sau to_date)` theo giờ Việt Nam.
 
-Hiện tại `backend/app/api/v1/analytics.py` triển khai 3 endpoint doanh thu/tài chính (`/analytics/revenue`, `/analytics/financial-summary`, `/analytics/revenue-details`). Phạm vi V1 không bao gồm các API thống kê vận hành bổ sung.
+Hiện tại `backend/app/api/v1/analytics.py` triển khai 4 endpoint doanh thu, tài chính và phân tích vận hành (`/analytics/revenue`, `/analytics/financial-summary`, `/analytics/revenue-details`, `/analytics/operations`).
 
 | GET path | Trạng thái | Query bổ sung | Schema `data` |
 | --- | --- | --- | --- |
 | `/analytics/revenue` | **Đã triển khai** | `from_date?, to_date?` | `{items: [{month, vehicle_model, rental_count, revenue, cumulative_revenue, share_percent}], rental_count, total_revenue, missing_snapshot_count}` |
 | `/analytics/financial-summary` | **Đã triển khai** | `from_date?, to_date?` | Tổng doanh thu thuê thường/sự cố; bồi thường thu/hoàn trong kỳ (từ dữ liệu cũ nếu có); hoàn cọc sự cố trong kỳ; `deposit_held_current` (`all_rentals`, `confirmed_incidents`) |
 | `/analytics/revenue-details` | **Đã triển khai** | `from_date?, to_date?, page, page_size` | `{items: [{rental_id, invoice_id, revenue_type, recognized_at, vehicle_model, revenue}], page, page_size, total, missing_snapshot_count}` |
+| `/analytics/operations` | **Đã triển khai** | `from_date?, to_date?` | `{from_date, to_date, timezone, time_basis, generated_at, summary, current, stations, peak_hours, top_routes, maintenance, incidents, tickets}` |
 
 Định nghĩa:
 
@@ -933,7 +937,7 @@ Migration phải bảo toàn nghĩa dữ liệu lịch sử. Nếu giá cũ chư
   - Ví mô phỏng kèm quy trình phê duyệt nạp tiền (`wallet_topup_requests`: `PENDING` -> `APPROVED`/`REJECTED` bởi `STAFF`/`MANAGER`), khuyến mãi, giữ xe 30 phút, nhận xe, tiếp nhận trả xe (`RETURN_PENDING`), báo giá 10 phút và quyết toán trả xe.
   - Ticket hỗ trợ, upload/download file cục bộ, đính kèm bằng chứng ticket, bảo trì dùng chung (`/maintenance-orders` với `incident_id` tùy chọn), GPS demo, đánh giá chuyến và 12 câu FAQ có nguồn.
   - Danh sách cần kiểm tra 24 giờ (`/rental-check-ins`) và phân hệ sự cố thu gọn (`rental_incidents`, `INCIDENT_PENDING`, `CLOSED_INCIDENT`, giải phóng xe độc lập công nợ khách, quyết toán thuê/hoàn cọc dư, ghi nhận bồi thường ngoài hệ thống qua `POST /compensation/external-settlement`).
-  - 3 API báo cáo doanh thu và tổng hợp tài chính (`/analytics/revenue`, `/analytics/financial-summary`, `/analytics/revenue-details`).
+  - 4 API báo cáo doanh thu, tổng hợp tài chính và phân tích vận hành (`/analytics/revenue`, `/analytics/financial-summary`, `/analytics/revenue-details`, `/analytics/operations`), cùng hàng đợi hồ sơ KYC (`GET /user-documents`) và API tổng hợp ví/lịch sử khách hàng (`/wallets/me/summary`, `/users/me/rental-summary`).
   - Gia cố bảo mật & Rate Limiting (PR #47, #48): kiểm định ảnh tĩnh bằng Pillow + magic bytes, streaming upload + giới hạn multipart/JSON 1 MiB, chặn NUL byte & tràn `MAX_BIGINT`/`MAX_PAGE`, kiểm tra quyền sở hữu tệp eKYC, `SecurityHeadersMiddleware`, `TrustedHostMiddleware`, tắt Swagger ở `production`, global `500 INTERNAL_ERROR` handler, `PUBLIC_POLICY_SOURCES` cho FAQ, Redis Bloom Filter + Rate Limiter nguyên tử (Lua script + fallback RAM) cho login và các endpoint nhạy cảm.
 - **Phần mở rộng / chưa triển khai ở Backend:**
   - Luồng presigned URL với object storage bên ngoài (`POST /files/upload-intents`, `POST /files/{id}/complete`) và đính kèm ảnh qua API cho mọi loại owner ngoài ticket/eKYC.
