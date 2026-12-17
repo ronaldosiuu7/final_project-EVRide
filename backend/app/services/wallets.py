@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from decimal import Decimal
+from typing import Any
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.core.settings import get_settings
@@ -26,6 +28,14 @@ ZERO = Decimal("0.00")
 MAX_WALLET_MONEY = Decimal("9999999999.99")
 TOPUP_REQUEST_STATUSES = ("PENDING", "APPROVED", "REJECTED")
 REVIEWER_ROLES = ("STAFF", "MANAGER")
+LOCAL_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+
+
+def _format_vnd_amount(amount: Decimal) -> str:
+    quantized = amount.quantize(Decimal("0.01"))
+    if quantized == quantized.to_integral_value():
+        return f"{int(quantized):,}".replace(",", ".")
+    return f"{quantized:,.2f}".replace(",", ".")
 
 
 def _require_demo_payments_enabled():
@@ -266,6 +276,88 @@ def get_wallet_for_user(session: Session, user_id: int) -> Wallet:
     return wallet
 
 
+def get_wallet_summary(session: Session, user_id: int) -> dict[str, Any]:
+    """Tổng hợp số liệu ví tháng hiện tại (giờ Việt Nam) và các yêu cầu nạp đang chờ duyệt."""
+    wallet = get_wallet_for_user(session, user_id)
+    now_local = datetime.now(timezone.utc).astimezone(LOCAL_TZ)
+    month_start_local = now_local.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    if month_start_local.month == 12:
+        next_month_local = month_start_local.replace(year=month_start_local.year + 1, month=1)
+    else:
+        next_month_local = month_start_local.replace(month=month_start_local.month + 1)
+
+    period_start = month_start_local.astimezone(timezone.utc)
+    period_end = next_month_local.astimezone(timezone.utc)
+
+    tx_agg = session.execute(
+        select(
+            func.coalesce(
+                func.sum(
+                    case((WalletTransaction.type == "TOPUP", WalletTransaction.amount), else_=ZERO)
+                ),
+                ZERO,
+            ).label("topped_up"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            WalletTransaction.type.in_(
+                                ("RENTAL_DEPOSIT", "RENTAL_PAYMENT", "COMPENSATION_PAYMENT")
+                            ),
+                            WalletTransaction.amount,
+                        ),
+                        else_=ZERO,
+                    )
+                ),
+                ZERO,
+            ).label("debits"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            WalletTransaction.type.in_(("RENTAL_REFUND", "COMPENSATION_REFUND")),
+                            WalletTransaction.amount,
+                        ),
+                        else_=ZERO,
+                    )
+                ),
+                ZERO,
+            ).label("refunds"),
+        ).where(
+            WalletTransaction.wallet_id == wallet.id,
+            WalletTransaction.status == "SUCCESS",
+            WalletTransaction.created_at >= period_start,
+            WalletTransaction.created_at < period_end,
+        )
+    ).mappings().one()
+
+    topped_up = Decimal(tx_agg["topped_up"] or ZERO).quantize(Decimal("0.01"))
+    debits = Decimal(tx_agg["debits"] or ZERO)
+    refunds = Decimal(tx_agg["refunds"] or ZERO)
+    spent = max(ZERO, debits - refunds).quantize(Decimal("0.01"))
+
+    pending_agg = session.execute(
+        select(
+            func.count().label("pending_count"),
+            func.coalesce(func.sum(WalletTopupRequest.amount), ZERO).label("pending_amount"),
+        ).where(
+            WalletTopupRequest.wallet_id == wallet.id,
+            WalletTopupRequest.status == "PENDING",
+        )
+    ).mappings().one()
+
+    pending_amount = Decimal(pending_agg["pending_amount"] or ZERO).quantize(Decimal("0.01"))
+    return {
+        "topped_up_this_month": format(topped_up, ".2f"),
+        "spent_this_month": format(spent, ".2f"),
+        "pending_topup_count": int(pending_agg["pending_count"] or 0),
+        "pending_topup_amount": format(pending_amount, ".2f"),
+        "period_start": period_start,
+        "period_end": period_end,
+        "timezone": "Asia/Ho_Chi_Minh",
+    }
+
+
 def create_topup_request(
     session: Session,
     *,
@@ -275,6 +367,13 @@ def create_topup_request(
 ) -> WalletTopupRequest:
     provider = _require_demo_payments_enabled()
     normalized_amount = _validate_positive_amount(amount)
+    min_amount = get_settings().wallet_topup_min_amount
+    if normalized_amount < min_amount:
+        raise ServiceError(
+            422,
+            "TOPUP_AMOUNT_TOO_LOW",
+            f"Số tiền nạp tối thiểu là {_format_vnd_amount(min_amount)} ₫.",
+        )
     instruction = provider.prepare_topup(amount=normalized_amount)
 
     # Thứ tự khóa toàn cục: customer (users) -> wallet.

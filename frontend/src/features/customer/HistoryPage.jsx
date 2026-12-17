@@ -2,7 +2,13 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api.js';
 import { useSubmit } from '../../lib/useSubmit.js';
-import { useInvoice, useRentalDetail, useRentals, useReview } from '../../lib/customerResources.js';
+import {
+  useInvoice,
+  useRentalDetail,
+  useRentalSummary,
+  useRentals,
+  useReview,
+} from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
@@ -199,8 +205,21 @@ function InvoiceDialog({ rentalId, onClose, stationNames = {}, stationsById = {}
         )}
         <div className="wal-modal-actions hist-invoice-actions">
           <button type="button" className="btn btn-outline" onClick={onClose}>Đóng</button>
-          <button type="button" className="btn btn-primary" disabled={!rental} onClick={() => window.print()}>
-            <Icon name="download" size={16} /> Tải hóa đơn PDF
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!rental}
+            onClick={() => {
+              const cleanup = () => {
+                document.body.classList.remove('printing-invoice');
+                window.removeEventListener('afterprint', cleanup);
+              };
+              document.body.classList.add('printing-invoice');
+              window.addEventListener('afterprint', cleanup);
+              window.print();
+            }}
+          >
+            <Icon name="download" size={16} /> In / Lưu PDF
           </button>
         </div>
       </div>
@@ -229,6 +248,8 @@ export default function HistoryPage() {
 
   const range = monthRange(month);
   const rentalsQuery = useRentals({ status: status || undefined, ...range, page, page_size: HISTORY_RENTALS_PAGE_SIZE });
+  const summaryQuery = useRentalSummary(range);
+  const rentalSummary = summaryQuery.data;
   const items = rentalsQuery.data ?? [];
   const meta = rentalsQuery.meta ?? {};
   const loading = rentalsQuery.loading;
@@ -345,14 +366,14 @@ export default function HistoryPage() {
           },
           {
             label: 'Tổng quãng đường',
-            value: '—',
-            detail: 'Chưa có số liệu tổng hợp',
+            value: rentalSummary ? formatKm(rentalSummary.total_distance_km) : '—',
+            detail: 'Ước tính theo trạm nhận/trả',
             spotlight: true,
           },
           {
             label: 'Tổng chi tiêu',
-            value: '—',
-            detail: 'Chưa có số liệu tổng hợp',
+            value: rentalSummary ? formatMoney(rentalSummary.total_spent) : '—',
+            detail: rentalSummary ? `${rentalSummary.completed_count} chuyến hoàn tất` : 'Trong kỳ đã chọn',
             modifier: 'balance',
             spotlight: true,
           },

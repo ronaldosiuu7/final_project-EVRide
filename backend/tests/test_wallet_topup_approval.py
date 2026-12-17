@@ -260,6 +260,15 @@ def test_invalid_topup_inputs_and_strict_fields_rejected(pg_env):
         assert r.status_code == 422, payload
         assert r.json()["error"]["code"] == "VALIDATION_ERROR"
 
+    for low_amount in ("1000.00", "9999.99"):
+        r_low = client.post(
+            "/api/v1/wallets/me/topups",
+            json={"amount": low_amount},
+            headers=_headers(f"low-{low_amount}"),
+        )
+        assert r_low.status_code == 422, low_amount
+        assert r_low.json()["error"]["code"] == "TOPUP_AMOUNT_TOO_LOW"
+
     # Tạo 1 yêu cầu hợp lệ để kiểm tra validate của approve/reject.
     created = client.post(
         "/api/v1/wallets/me/topups",

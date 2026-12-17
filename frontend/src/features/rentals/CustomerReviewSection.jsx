@@ -61,8 +61,9 @@ export default function CustomerReviewSection({ rental }) {
   }
 
   const isNotReviewedYet =
-    reviewQuery.error &&
-    (reviewQuery.error.status === 404 || reviewQuery.error.code === 'NOT_FOUND');
+    (!reviewQuery.loading && !reviewQuery.error && reviewQuery.data == null)
+    || (reviewQuery.error
+      && (reviewQuery.error.status === 404 || reviewQuery.error.code === 'NOT_FOUND'));
 
   const handleSubmit = async (event) => {
     event.preventDefault();
