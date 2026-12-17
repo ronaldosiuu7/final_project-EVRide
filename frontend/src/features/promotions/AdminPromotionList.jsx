@@ -12,6 +12,7 @@ import useApiQuery from '../../hooks/useApiQuery';
 import { listPromotions, updatePromotionStatus } from '../../services/accountsApi';
 import { getApiErrorMessage } from '../../utils/errorMessages';
 import { formatDateTimeVN, formatVnd } from '../../utils/format';
+import { getStatusLabel } from '../../utils/statusConfig';
 import PromotionCreateModal from './PromotionCreateModal';
 
 export default function AdminPromotionList() {
@@ -192,7 +193,7 @@ export default function AdminPromotionList() {
         title="Xác nhận đổi trạng thái khuyến mãi"
         message={
           togglingPromo
-            ? `Chuyển mã ${togglingPromo.code} sang ${nextStatusFor(togglingPromo)}?`
+            ? `Chuyển mã ${togglingPromo.code} sang "${getStatusLabel('promotionStatus', nextStatusFor(togglingPromo))}"?`
             : ''
         }
         confirmLabel="Xác nhận"

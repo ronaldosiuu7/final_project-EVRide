@@ -5,6 +5,7 @@ import useIdempotentMutation from '../../hooks/useIdempotentMutation';
 import { listActiveEmployees } from '../../services/accountsApi';
 import { createMaintenanceOrder } from '../../services/operationsApi';
 import { getApiErrorMessage } from '../../utils/errorMessages';
+import { getStatusLabel } from '../../utils/statusConfig';
 import { isPositiveIdString } from '../../utils/validation';
 
 export default function MaintenanceCreateModal({
@@ -65,7 +66,7 @@ export default function MaintenanceCreateModal({
     <Modal
       open
       size="md"
-      title="Tạo phiếu bảo trì xe (Maintenance Order)"
+      title="Tạo phiếu bảo trì xe"
       onClose={onClose}
       closeDisabled={mutation.loading}
       footer={
@@ -80,7 +81,7 @@ export default function MaintenanceCreateModal({
       }
     >
       <div className="alert alert-info">
-        Phiếu trạng thái <code>OPEN</code> hoặc <code>IN_PROGRESS</code> sẽ chặn cho thuê xe. Hoàn tất phiếu (<code>COMPLETED</code>) không tự động chuyển xe sang <code>AVAILABLE</code>.
+        Phiếu đang ở trạng thái chờ xử lý hoặc đang sửa chữa sẽ chặn cho thuê xe. Hoàn tất phiếu bảo trì không tự động chuyển xe sang sẵn sàng.
       </div>
 
       <form id="maint-create-form" onSubmit={handleSubmit} className="stack-md">
@@ -107,7 +108,7 @@ export default function MaintenanceCreateModal({
           placeholder="Chưa phân công"
           options={employees.map((e) => ({
             value: e.id,
-            label: `#${e.id} - ${e.name} (${e.role})`,
+            label: `#${e.id} - ${e.name} (${getStatusLabel('userRole', e.role)})`,
           }))}
           onChange={(e) => setAssignedTo(e.target.value)}
         />

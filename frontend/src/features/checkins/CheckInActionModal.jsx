@@ -13,6 +13,7 @@ import useIdempotentMutation from '../../hooks/useIdempotentMutation';
 import { recordCheckIn } from '../../services/rentalsApi';
 import { getApiErrorMessage } from '../../utils/errorMessages';
 import { formatDateTimeVN, nowLocalInput, toIsoWithVietnamOffset } from '../../utils/format';
+import { getStatusLabel, getStatusOptions } from '../../utils/statusConfig';
 import { isPositiveIdString } from '../../utils/validation';
 
 export default function CheckInActionModal({ item, onClose, onSuccess }) {
@@ -36,7 +37,7 @@ export default function CheckInActionModal({ item, onClose, onSuccess }) {
     if (outcome === 'CONTINUE_RENTAL' || outcome === 'NO_ANSWER') {
       const iso = toIsoWithVietnamOffset(nextCheckAt);
       if (!iso) {
-        setFieldError('Bắt buộc chọn thời điểm kiểm tra tiếp theo (next_check_at).');
+        setFieldError('Bắt buộc chọn thời điểm kiểm tra tiếp theo.');
         return null;
       }
       setFieldError('');
@@ -75,7 +76,7 @@ export default function CheckInActionModal({ item, onClose, onSuccess }) {
         );
       } else {
         toast.success(
-          `Đã ghi nhận ${payload.outcome} cho chuyến #${item.rental_id}. Hẹn kiểm tra tiếp: ${formatDateTimeVN(res.data?.next_check_at)}`
+          `Đã ghi nhận "${getStatusLabel('checkInOutcome', payload.outcome)}" cho chuyến #${item.rental_id}. Hẹn kiểm tra tiếp: ${formatDateTimeVN(res.data?.next_check_at)}`
         );
       }
       onSuccess(res.data);
@@ -110,7 +111,7 @@ export default function CheckInActionModal({ item, onClose, onSuccess }) {
         }
       >
         <div className="alert alert-info">
-          Kiểm tra sau 24 giờ không tự phạt tiền, không tự kết luận mất trộm và không tạo trạng thái OVERDUE.
+          Kiểm tra sau 24 giờ không tự phạt tiền, không tự kết luận mất trộm và không chuyển chuyến sang trạng thái quá hạn.
         </div>
 
         <p className="muted">
@@ -122,17 +123,13 @@ export default function CheckInActionModal({ item, onClose, onSuccess }) {
           label="Kết quả kiểm tra"
           required
           value={outcome}
-          options={[
-            { value: 'CONTINUE_RENTAL', label: 'Khách xác nhận tiếp tục thuê (CONTINUE_RENTAL)' },
-            { value: 'NO_ANSWER', label: 'Không liên lạc được (NO_ANSWER)' },
-            { value: 'ESCALATE', label: 'Chuyển sang tiếp nhận sự cố (ESCALATE)' },
-          ]}
+          options={getStatusOptions('checkInOutcome')}
           onChange={(e) => setOutcome(e.target.value)}
         />
 
         {outcome !== 'ESCALATE' ? (
           <TextField
-            label="Lịch kiểm tra tiếp theo (next_check_at, giờ VN)"
+            label="Lịch kiểm tra tiếp theo (giờ VN)"
             type="datetime-local"
             required
             value={nextCheckAt}
@@ -143,7 +140,7 @@ export default function CheckInActionModal({ item, onClose, onSuccess }) {
           <div className="stack-sm">
             <TextField
               label="ID ticket báo cáo nguồn (tùy chọn)"
-              placeholder="Để trống để hệ thống tự tạo ticket STAFF"
+              placeholder="Để trống để hệ thống tự tạo phiếu hỗ trợ nhân viên"
               value={sourceTicketId}
               hint={
                 <>
@@ -177,8 +174,8 @@ export default function CheckInActionModal({ item, onClose, onSuccess }) {
         title="Xác nhận kết quả kiểm tra chuyến 24 giờ"
         message={
           outcome === 'ESCALATE'
-            ? `Chuyển chuyến #${item.rental_id} sang hồ sơ sự cố (xe sẽ chuyển SUSPECTED_STOLEN và chờ MANAGER điều tra/xác minh)?`
-            : `Lưu kết quả ${outcome} cho chuyến #${item.rental_id}?`
+            ? `Chuyển chuyến #${item.rental_id} sang hồ sơ sự cố (xe sẽ chuyển sang nghi mất / trộm và chờ quản lý điều tra, xác minh)?`
+            : `Lưu kết quả "${getStatusLabel('checkInOutcome', outcome)}" cho chuyến #${item.rental_id}?`
         }
         confirmLabel="Xác nhận"
         variant={outcome === 'ESCALATE' ? 'danger' : 'primary'}

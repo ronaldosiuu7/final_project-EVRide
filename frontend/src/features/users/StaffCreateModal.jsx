@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Button, Modal, SelectField, TextField, useToast } from '../../components/ui';
 import { createStaffUser } from '../../services/accountsApi';
 import { getApiErrorMessage } from '../../utils/errorMessages';
+import { getStatusLabel, getStatusOptions } from '../../utils/statusConfig';
 import { mapApiFieldErrors } from '../../utils/validation';
 
 export default function StaffCreateModal({ onClose, onSuccess }) {
@@ -28,7 +29,7 @@ export default function StaffCreateModal({ onClose, onSuccess }) {
       errors.password = 'Mật khẩu phải từ 12 đến 128 ký tự (không tự cắt khoảng trắng).';
     }
     if (!['STAFF', 'MANAGER'].includes(form.role)) {
-      errors.role = 'Chỉ được tạo tài khoản STAFF hoặc MANAGER.';
+      errors.role = 'Chỉ được tạo tài khoản nhân viên vận hành hoặc quản lý.';
     }
 
     if (Object.keys(errors).length > 0) {
@@ -46,7 +47,7 @@ export default function StaffCreateModal({ onClose, onSuccess }) {
         password: form.password,
         role: form.role,
       });
-      toast.success(`Đã tạo tài khoản ${res.data.role} cho ${res.data.email}.`);
+      toast.success(`Đã tạo tài khoản ${getStatusLabel('userRole', res.data.role)} cho ${res.data.email}.`);
       onSuccess(res.data);
     } catch (err) {
       setFieldErrors(mapApiFieldErrors(err));
@@ -60,7 +61,7 @@ export default function StaffCreateModal({ onClose, onSuccess }) {
     <Modal
       open
       size="sm"
-      title="Tạo tài khoản nhân viên (MANAGER)"
+      title="Tạo tài khoản nhân viên (dành cho Quản lý)"
       onClose={onClose}
       closeDisabled={submitting}
       footer={
@@ -108,11 +109,8 @@ export default function StaffCreateModal({ onClose, onSuccess }) {
           required
           value={form.role}
           error={fieldErrors.role}
-          options={[
-            { value: 'STAFF', label: 'Nhân viên vận hành (STAFF)' },
-            { value: 'MANAGER', label: 'Quản lý (MANAGER)' },
-          ]}
-          hint="Không tạo CUSTOMER tại đây (khách hàng đăng ký qua cổng công khai)."
+          options={getStatusOptions('userRole', ['STAFF', 'MANAGER'])}
+          hint="Không tạo tài khoản khách hàng tại đây (khách hàng tự đăng ký qua cổng công khai)."
           onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}
         />
 
