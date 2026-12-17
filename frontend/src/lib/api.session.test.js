@@ -45,11 +45,19 @@ let nextLoginGrant = GRANT_A;
 let refreshGate = null;
 let deferredMe = null;
 let deferredTopup = null;
+let logoutGate = null;
 let topupStatus = 500;
 
 function handler(url, init) {
   if (url.includes('/auth/login')) return jsonResponse(200, { data: nextLoginGrant });
-  if (url.includes('/auth/logout')) return jsonResponse(200, { data: null });
+  if (url.includes('/auth/logout')) {
+    if (logoutGate) {
+      const gate = logoutGate;
+      logoutGate = null;
+      return gate.promise;
+    }
+    return jsonResponse(200, { data: null });
+  }
   if (url.includes('/auth/refresh')) {
     if (refreshGate) {
       const gate = refreshGate;
@@ -110,6 +118,7 @@ beforeEach(async () => {
   refreshGate = null;
   deferredMe = null;
   deferredTopup = null;
+  logoutGate = null;
   topupStatus = 500;
   nextLoginGrant = GRANT_A;
   await api.logout().catch(() => {});
@@ -297,9 +306,96 @@ describe('idempotency intents across identity change', () => {
     expect(intentKeys()).toEqual([]);
     expect(getSnapshot().status).toBe('anonymous');
   });
+
+  it.each([GRANT_A, GRANT_B])('restores only pending intents belonging to $user.id', async (grant) => {
+    await loginAs(GRANT_A);
+    const submit = (client) => client.topUpWallet({ amount: '10.00' }, { scope: 'topup:reload' });
+    await expect(submit(api)).rejects.toMatchObject({ status: 500 });
+    const original = calls.at(-1).init.headers['Idempotency-Key'];
+    expect(intentKeys()).toHaveLength(1);
+
+    // Simulate a reload with persistent storage and a fresh module graph.
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ session_id: grant.session_id, epoch: getSnapshot().epoch }));
+    vi.stubGlobal('BroadcastChannel', undefined);
+    vi.resetModules();
+    const fresh = await import('./api.js');
+    const { installTransport: install } = await import('./test-utils.js');
+    const transport = install((url, init) => url.includes('/auth/refresh')
+      ? jsonResponse(200, { data: grant })
+      : handler(url, init));
+    try {
+      await fresh.api.restore();
+      expect(fresh.getSnapshot().user).toEqual(grant.user);
+      expect(intentKeys()).toHaveLength(grant === GRANT_A ? 1 : 0);
+      await expect(submit(fresh.api)).rejects.toMatchObject({ status: 500 });
+      expect(transport.calls.at(-1).init.headers['Idempotency-Key'] === original).toBe(grant === GRANT_A);
+    } finally {
+      transport.restore();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('logout identity guard', () => {
+  it('a delayed logout does not clear a newer grant', async () => {
+    await loginAs(GRANT_A);
+    const gate = createDeferred();
+    logoutGate = gate;
+    const pendingLogout = api.logout();
+    await vi.waitFor(() => expect(calls.some((call) => call.url.includes('/auth/logout'))).toBe(true));
+
+    await loginAs(GRANT_B);
+    expect(getSnapshot().user).toEqual(USER_B);
+
+    gate.resolve(jsonResponse(200, { data: null }));
+    await pendingLogout;
+
+    expect(getSnapshot().status).toBe('authenticated');
+    expect(getSnapshot().user).toEqual(USER_B);
+    expect(getSnapshot().sessionId).toBe('sB');
+    await api.me();
+    expect(calls.at(-1).init.headers.Authorization).toBe('Bearer tokB');
+  });
+
+  it('still logs out after a token refresh within the same session', async () => {
+    await loginAs(GRANT_A);
+    const gate = createDeferred();
+    logoutGate = gate;
+    const pendingLogout = api.logout();
+    await vi.waitFor(() => expect(calls.some((call) => call.url.includes('/auth/logout'))).toBe(true));
+
+    await api.refresh();
+    gate.resolve(jsonResponse(200, { data: null }));
+    await pendingLogout;
+
+    expect(getSnapshot().status).toBe('anonymous');
+  });
 });
 
 describe('refresh lock meta recheck', () => {
+  it('keeps the live identity when restoring the same session again', async () => {
+    await loginAs(GRANT_A);
+    const before = getSnapshot();
+    const restoring = api.restore();
+    expect(getSnapshot()).toEqual({ ...before, status: 'restoring' });
+    await restoring;
+    expect(refreshCalls()).toHaveLength(1);
+    expect(getSnapshot()).toEqual(before);
+  });
+
+  it.each(['REFRESH_REUSED', 'REFRESH_INVALID'])('ignores a late %s after signing into another account', async (code) => {
+    await loginAs(GRANT_A);
+    const gate = createDeferred();
+    refreshGate = gate.promise;
+    const refreshing = api.refresh();
+    await vi.waitFor(() => expect(refreshCalls()).toHaveLength(1));
+    await loginAs(GRANT_B);
+    gate.resolve(jsonResponse(401, { error: { code, message: 'expired' } }));
+    await expect(refreshing).rejects.toMatchObject({ code });
+    expect(calls.some(({ url }) => url.endsWith('/auth/logout'))).toBe(false);
+    expect(getSnapshot().user).toEqual(USER_B);
+  });
+
   it('aborts without POSTing when meta was logged out while waiting', async () => {
     await loginAs(GRANT_A);
     calls.length = 0;

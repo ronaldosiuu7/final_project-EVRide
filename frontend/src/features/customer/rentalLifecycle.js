@@ -198,8 +198,19 @@ export function useHoldCountdown(expiresAt, { onExpired } = {}) {
 
 // Live elapsed seconds for a rolling trip. Pure core beside the shared
 // ride clock below: a finite start derives from the given now, otherwise
-// the server-stamped elapsed_seconds is the fallback.
+// the server-stamped elapsed_seconds is the fallback. RETURN_PENDING is
+// frozen at the server stop point (elapsed_seconds or return_initiated_at)
+// and never ticks past it.
 export function liveElapsedSeconds(rental, nowMs) {
+  if (rental?.status === 'RETURN_PENDING') {
+    if (rental.elapsed_seconds != null) return rental.elapsed_seconds;
+    const startMs = rental.actual_start_time ? Date.parse(rental.actual_start_time) : NaN;
+    const returnMs = rental.return_initiated_at ? Date.parse(rental.return_initiated_at) : NaN;
+    if (Number.isFinite(startMs) && Number.isFinite(returnMs)) {
+      return Math.max(0, Math.floor((returnMs - startMs) / 1000));
+    }
+    return null;
+  }
   const startMs = rental?.actual_start_time ? Date.parse(rental.actual_start_time) : NaN;
   if (Number.isFinite(startMs)) {
     return Math.max(0, Math.floor((nowMs - startMs) / 1000));
@@ -209,14 +220,15 @@ export function liveElapsedSeconds(rental, nowMs) {
 
 // Single shared ride clock: one 1s interval exists only while a subscriber
 // has a finite ride start; each subscriber derives elapsed from the shared
-// now. Subscribers without a finite start derive the server fallback and
-// never need tick notifications.
+// now. Subscribers without a finite start (including frozen RETURN_PENDING)
+// derive the server fallback and never need tick notifications.
 const rideClock = createSharedNowClock({
   shouldTick: (subscriber) => subscriber.startMs !== null,
 });
 
 export function useLiveRideClock(rental) {
-  const parsed = rental?.actual_start_time ? Date.parse(rental.actual_start_time) : NaN;
+  const frozen = rental?.status === 'RETURN_PENDING';
+  const parsed = !frozen && rental?.actual_start_time ? Date.parse(rental.actual_start_time) : NaN;
   const startMs = Number.isFinite(parsed) ? parsed : null;
 
   const subscribe = useCallback(

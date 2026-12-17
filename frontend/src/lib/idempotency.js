@@ -28,32 +28,24 @@ function intentSet(scope, record) {
   try { sessionStorage.setItem(`${IDEM_PREFIX}${scope}`, JSON.stringify(record)); } catch { /* storage disabled */ }
 }
 
-// Accepts a captured identity snapshot or a bare userId (null = anonymous).
-// Omitted owner defaults to the current snapshot's user, so a legacy
-// zero-owner call can only ever clear the current account's own intent.
-function ownerIdOf(identity) {
-  if (identity === undefined) return captureIdentity().userId;
-  if (identity && typeof identity === 'object') return identity.userId ?? null;
-  return identity;
-}
-
 function clearIntent(scope, identity, expectedKey) {
-  const ownerId = ownerIdOf(identity);
   const existing = intentGet(scope);
-  // Strict owner match (legacy owner-less records match nobody), plus an
-  // optional expected-key compare so a stale success cannot delete a newer
-  // intent that replaced this call's record under the same scope/owner.
-  if (!existing || existing.ownerId !== ownerId) return;
-  if (expectedKey !== undefined && existing.key !== expectedKey) return;
+  if (existing?.ownerId !== identity.userId || existing.key !== expectedKey) return;
   intentMemory.delete(scope);
   try { sessionStorage.removeItem(`${IDEM_PREFIX}${scope}`); } catch { /* storage disabled */ }
 }
 
-function clearAllIntents() {
+// A reload loses the in-memory user, but a pending retry still belongs to its stored owner.
+function resetIntents({ preserveOwnerId } = {}) {
   intentMemory.clear();
   try {
-    Object.keys(sessionStorage).filter((key) => key.startsWith(IDEM_PREFIX))
-      .forEach((key) => sessionStorage.removeItem(key));
+    for (const key of Object.keys(sessionStorage)) {
+      if (!key.startsWith(IDEM_PREFIX)) continue;
+      const record = preserveOwnerId && intentGet(key.slice(IDEM_PREFIX.length));
+      if (record && record.ownerId === preserveOwnerId
+        && typeof record.key === 'string' && typeof record.fingerprint === 'string') continue;
+      sessionStorage.removeItem(key);
+    }
   } catch { /* storage disabled */ }
 }
 
@@ -77,5 +69,4 @@ export async function idempotentPost(path, body, { scope, signal } = {}) {
   return result.data;
 }
 
-
-onSessionReset(clearAllIntents);
+onSessionReset(resetIntents);

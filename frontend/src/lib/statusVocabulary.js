@@ -7,7 +7,7 @@
 const RENTAL_STATUSES = {
   RESERVED: { label: 'Đang giữ xe', tone: 'warning' },
   IN_RENT: { label: 'Đang thuê', tone: 'info' },
-  RETURN_PENDING: { label: 'Chờ nhân viên tiếp nhận', tone: 'warning' },
+  RETURN_PENDING: { label: 'Chờ quyết toán', tone: 'warning' },
   COMPLETED: { label: 'Hoàn tất', tone: 'success' },
   CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
   EXPIRED: { label: 'Hết hạn giữ', tone: 'neutral' },

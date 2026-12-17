@@ -20,12 +20,11 @@ import {
   isTerminalAuthError,
   transportFetch,
 } from '../lib/transport.js';
+import { authFailureAction, sameActiveSession } from '../lib/authPolicy.js';
 import {
-  captureIdentity,
   clearSession,
   getAccessToken as getLibAccessToken,
   getSessionContext as getLibSessionContext,
-  isSameIdentity,
   refreshSession,
 } from '../lib/session.js';
 
@@ -400,39 +399,20 @@ function captureRequestAuthSnapshot({
   const epoch = explicitSessionContext
     ? explicitSessionContext.epoch || null
     : liveCtx?.epoch || null;
+  const userId = explicitSessionContext?.userId != null
+    ? String(explicitSessionContext.userId)
+    : liveCtx?.userId != null
+      ? String(liveCtx.userId)
+      : null;
 
   return {
     sentToken,
     sessionId,
     epoch,
+    userId,
     hasSessionProvider,
     hadExplicitAuthHeader: Boolean(rawExplicitHeader && !overrideAccessToken),
   };
-}
-
-/**
- * Kiểm tra xem request vừa nhận kết quả có còn thuộc đúng phiên đăng nhập đang hoạt động hay không.
- * - Request không mang phiên (ẩn danh) KHÔNG được tác động lên phiên vừa đăng nhập mới.
- * - Request của phiên A (sessionId_A / epoch_A) KHÔNG được refresh/retry bằng phiên B hoặc xóa phiên B.
- */
-function doesRequestMatchActiveSession(requestAuthContext) {
-  if (!requestAuthContext) return false;
-
-  const live = getLibSessionContext();
-  if (!live || live.isLoggingOut) {
-    return false;
-  }
-  // Request lúc gửi không thuộc phiên nào -> không được xóa hay refresh phiên hiện tại.
-  if (!requestAuthContext.sessionId) {
-    return false;
-  }
-  if (!live.sessionId || live.sessionId !== requestAuthContext.sessionId) {
-    return false;
-  }
-  if (requestAuthContext.epoch && live.epoch && live.epoch !== requestAuthContext.epoch) {
-    return false;
-  }
-  return true;
 }
 
 async function executeSingleRequest(path, options, _retriedAfterRefresh = false) {
@@ -581,82 +561,27 @@ async function executeSingleRequest(path, options, _retriedAfterRefresh = false)
       retryAfter,
     });
 
-    const matchesCurrentSession = doesRequestMatchActiveSession(requestAuthContext);
-
-    // Chỉ thử refresh & retry tối đa 1 lần khi:
-    // 1. Lỗi là 401 TOKEN_EXPIRED trên endpoint nghiệp vụ,
-    // 2. Request lúc gửi có mang Bearer token (sentToken),
-    // 3. Phiên hiện tại VẪN là đúng phiên (sessionId, epoch) đã gửi request này!
-    // POST không bao giờ bị retry mù sau refresh (giống lib/transport).
-    const canSilentRefresh =
-      response.status === 401 &&
-      code === 'TOKEN_EXPIRED' &&
-      method.toUpperCase() !== 'POST' &&
-      Boolean(requestAuthContext.sentToken) &&
-      !requestAuthContext.hadExplicitAuthHeader &&
-      matchesCurrentSession &&
-      !_retriedAfterRefresh &&
-      !skipAuthRefresh &&
-      !skipAuthCallback &&
-      !isAuthEndpointPath(path);
-
-    if (canSilentRefresh) {
-      const identityBeforeRefresh = captureIdentity();
-      let refreshedToken = null;
-      try {
-        // lib/session owns refresh (lock, peer adoption, stale-session checks);
-        // it returns the grant and clears the local session on failure.
-        const grant = await refreshSession();
-        refreshedToken = grant?.access_token || getLibAccessToken();
-      } catch (refreshErr) {
-        throw toClientApiError(refreshErr) || apiError;
-      }
-
-      if (callerSignal?.aborted) {
-        throw createCallerAbortError();
-      }
-
-      // 401 TOKEN_EXPIRED alone never ends a session. If the identity changed
-      // while refresh was in flight (logout / another account / a peer
-      // rotation this tab did not adopt), surface the original 401: never
-      // clear and never retry into the newer session.
-      if (!isSameIdentity(identityBeforeRefresh)) {
-        throw apiError;
-      }
-
-      // Kiểm tra lại lần nữa sau khi chờ refresh: nếu người dùng vừa logout hoặc chuyển sang phiên B thì KHÔNG retry!
-      if (refreshedToken && doesRequestMatchActiveSession(requestAuthContext)) {
-        return executeSingleRequest(
-          path,
-          {
-            ...options,
-            sessionContext: {
-              sessionId: requestAuthContext.sessionId,
-              epoch: requestAuthContext.epoch,
-            },
-            overrideAccessToken: refreshedToken,
-          },
-          true
-        );
-      }
-
+    if (callerSignal?.aborted) throw createCallerAbortError();
+    if (skipAuthCallback || !requestAuthContext.sentToken || requestAuthContext.hadExplicitAuthHeader || isAuthEndpoint) {
       throw apiError;
     }
 
-    if (!skipAuthCallback) {
-      // Only codes that prove the session/account is gone clear the session;
-      // transient refresh/token errors (TOKEN_EXPIRED, network, timeout, 5xx,
-      // 429, 409 REFRESH_RETRY_UNAVAILABLE) leave it in place.
-      const isAuthFailureOnRequest =
-        Boolean(requestAuthContext.sentToken) && isTerminalAuthError(apiError);
+    const action = authFailureAction(apiError, requestAuthContext, getLibSessionContext(), {
+      method: upperMethod,
+      allowRefresh: !_retriedAfterRefresh && !skipAuthRefresh,
+    });
+    if (action === 'clear') clearSession();
+    if (action !== 'refresh') throw apiError;
 
-      // lib/session owns invalidation now (same matching-session guard as before).
-      if (isAuthFailureOnRequest && matchesCurrentSession) {
-        clearSession();
-      }
+    try {
+      await refreshSession();
+    } catch (refreshErr) {
+      throw toClientApiError(refreshErr) || apiError;
     }
-
-    throw apiError;
+    if (callerSignal?.aborted) throw createCallerAbortError();
+    const live = getLibSessionContext();
+    if (!live.accessToken || !sameActiveSession(requestAuthContext, live)) throw apiError;
+    return executeSingleRequest(path, { ...options, overrideAccessToken: live.accessToken }, true);
   }
 
   // Nhánh thành công (2xx)

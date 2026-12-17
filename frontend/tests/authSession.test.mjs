@@ -1092,6 +1092,201 @@ test('REGRESSION #4: async BroadcastChannel shares login/refresh across tabs, ab
   }
 });
 
+test('shared policy: apiClient clears session on second-attempt terminal, ignores aborted refresh retries, and restore never sends old identity', async () => {
+  beginTest();
+  const originalFetch = globalThis.fetch;
+
+  // Part A: first attempt TOKEN_EXPIRED, refreshed retry returns terminal
+  // SESSION_REVOKED -> session cleared, no second refresh.
+  let refreshCount = 0;
+  let walletAttempts = 0;
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.endsWith('/auth/refresh')) {
+      refreshCount += 1;
+      return jsonResponse({
+        data: {
+          access_token: 'fresh_terminal_jwt',
+          session_id: SESSION_UUID_A,
+          user: DEMO_CUSTOMER_A,
+        },
+      });
+    }
+    if (target.endsWith('/auth/logout')) {
+      return jsonResponse({ data: { logged_out: true } });
+    }
+    if (target.endsWith('/wallets/me')) {
+      walletAttempts += 1;
+      if (options.headers.Authorization === 'Bearer expired_terminal_jwt') {
+        return jsonResponse(
+          { error: { code: 'TOKEN_EXPIRED', message: 'Expired' } },
+          401
+        );
+      }
+      return jsonResponse(
+        { error: { code: 'SESSION_REVOKED', message: 'Revoked' } },
+        401
+      );
+    }
+    throw new Error(`Unexpected URL: ${target}`);
+  };
+
+  try {
+    applyGrant(
+      {
+        access_token: 'expired_terminal_jwt',
+        session_id: SESSION_UUID_A,
+        user: DEMO_CUSTOMER_A,
+      },
+      false
+    );
+    await assert.rejects(
+      () => apiRequest('/wallets/me'),
+      (err) => err instanceof ApiError && err.code === 'SESSION_REVOKED'
+    );
+    assert.equal(walletAttempts, 2);
+    assert.equal(refreshCount, 1);
+    assert.equal(getSnapshot().status, 'anonymous');
+    assert.equal(getAccessToken(), null);
+    assert.equal(readStoredMeta()?.logged_out, true);
+
+    // Part B: caller abort during refresh -> no retry and session retained.
+    let abortRefreshGate;
+    const abortRefresh = new Promise((resolve) => {
+      abortRefreshGate = resolve;
+    });
+    let abortRefreshCount = 0;
+    let abortWalletAttempts = 0;
+    globalThis.fetch = async (url, options = {}) => {
+      const target = String(url);
+      if (target.endsWith('/auth/refresh')) {
+        abortRefreshCount += 1;
+        return abortRefresh;
+      }
+      if (target.endsWith('/wallets/me')) {
+        abortWalletAttempts += 1;
+        return jsonResponse(
+          { error: { code: 'TOKEN_EXPIRED', message: 'Expired' } },
+          401
+        );
+      }
+      throw new Error(`Unexpected URL: ${target}`);
+    };
+    applyGrant(
+      {
+        access_token: 'expired_abort_jwt',
+        session_id: SESSION_UUID_A,
+        user: DEMO_CUSTOMER_A,
+      },
+      false
+    );
+    const controller = new AbortController();
+    const pendingAbort = apiRequest('/wallets/me', { signal: controller.signal });
+    const rejectedAbort = assert.rejects(
+      () => pendingAbort,
+      (err) => err?.name === 'AbortError' && err.code === 'REQUEST_ABORTED'
+    );
+    for (let i = 0; i < 50 && abortRefreshCount === 0; i += 1) await delay(1);
+    assert.equal(abortRefreshCount, 1);
+    controller.abort();
+    abortRefreshGate(
+      jsonResponse({
+        data: {
+          access_token: 'fresh_after_abort_jwt',
+          session_id: SESSION_UUID_A,
+          user: DEMO_CUSTOMER_A,
+        },
+      })
+    );
+    await rejectedAbort;
+    assert.equal(abortWalletAttempts, 1);
+    assert.equal(abortRefreshCount, 1);
+    assert.equal(getSnapshot().status, 'authenticated');
+    assert.equal(getAccessToken(), 'fresh_after_abort_jwt');
+
+    // Part C: restore out of an old identity never sends the old token while
+    // restoring; transport waits for the restore refresh, apiClient sends no
+    // stale Authorization header.
+    clearSession(false);
+    resetStorage();
+    const seen = [];
+    let restoreRefreshCount = 0;
+    let restoreRefreshGate;
+    const restoreRefresh = new Promise((resolve) => {
+      restoreRefreshGate = resolve;
+    });
+    globalThis.fetch = async (url, options = {}) => {
+      const target = String(url);
+      if (target.endsWith('/auth/login')) {
+        return jsonResponse({
+          data: {
+            access_token: 'old_identity_jwt',
+            session_id: SESSION_UUID_A,
+            user: DEMO_CUSTOMER_A,
+          },
+        });
+      }
+      if (target.endsWith('/users/me')) {
+        seen.push({ kind: 'transport', auth: options.headers.Authorization });
+        return jsonResponse({ data: DEMO_STAFF_B });
+      }
+      if (target.endsWith('/auth/refresh')) {
+        restoreRefreshCount += 1;
+        return restoreRefresh;
+      }
+      if (target.endsWith('/wallets/me')) {
+        seen.push({ kind: 'apiClient', auth: options.headers.Authorization });
+        return jsonResponse({ data: { id: '5', balance: '0.00' } });
+      }
+      throw new Error(`Unexpected URL: ${target}`);
+    };
+    await api.login({ email: DEMO_CUSTOMER_A.email, password: 'EVRide-Demo-Only-2026!' });
+    seen.length = 0;
+    localStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify({ session_id: SESSION_UUID_B, epoch: 'epoch-B', logged_out: false })
+    );
+    const restoring = restoreSession();
+    for (let i = 0; i < 50 && restoreRefreshCount === 0; i += 1) await delay(1);
+    assert.equal(restoreRefreshCount, 1);
+    const apiClientDuringRestore = apiRequest('/wallets/me');
+    const transportDuringRestore = api.me();
+    await delay(5);
+    assert.equal(
+      seen.some((item) => item.auth === 'Bearer old_identity_jwt'),
+      false,
+      'old identity token must not be sent while restoring'
+    );
+    assert.equal(
+      seen.some((item) => item.kind === 'apiClient' && item.auth),
+      false,
+      'apiClient must not send an Authorization header while restoring'
+    );
+    restoreRefreshGate(
+      jsonResponse({
+        data: {
+          access_token: 'restored_identity_jwt',
+          session_id: SESSION_UUID_B,
+          user: DEMO_STAFF_B,
+        },
+      })
+    );
+    await Promise.all([restoring, apiClientDuringRestore, transportDuringRestore]);
+    assert.equal(seen.some((item) => item.auth === 'Bearer old_identity_jwt'), false);
+    assert.ok(
+      seen.some((item) => item.kind === 'transport' && item.auth === 'Bearer restored_identity_jwt'),
+      'transport sends the restored identity after waiting for refresh'
+    );
+    assert.equal(getSnapshot().sessionId, SESSION_UUID_B);
+    assert.equal(getAccessToken(), 'restored_identity_jwt');
+  } finally {
+    clearSession(false);
+    resetStorage();
+    resetPlatformApi();
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('SESSION_REVOKED and ACCOUNT_DISABLED on active session wipe state and broadcast logout without looping refresh', async () => {
   beginTest();
   const originalFetch = globalThis.fetch;

@@ -32,8 +32,7 @@ export function CustomerOverview() {
   const vehicleNames = vehicleNamesQuery.data ?? {};
   const rentalsOk = rentalsQuery.data != null && !rentalsQuery.error;
   const rentalsError = rentalsQuery.error;
-  const loading = [rentalsQuery, walletQuery, documentsQuery, promotionsQuery, vehicleNamesQuery]
-    .some((query) => query.loading && query.data == null);
+  const loading = rentalsQuery.loading && rentalsQuery.data == null;
 
   const loadAll = () => {
     invalidateRentals();
@@ -101,7 +100,7 @@ export function CustomerOverview() {
       {!loading && rentalsOk && activeRental && (
         <section className={`dash-hero${activeIncident ? ' is-incident' : ''}`} aria-label="Chuyến xe đang hoạt động">
           <div className="dash-hero-main">
-            {isRolling && liveElapsedClock != null ? (
+            {activeRental.status === 'IN_RENT' && liveElapsedClock != null ? (
               <span className="customer-status-badge dash-live-pill">
                 <span className="dash-live-dot" aria-hidden="true" />
                 Đang trong chuyến đi • {liveElapsedClock}
@@ -139,7 +138,7 @@ export function CustomerOverview() {
                 <Link className="btn btn-primary" to="/app/support"><Icon name="messageCircle" size={16} /> Liên hệ Hỗ trợ về sự cố</Link>
               ) : activeRental.status === 'IN_RENT' ? (
                 <>
-                  <Link className="btn btn-primary" to="/app/rentals" title="Mở chuyến đi để thao tác với xe"><Icon name="key" size={16} /> Tạm khóa xe</Link>
+                  <Link className="btn btn-primary" to="/app/rentals" title="Mở chuyến đi để xem thông tin và trả xe"><Icon name="bike" size={16} /> Xem chuyến đi</Link>
                   <Link className="btn btn-outline" to="/app/rentals"><Icon name="pin" size={16} /> Trả xe tại trạm</Link>
                 </>
               ) : (
@@ -164,7 +163,7 @@ export function CustomerOverview() {
         </section>
       )}
 
-      {!loading && rentalsOk && !activeRental && (
+      {!loading && rentalsOk && !activeRental && !documentsQuery.loading && (
         <section className="dash-hero is-booking" aria-label="Tìm xe mới">
           <div className="dash-hero-main">
             <span className={`customer-status-badge ${verified ? 'tone-success' : pendingKyc ? 'tone-warning' : 'tone-neutral'}`}>
@@ -233,7 +232,7 @@ export function CustomerOverview() {
               {
                 label: 'Ưu đãi',
                 value: promosOk ? `${promotions.length} mã` : '—',
-                detail: !promosOk ? 'Không tải được' : (promotions.length ? promoDiscountLabel(promotions[0]) : 'Chưa có ưu đãi'),
+                detail: promotionsQuery.loading ? 'Đang tải…' : !promosOk ? 'Không tải được' : (promotions.length ? promoDiscountLabel(promotions[0]) : 'Chưa có ưu đãi'),
               },
             ]}
           />

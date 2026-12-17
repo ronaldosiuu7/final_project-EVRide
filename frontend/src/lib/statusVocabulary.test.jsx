@@ -17,7 +17,7 @@ import {
 const RENTAL_TABLE = [
   ['RESERVED', 'Đang giữ xe', 'warning'],
   ['IN_RENT', 'Đang thuê', 'info'],
-  ['RETURN_PENDING', 'Chờ nhân viên tiếp nhận', 'warning'],
+  ['RETURN_PENDING', 'Chờ quyết toán', 'warning'],
   ['COMPLETED', 'Hoàn tất', 'success'],
   ['CANCELLED', 'Đã hủy', 'neutral'],
   ['EXPIRED', 'Hết hạn giữ', 'neutral'],

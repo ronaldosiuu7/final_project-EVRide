@@ -31,11 +31,21 @@ const FILTERS = [
   { value: 'ride', label: 'Chuyến đi', type: 'RENTAL_PAYMENT' },
 ];
 
+// Server-side `status` filter (undefined = all statuses).
+const STATUS_FILTERS = [
+  { value: '', label: 'Tất cả trạng thái' },
+  ...['PENDING', 'SUCCESS', 'FAILED'].map((value) => ({
+    value,
+    label: resolveStatus('walletTransaction', value).label,
+  })),
+];
+
 
 export default function WalletPage() {
   const [amount, setAmount] = useState('100000');
   const [notice, setNotice] = useState(null);
   const [filter, setFilter] = useState('all');
+  const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [voucherOpen, setVoucherOpen] = useState(false);
@@ -60,7 +70,7 @@ export default function WalletPage() {
   const promosOk = promotionsQuery.data != null && !promotionsQuery.error;
 
   const activeFilter = FILTERS.find((item) => item.value === filter) ?? FILTERS[0];
-  const txQuery = useWalletTransactions({ type: activeFilter.type, page, page_size: WALLET_TRANSACTIONS_PAGE_SIZE });
+  const txQuery = useWalletTransactions({ type: activeFilter.type, status: status || undefined, page, page_size: WALLET_TRANSACTIONS_PAGE_SIZE });
   const tx = txQuery.data ?? [];
   // Previous page data stays mounted while a filter/page refetch is in flight
   // (useAsync keeps `data`); swapping in the skeleton collapsed the card
@@ -92,10 +102,11 @@ export default function WalletPage() {
     },
     {
       onSuccess: (data) => {
-        // Grouped event busts wallet + every transactions filter/page
-        // variant (a current-entry reload alone would leave stale pages).
         invalidateForEvent('wallet-topped-up');
-        setNotice({ tone: 'success', text: `Đã nạp demo ${formatMoney(data?.wallet_transaction?.amount || Number(amount).toFixed(2))}.` });
+        setNotice({
+          tone: 'pending',
+          text: `Đã gửi yêu cầu nạp ${formatMoney(data.amount)}. Yêu cầu đang chờ nhân viên xác nhận. Số dư ví sẽ cập nhật sau khi được duyệt.`,
+        });
         setPage(1);
       },
       messageForError: (error) => (!isSameIdentity(identityRef.current)
@@ -163,7 +174,7 @@ export default function WalletPage() {
       <div className="wal-columns">
         <section className="wal-card" aria-label="Nạp tiền vào ví">
           <h2>Nạp tiền vào ví</h2>
-          <p className="wal-hint">Luồng nạp tiền mô phỏng (DEMO), không thanh toán tiền thật.</p>
+          <p className="wal-hint">Luồng nạp tiền mô phỏng (DEMO), không thanh toán tiền thật. Yêu cầu được nhân viên xác nhận trước khi cộng vào số dư ví.</p>
           <div className="wal-segmented" role="group" aria-label="Mệnh giá nạp nhanh">
             {QUICK_AMOUNTS.map((value) => (
               <button
@@ -191,9 +202,9 @@ export default function WalletPage() {
             />
           </label>
           <button type="button" className="wal-primary wal-cta" disabled={busy} onClick={topUp}>
-            <Icon name="wallet" size={16} /> {busy ? 'Đang nạp…' : amountValid ? `Nạp ${formatMoney(amountNum)} ngay` : 'Nạp tiền ngay'}
+            <Icon name="wallet" size={16} /> {busy ? 'Đang gửi yêu cầu…' : amountValid ? `Gửi yêu cầu nạp ${formatMoney(amountNum)}` : 'Gửi yêu cầu nạp tiền'}
           </button>
-          {alert && <div className={`wal-alert ${alert.tone === 'success' ? 'is-success' : ''}`} role={alert.tone === 'error' ? 'alert' : 'status'}>{alert.text}</div>}
+          {alert && <div className={`wal-alert${alert.tone === 'success' ? ' is-success' : alert.tone === 'pending' ? ' is-pending' : ''}`} role={alert.tone === 'error' ? 'alert' : 'status'}>{alert.text}</div>}
         </section>
 
         <section className="wal-card" id="vouchers" aria-label="Thanh toán và ưu đãi">
@@ -251,6 +262,16 @@ export default function WalletPage() {
                 </button>
               ))}
             </div>
+            <select
+              className="wal-status-select"
+              aria-label="Lọc theo trạng thái giao dịch"
+              value={status}
+              onChange={(event) => { setStatus(event.target.value); setPage(1); }}
+            >
+              {STATUS_FILTERS.map((item) => (
+                <option key={item.value} value={item.value}>{item.label}</option>
+              ))}
+            </select>
             <input
               type="search"
               className="wal-search"

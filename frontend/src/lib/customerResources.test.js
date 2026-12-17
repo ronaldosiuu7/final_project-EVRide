@@ -21,6 +21,21 @@ function makeStore(overrides = {}) {
 }
 
 describe('customerResources', () => {
+  it.each(['resolve', 'reject'])('keeps fresh wallet data after switching back when the original read ends with %s', async (finish) => {
+    const old = createDeferred();
+    const wallet = vi.fn().mockReturnValueOnce(old.promise).mockResolvedValue({ data: { balance: 2 } });
+    const store = makeStore({ wallet });
+    store.setOwner('a');
+    const pending = store.fetchEntry('wallet').catch(() => {});
+    store.setOwner('b');
+    store.setOwner('a');
+    await store.fetchEntry('wallet');
+    old[finish]({ data: { balance: 1 } });
+    await pending;
+    expect((await store.fetchEntry('wallet')).data.balance).toBe(2);
+    expect(wallet).toHaveBeenCalledTimes(2);
+  });
+
   it('dedupes concurrent subscribers into one fetch per entry', async () => {
     const run = createDeferred();
     const wallet = vi.fn(() => run.promise);
@@ -143,6 +158,16 @@ describe('customerResources', () => {
     await waitFor(() => expect(second.result.current.data).toEqual({ balance: 3 }));
     expect(second.result.current.error).toBeNull();
     expect(wallet).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries a failed read on resource invalidation even with no cached entry', async () => {
+    const rentals = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ data: [], meta: {} });
+    const store = makeStore({ rentals });
+    const hook = renderHook(() => store.useRentals());
+    await waitFor(() => expect(hook.result.current.error?.message).toBe('offline'));
+    await act(async () => { store.invalidateRentals(); });
+    expect(hook.result.current.data).toEqual([]);
+    expect(hook.result.current.error).toBeNull();
   });
 
   it('keeps previous data when a reload-through-resource fails', async () => {
@@ -438,5 +463,156 @@ describe('customerResources', () => {
 
     act(() => { expect(store.invalidateForEvent('no-such-event')).toBe(false); });
     expect(counts).toEqual({ wallet: 5, rentals: 4, walletTransactions: 2, tickets: 2, documents: 2 });
+  });
+
+  it('masks retained data and meta across a synchronous A\u2192B\u2192A switch while pending', async () => {
+    const runs = [createDeferred(), createDeferred()];
+    let call = 0;
+    const wallet = vi.fn(() => runs[call++].promise);
+    const store = makeStore({ wallet });
+    store.setOwner('a');
+
+    const hook = renderHook(() => store.useWallet());
+    expect(wallet).toHaveBeenCalledTimes(1);
+    await act(async () => { runs[0].resolve({ data: { balance: 1 }, meta: { tag: 'a' } }); });
+    await waitFor(() => expect(hook.result.current.data).toEqual({ balance: 1 }));
+    expect(hook.result.current.meta).toEqual({ tag: 'a' });
+
+    act(() => {
+      store.setOwner('b');
+      store.setOwner('a');
+    });
+    expect(hook.result.current.data).toBeNull();
+    expect(hook.result.current.meta).toBeUndefined();
+    expect(hook.result.current.loading).toBe(true);
+
+    await waitFor(() => expect(wallet).toHaveBeenCalledTimes(2));
+    await act(async () => { runs[1].resolve({ data: { balance: 2 }, meta: { tag: 'a2' } }); });
+    await waitFor(() => expect(hook.result.current.data).toEqual({ balance: 2 }));
+    expect(hook.result.current.meta).toEqual({ tag: 'a2' });
+  });
+
+  it('ignores late success and rejection from previous owners even if the fetcher ignores abort', async () => {
+    const runs = [createDeferred(), createDeferred(), createDeferred(), createDeferred()];
+    let call = 0;
+    const wallet = vi.fn(() => runs[call++].promise);
+    const store = makeStore({ wallet });
+    store.setOwner('a');
+
+    const hook = renderHook(() => store.useWallet());
+    expect(wallet).toHaveBeenCalledTimes(1);
+
+    act(() => { store.setOwner('b'); });
+    await waitFor(() => expect(wallet).toHaveBeenCalledTimes(2));
+    expect(hook.result.current.data).toBeNull();
+    expect(hook.result.current.error).toBeNull();
+
+    // a's fetch resolves late with the signal ignored: must not publish.
+    await act(async () => { runs[0].resolve({ data: { balance: 1 }, meta: {} }); });
+    expect(hook.result.current.data).toBeNull();
+    expect(hook.result.current.loading).toBe(true);
+
+    await act(async () => { runs[1].resolve({ data: { balance: 2 }, meta: {} }); });
+    await waitFor(() => expect(hook.result.current.data).toEqual({ balance: 2 }));
+
+    act(() => { store.setOwner('c'); });
+    await waitFor(() => expect(wallet).toHaveBeenCalledTimes(3));
+    act(() => { store.setOwner('d'); });
+    await waitFor(() => expect(wallet).toHaveBeenCalledTimes(4));
+
+    // c's fetch rejects late with the signal ignored: must not surface.
+    await act(async () => { runs[2].reject(new Error('late-c')); });
+    expect(hook.result.current.data).toBeNull();
+    expect(hook.result.current.error).toBeNull();
+
+    await act(async () => { runs[3].resolve({ data: { balance: 4 }, meta: {} }); });
+    await waitFor(() => expect(hook.result.current.data).toEqual({ balance: 4 }));
+    expect(hook.result.current.error).toBeNull();
+  });
+
+  it('masks a previous owner error across a rapid switch and ignores its late rejection', async () => {
+    const runs = [createDeferred(), createDeferred(), createDeferred()];
+    let call = 0;
+    const wallet = vi.fn(() => runs[call++].promise);
+    const store = makeStore({ wallet });
+    store.setOwner('a');
+
+    const hook = renderHook(() => store.useWallet());
+    const failure = new Error('a-failed');
+    await act(async () => { runs[0].reject(failure); });
+    await waitFor(() => expect(hook.result.current.error).toBe(failure));
+
+    act(() => { store.setOwner('b'); });
+    expect(hook.result.current.error).toBeNull();
+    expect(hook.result.current.data).toBeNull();
+    await waitFor(() => expect(wallet).toHaveBeenCalledTimes(2));
+
+    act(() => { store.setOwner('a'); });
+    expect(hook.result.current.error).toBeNull();
+    expect(hook.result.current.data).toBeNull();
+    await waitFor(() => expect(wallet).toHaveBeenCalledTimes(3));
+
+    await act(async () => { runs[1].reject(new Error('late-b')); });
+    expect(hook.result.current.error).toBeNull();
+    expect(hook.result.current.data).toBeNull();
+
+    await act(async () => { runs[2].resolve({ data: { balance: 3 }, meta: {} }); });
+    await waitFor(() => expect(hook.result.current.data).toEqual({ balance: 3 }));
+    expect(hook.result.current.error).toBeNull();
+  });
+
+  it('batch invalidation retains same-owner data on failure while refreshing other resources', async () => {
+    const failure = new Error('wallet-down');
+    let walletCalls = 0;
+    const wallet = vi.fn(async () => {
+      walletCalls += 1;
+      if (walletCalls === 2) throw failure;
+      return { data: { balance: walletCalls }, meta: {} };
+    });
+    let rentalsCalls = 0;
+    const rentals = vi.fn(async () => {
+      rentalsCalls += 1;
+      return { data: [{ v: rentalsCalls }], meta: { total: 1 } };
+    });
+    const store = makeStore({ wallet, rentals });
+    store.setOwner('u1');
+
+    const walletHook = renderHook(() => store.useWallet());
+    const rentalsHook = renderHook(() => store.useRentals());
+    await waitFor(() => expect(walletHook.result.current.data).toEqual({ balance: 1 }));
+    await waitFor(() => expect(rentalsHook.result.current.data).toEqual([{ v: 1 }]));
+
+    act(() => { store.invalidateForEvent('rental-created'); });
+    await waitFor(() => expect(rentalsHook.result.current.data).toEqual([{ v: 2 }]));
+    await waitFor(() => expect(walletHook.result.current.error).toBe(failure));
+    expect(walletHook.result.current.data).toEqual({ balance: 1 });
+    expect(walletHook.result.current.meta).toEqual({});
+    expect(walletCalls).toBe(2);
+    expect(rentalsCalls).toBe(2);
+  });
+
+  it('remount after an owner switch never exposes the previous owner entry or late result', async () => {
+    const runs = [createDeferred(), createDeferred()];
+    let call = 0;
+    const wallet = vi.fn(() => runs[call++].promise);
+    const store = makeStore({ wallet });
+    store.setOwner('u1');
+
+    const first = renderHook(() => store.useWallet());
+    expect(wallet).toHaveBeenCalledTimes(1);
+    act(() => { store.setOwner('u2'); });
+    first.unmount();
+
+    const second = renderHook(() => store.useWallet());
+    expect(wallet).toHaveBeenCalledTimes(2);
+    expect(second.result.current.data).toBeNull();
+    expect(second.result.current.loading).toBe(true);
+
+    await act(async () => { runs[0].resolve({ data: { balance: 1 }, meta: {} }); });
+    expect(second.result.current.data).toBeNull();
+
+    await act(async () => { runs[1].resolve({ data: { balance: 2 }, meta: {} }); });
+    await waitFor(() => expect(second.result.current.data).toEqual({ balance: 2 }));
+    expect(wallet).toHaveBeenCalledTimes(2);
   });
 });

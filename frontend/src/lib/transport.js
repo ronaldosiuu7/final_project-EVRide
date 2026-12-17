@@ -6,12 +6,27 @@
 //   transport <- session <- idempotency <- endpoints <- api (facade)
 
 import { ERROR_MESSAGES_BY_CODE } from '../utils/errorMessages.js';
+import { authFailureAction, sameActiveSession } from './authPolicy.js';
+import { throwIfAborted } from './fetchHelpers.js';
 
-const BASE = (import.meta.env?.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(/\/+$/, '');
+export { TERMINAL_AUTH_ERROR_CODES, isTerminalAuthError } from './authPolicy.js';
+
+const RAW_BASE = import.meta.env?.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
+const BASE = RAW_BASE.replace(/\/+$/, '');
 // Fail closed: production builds must never send session credentials over
-// cleartext http (localhost is exempt for local development).
-if (import.meta.env?.PROD && !/^https:\/\//i.test(BASE) && !/^http:\/\/(localhost|127\.0\.0\.1)([:/]|$)/i.test(BASE)) {
-  throw new Error(`VITE_API_BASE_URL must use https in production (got ${BASE}).`);
+// cleartext http (localhost is exempt for local development). Root-relative
+// same-origin paths are allowed for reverse-proxied deploys, but reject
+// protocol-relative, backslash and control/whitespace forms that URL parsing
+// would otherwise normalize into another origin.
+const UNSAFE_BASE_CHARS = /[\s\\\u0000-\u001f\u007f]/;
+function isSafeProductionBase(base) {
+  if (!base || UNSAFE_BASE_CHARS.test(base)) return false;
+  if (/^https:\/\//i.test(base)) return true;
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(base)) return true;
+  return base.startsWith('/') && !base.startsWith('//');
+}
+if (import.meta.env?.PROD && !isSafeProductionBase(RAW_BASE)) {
+  throw new Error(`VITE_API_BASE_URL must use https or a safe root-relative path in production (got ${RAW_BASE}).`);
 }
 // Same request deadline as integrations/apiClient (15s), so token refresh and
 // every lib-transport call cannot hang longer than the UI adapter would allow.
@@ -27,33 +42,6 @@ export class ApiError extends Error {
     this.fieldErrors = toFieldErrors(details);
     this.kind = kind;
   }
-}
-
-// Single source of truth for "this error proves the session or account is
-// gone". Enumerated from the backend emitters (app/api/v1/auth.py,
-// app/core/auth_sessions.py, app/core/dependencies.py, app/core/auth_http.py)
-// and matches the retired authSession manager's isTerminalAuthError, which
-// excluded network/timeout/5xx/429/409 REFRESH_RETRY_UNAVAILABLE.
-const TERMINAL_AUTH_CODES_BY_STATUS = new Map([
-  [400, ['SESSION_SELECTION_REQUIRED', 'TOO_MANY_AUTH_COOKIES']],
-  [401, [
-    'UNAUTHENTICATED', 'SESSION_INVALID', 'SESSION_EXPIRED', 'SESSION_REVOKED',
-    'REFRESH_INVALID', 'REFRESH_EXPIRED', 'REFRESH_REUSED',
-  ]],
-  [403, ['ACCOUNT_DISABLED']],
-]);
-
-export const TERMINAL_AUTH_ERROR_CODES = new Set(
-  [...TERMINAL_AUTH_CODES_BY_STATUS.values()].flat(),
-);
-
-export function isTerminalAuthError(error) {
-  if (!error || error.name === 'AbortError') return false;
-  if (error.kind === 'network' || error.kind === 'timeout' || error.kind === 'server') return false;
-  const status = Number(error.status) || 0;
-  if (status === 0 || status >= 500 || status === 429) return false;
-  const codes = TERMINAL_AUTH_CODES_BY_STATUS.get(status);
-  return Boolean(codes && error.code && codes.includes(error.code));
 }
 
 // Auth hooks injected by session.js at startup. Until registration the
@@ -262,47 +250,34 @@ async function rawBlobRequest(path, options = {}) {
   };
 }
 
-// One retry policy for JSON + blob pipelines: refresh once on an expired
-// access token, except for POST (a blind POST retry after TOKEN_EXPIRED is
-// exactly what the server's idempotency scopes exist to make unnecessary),
-// then retry the original request at most once. Only terminal session errors
-// clear the local session: TOKEN_EXPIRED on its own never ends a session, and
-// a transient refresh failure (network / timeout / 5xx / 429 / 409
-// REFRESH_RETRY_UNAVAILABLE) leaves the session in place for a later retry.
-// (Login itself is csrf-only: auth/session both false, so a login failure
-// never clears another tab's session.)
-function identitySnapshot() {
-  const { sessionId, epoch, userId } = authHooks.getState();
-  return { sessionId: sessionId ?? null, epoch: epoch ?? null, userId: userId ?? null };
-}
-
-function identityChanged(before, after) {
-  return before.sessionId !== after.sessionId
-    || before.epoch !== after.epoch
-    || before.userId !== after.userId;
-}
-
 async function execute(path, options, rawFn) {
   const { auth = false, session = false, retry = true, ...rest } = options;
-  const method = String(rest.method || 'GET').toUpperCase();
+  throwIfAborted(rest.signal);
+  let sent = auth || session ? authHooks.getState() : null;
+  if (auth && !sent.accessToken) {
+    await authHooks.refresh();
+    throwIfAborted(rest.signal);
+    const restored = authHooks.getState();
+    if (sent.sessionId && sent.sessionId !== restored.sessionId) {
+      throw new ApiError(401, 'SESSION_INVALID', 'Phiên đăng nhập đã thay đổi.');
+    }
+    sent = restored;
+  }
   try {
-    if (auth && !authHooks.getState().accessToken) await authHooks.refresh();
     return await rawFn(path, { ...rest, auth, session });
   } catch (error) {
-    if (auth && retry && method !== 'POST' && error instanceof ApiError && error.status === 401 && error.code === 'TOKEN_EXPIRED') {
-      const beforeRefresh = identitySnapshot();
-      await authHooks.refresh();
-      const afterRefresh = identitySnapshot();
-      // A logout or account switch while refresh was in flight means the
-      // original 401 belongs to a session that no longer exists: surface it
-      // instead of retrying with (and never clearing) the newer identity.
-      if (!afterRefresh.sessionId || identityChanged(beforeRefresh, afterRefresh)) throw error;
-      return rawFn(path, { ...rest, auth, session });
-    }
-    if (error instanceof ApiError && (auth || session) && isTerminalAuthError(error)) {
-      authHooks.clearSession();
-    }
-    throw error;
+    if (!sent || !(error instanceof ApiError)) throw error;
+    throwIfAborted(rest.signal);
+    const action = authFailureAction(error, sent, authHooks.getState(), {
+      method: (rest.method || 'GET').toUpperCase(),
+      allowRefresh: auth && retry,
+    });
+    if (action === 'clear') authHooks.clearSession();
+    if (action !== 'refresh') throw error;
+    await authHooks.refresh();
+    throwIfAborted(rest.signal);
+    if (!sameActiveSession(sent, authHooks.getState())) throw error;
+    return execute(path, { ...options, retry: false }, rawFn);
   }
 }
 

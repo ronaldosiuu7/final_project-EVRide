@@ -89,4 +89,24 @@ describe('CustomerOverview active-rental hero', () => {
 
     await waitFor(() => expect(screen.getByText('86%')).toBeTruthy());
   });
+
+  it('labels the IN_RENT primary action accurately instead of promising a remote lock', async () => {
+    api.promotions.mockReturnValueOnce(new Promise(() => {}));
+    rentalsState.current = settled(
+      [{
+        id: 'r3', status: 'IN_RENT', vehicle_id: 'v9', vehicle_name: 'VF e34',
+        pickup_station_id: 's1', actual_start_time: new Date(Date.now() - 60000).toISOString(),
+      }],
+      { total: 1 },
+    );
+
+    const { container } = renderOverview();
+
+    await waitFor(() => expect(container.querySelector('.dash-hero-actions')).toBeTruthy());
+    const action = container.querySelector('a[title="Mở chuyến đi để xem thông tin và trả xe"]');
+    expect(action).toBeTruthy();
+    expect(action.getAttribute('href')).toBe('/app/rentals');
+    expect(action.textContent).toContain('Xem chuyến đi');
+    expect(container.textContent).not.toContain('Tạm khóa xe');
+  });
 });

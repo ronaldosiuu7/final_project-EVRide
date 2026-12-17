@@ -13,11 +13,11 @@ import { BatteryMeter, Photo } from '../../lib/primitives.jsx';
 import { ConfirmShell, HoldCountdown, InvoiceSummary, PageHead, StatusBadge } from './shared.jsx';
 import { buildQuoteBreakdown, deriveRequiredBalance, estimateFareVnd } from '../../lib/billing.js';
 import { resolveStatus } from '../../lib/statusVocabulary.js';
-import { RETURN_CHECKLIST_STEPS, estimateRangeKm, formatElapsedClock, messageForRentalError, phaseForStatus, selectActiveRental, stepIndexForStatus, useLiveRideClock } from './rentalLifecycle.js';
+import { estimateRangeKm, formatElapsedClock, messageForRentalError, phaseForStatus, selectActiveRental, stepIndexForStatus, useLiveRideClock } from './rentalLifecycle.js';
 import { useLiveTelemetry } from './useLiveTelemetry.js';
 import { AsyncView } from './listShell.jsx';
 import { reserveBlockReason } from './reserveGate.js';
-import ReturnFlow from './ReturnFlow.jsx';
+import { useRentalReturn } from './ReturnFlow.jsx';
 
 function InvoiceView({ rental }) {
   const invoiceQuery = useInvoice(rental.id);
@@ -40,11 +40,6 @@ export default function RentalsPage() {
   const [selectedVehicleId, setSelectedVehicleId] = useState(null);
   const [message, setMessage] = useState(null);
   const [cancelOpen, setCancelOpen] = useState(false);
-  const [returnOpen, setReturnOpen] = useState(false);
-  const [returnConfirmOpen, setReturnConfirmOpen] = useState(false);
-  const [confirmStationId, setConfirmStationId] = useState(null);
-  const [returnStationId, setReturnStationId] = useState(null);
-  const [checklist, setChecklist] = useState(RETURN_CHECKLIST_STEPS.map(() => false));
   const identityRef = useRef(null);
 
   const rentalsQuery = useRentals();
@@ -153,11 +148,11 @@ export default function RentalsPage() {
     { messageForError: () => (!isSameIdentity(identityRef.current) ? 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.' : undefined) },
   );
   const displayMessage = message
-    ?? (reserveForm.formError ? { text: reserveForm.formError, tone: 'error' }
-      : cancelForm.formError ? { text: cancelForm.formError, tone: 'error' }
-        : rentalsQuery.error
-          ? { text: rentalsQuery.error?.message || 'Không tải được chuyến xe.', tone: 'error' }
-          : null);
+      ?? (reserveForm.formError ? { text: reserveForm.formError, tone: 'error' }
+        : cancelForm.formError ? { text: cancelForm.formError, tone: 'error' }
+          : rentalsQuery.error
+            ? { text: rentalsQuery.error?.message || 'Không tải được chuyến xe.', tone: 'error' }
+            : null);
 
   const reserve = () => {
     if (!targetVehicle || !pickupStation) return undefined;
@@ -192,6 +187,15 @@ export default function RentalsPage() {
     elapsedSeconds ?? undefined,
   );
   const batteryPercent = vehicleDetail?.battery_percent != null ? Number(vehicleDetail.battery_percent) : null;
+  const returnFlow = useRentalReturn({
+    elapsedClock,
+    estimatedFare,
+    rental,
+    stations: returnStationsQuery.data ?? [],
+    nearestStations: nearestReturnStations,
+    onQuote: rentalsQuery.reload,
+  });
+
   const rangeKm = estimateRangeKm(batteryPercent ?? undefined);
   const vehicleTitle = [rental?.vehicle_model_snapshot || vehicleDetail?.model, rental?.vehicle_name || vehicleDetail?.name]
     .filter(Boolean)
@@ -199,28 +203,6 @@ export default function RentalsPage() {
   const supportHref = rental?.vehicle_id
     ? `/app/support?vehicleId=${encodeURIComponent(String(rental.vehicle_id))}&rentalId=${encodeURIComponent(String(rental.id))}`
     : (vehicleId ? `/app/support?vehicleId=${encodeURIComponent(String(vehicleId))}` : '/app/support');
-  const checklistDone = checklist.every(Boolean);
-  const confirmStation = nearestReturnStations.find((item) => String(item.station.id) === String(confirmStationId))?.station
-    || nearestReturnStations[0]?.station
-    || null;
-
-  const toggleChecklist = (index) => {
-    setChecklist((current) => current.map((done, i) => (i === index ? !done : done)));
-  };
-
-  const openReturnConfirm = () => {
-    identityRef.current = captureIdentity();
-    setConfirmStationId(nearestReturnStations[0]?.station?.id ?? null);
-    setReturnConfirmOpen(true);
-  };
-
-  const confirmReturnStation = () => {
-    if (!confirmStation) return;
-    if (!isSameIdentity(identityRef.current)) { setMessage({ text: 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.', tone: 'error' }); return; }
-    setReturnStationId(confirmStation.id);
-    setReturnConfirmOpen(false);
-    setReturnOpen(true);
-  };
 
   const activeHold = phase === 'hold';
   const inRent = phase === 'rolling';
@@ -352,13 +334,15 @@ export default function RentalsPage() {
 
       {inRent && (
         <div className="rent-active-grid">
-          <section className="rent-card rent-live-card" aria-label="Chuyến đi đang diễn ra">
+          <section className="rent-card rent-live-card" aria-label="Thông tin chuyến đi">
             <div className="rent-status-row">
-              <span className="badge badge-success rent-live-pill">
-                <span className="rent-live-dot" aria-hidden="true" />
-                {status === 'RETURN_PENDING' ? 'Chờ tiếp nhận trả xe' : 'Đang trong chuyến đi'}
-              </span>
-              <span className="rent-muted">Thời gian thực</span>
+              {status === 'RETURN_PENDING' ? <StatusBadge status={status} /> : (
+                <span className="badge badge-success rent-live-pill">
+                  <span className="rent-live-dot" aria-hidden="true" />
+                  Đang trong chuyến đi
+                </span>
+              )}
+              <span className="rent-muted">{status === 'RETURN_PENDING' ? 'Đã dừng tính cước' : 'Thời gian thực'}</span>
             </div>
             <div className="rent-vehicle-id">
               <Photo className="rent-vehicle-photo" src={photoForVehicle(vehicleDetail || rental.vehicle_id)} alt={vehicleTitle} ratio="4 / 3" />
@@ -397,34 +381,11 @@ export default function RentalsPage() {
               </div>
             ) : <p className="rent-muted">Chưa có dữ liệu pin</p>}
 
-            {status === 'IN_RENT' && (
-              <>
-                <div className="rent-controls">
-                  <button type="button" className="btn btn-outline" onClick={openReturnConfirm}>
-                    <Icon name="pin" size={16} /> Trả xe tại trạm
-                  </button>
-                </div>
-                <p className="rent-muted rent-controls-note">
-                  Lưu ý: ứng dụng chưa hỗ trợ khóa/còi xe từ xa — hãy khóa cổ xe bằng chìa khóa trên xe khi rời xe.
-                </p>
-              </>
-            )}
+            {returnFlow.controls}
             {status === 'RETURN_PENDING' && (
-              <p className="rent-muted">Đã gửi yêu cầu trả xe. Chờ nhân viên tiếp nhận và quyết toán.</p>
+              <p className="rent-muted">Nhân viên đã nhận xe. Thời gian chờ quyết toán không tính thêm cước.</p>
             )}
 
-            <div className="rent-checklist">
-              <h3>Quy trình trả xe tại trạm</h3>
-              <div className="rent-checklist-steps">
-                {RETURN_CHECKLIST_STEPS.map((step, index) => (
-                  <label key={step} className="rent-checklist-step">
-                    <input type="checkbox" checked={checklist[index]} onChange={() => toggleChecklist(index)} />
-                    <span>{step}</span>
-                  </label>
-                ))}
-              </div>
-              <p className="rent-muted">Hoàn tất 3 bước trước khi xác nhận trả xe tại trạm.</p>
-            </div>
           </section>
 
           <div className="rent-side-column">
@@ -518,62 +479,7 @@ export default function RentalsPage() {
         <p>Lượt giữ sẽ bị hủy và xe quay lại danh sách có thể thuê.</p>
       </ConfirmShell>
 
-      <ConfirmShell
-        open={returnConfirmOpen}
-        onClose={() => setReturnConfirmOpen(false)}
-        label="Xác nhận trả xe tại trạm"
-        title="Xác nhận trả xe tại trạm"
-        className="rent-return-dialog"
-        actions={(
-          <>
-            <button type="button" className="rent-secondary" onClick={() => setReturnConfirmOpen(false)}>Để sau</button>
-            <button
-              type="button"
-              className="rent-primary"
-              disabled={!confirmStation || !checklistDone}
-              onClick={confirmReturnStation}
-            >
-              Xác nhận trạm trả & xem báo giá
-            </button>
-          </>
-        )}
-      >
-          <dl className="rent-return-summary">
-            <div><dt>Thời gian chuyến đi</dt><dd>{elapsedClock ?? '—'}</dd></div>
-            <div><dt>Tạm tính</dt><dd>{estimatedFare != null ? formatMoney(estimatedFare) : '—'}</dd></div>
-            <div><dt>Trạm trả xe</dt><dd>{confirmStation ? `${confirmStation.name}${confirmStation.address ? ` · ${confirmStation.address}` : ''}` : 'Chưa có trạm còn chỗ'}</dd></div>
-          </dl>
-          <p className="rent-muted">
-            Số cuối được chốt bằng báo giá trả xe từ máy chủ; nhân viên trạm sẽ tiếp nhận xe và quyết toán.
-          </p>
-          {nearestReturnStations.length > 0 && (
-            <div className="rent-return-stations" role="radiogroup" aria-label="Chọn trạm trả xe">
-              {nearestReturnStations.map(({ station, distanceMeters }) => (
-                <label key={station.id} className="rent-return-station">
-                  <input
-                    type="radio"
-                    name="return-station"
-                    checked={String(confirmStation?.id) === String(station.id)}
-                    onChange={() => setConfirmStationId(station.id)}
-                  />
-                  <span>
-                    <strong>{station.name}</strong>
-                    <small>{distanceMeters != null ? `Cách ${formatDistance(distanceMeters)} • ` : ''}Còn {station.available_spaces ?? 0} chỗ trống</small>
-                  </span>
-                </label>
-              ))}
-            </div>
-          )}
-          <p className="rent-muted">
-            {checklistDone
-              ? 'Đã hoàn thành quy trình trả xe tại trạm.'
-              : 'Hãy tick đủ 3 bước trong “Quy trình trả xe tại trạm” trước khi tiếp tục.'}
-          </p>
-      </ConfirmShell>
-
-      {returnOpen && rental && (
-        <ReturnFlow rental={rental} onQuote={rentalsQuery.reload} initialStationId={returnStationId} stations={returnStationsQuery.data ?? []} />
-      )}
+      {returnFlow.picker}
     </div>
     </AsyncView>
   );

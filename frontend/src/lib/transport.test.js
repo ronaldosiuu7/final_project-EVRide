@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, captureIdentity, getSnapshot, isSameIdentity } from './api.js';
 import { request } from './transport.js';
-import { installTransport, makeGrant, makeUser, resetWebStorage } from './test-utils.js';
+import { createDeferred, installTransport, makeGrant, makeUser, resetWebStorage } from './test-utils.js';
 
 // Wave 0.5 locks for transport/session invariants (G4/G5). Session sync,
 // refresh-lock and syncUser-discard behavior is already locked in
@@ -12,6 +12,7 @@ import { installTransport, makeGrant, makeUser, resetWebStorage } from './test-u
 // prototype-pollution stripping and numeric-id coercion.
 
 const USER1 = makeUser({ id: '1', email: 'a@b.c' });
+const USER2 = makeUser({ id: '2', email: 'b@b.c' });
 let calls = [];
 let restoreTransport;
 let scenario = {};
@@ -27,14 +28,18 @@ function route(url, init) {
     return { status: 200, body: { data: { id: '2', email: 'b@c.d' } } };
   }
   if (url.includes('/auth/login')) {
-    return scenario.loginFails
-      ? err(401, 'UNAUTHENTICATED', 'bad credentials')
-      : { status: 200, body: { data: grant('tok1') } };
+    if (scenario.loginFails) return err(401, 'UNAUTHENTICATED', 'bad credentials');
+    return { status: 200, body: { data: scenario.loginGrant || grant('tok1') } };
   }
   if (url.includes('/auth/refresh')) {
     return { status: 200, body: { data: grant('tok2') } };
   }
   if (url.includes('/auth/logout')) {
+    if (scenario.logoutGate) {
+      const gate = scenario.logoutGate;
+      scenario.logoutGate = null;
+      return gate.promise;
+    }
     return { status: 200, body: { data: null } };
   }
   if (url.includes('/users/me/change-password')) {
@@ -64,6 +69,11 @@ function route(url, init) {
     return { status: 200, body: { data: { ...USER1, name: 'An Mới' } } };
   }
   if (url.includes('/users/me')) {
+    if (scenario.meGate && init?.headers?.Authorization === 'Bearer tok1') {
+      const gate = scenario.meGate;
+      scenario.meGate = null;
+      return gate.promise;
+    }
     if (scenario.getMe === 'token-expired-once') {
       scenario.getMe = 'ok';
       return err(401, 'TOKEN_EXPIRED', 'access token expired');
@@ -77,6 +87,7 @@ function route(url, init) {
         headers: { 'content-type': 'application/json' },
       });
     }
+    if (init?.headers?.Authorization === 'Bearer tokB') return { status: 200, body: { data: USER2 } };
     return { status: 200, body: { data: USER1 } };
   }
   if (url.includes('/stations')) {
@@ -201,6 +212,19 @@ describe('header scope', () => {
 });
 
 describe('fatal session clearing', () => {
+  it.each(['json', 'blob'])('clears the same session on a terminal %s retry', async (kind) => {
+    const mock = installTransport((url, init) => {
+      if (url.endsWith('/auth/refresh')) return route(url, init);
+      return err(401, init.headers.Authorization === 'Bearer tok1' ? 'TOKEN_EXPIRED' : 'SESSION_REVOKED', 'expired');
+    });
+    try {
+      await expect(kind === 'json' ? api.me() : api.downloadFile('42')).rejects.toMatchObject({ code: 'SESSION_REVOKED' });
+      expect(getSnapshot().status).toBe('anonymous');
+    } finally {
+      mock.restore();
+    }
+  });
+
   it.each([
     'UNAUTHENTICATED', 'SESSION_INVALID', 'SESSION_EXPIRED', 'SESSION_REVOKED',
     'REFRESH_INVALID', 'REFRESH_EXPIRED', 'REFRESH_REUSED',
@@ -268,22 +292,188 @@ describe('captureIdentity (session seam)', () => {
   });
 });
 
-describe('production HTTPS guard', () => {
-  it('throws for non-localhost http in production and allows localhost', async () => {
+describe('stale identity error isolation', () => {
+  async function switchToUser2() {
+    await api.login({ email: 'b@b.c', password: 'secret-long' });
+    expect(getSnapshot()).toMatchObject({ status: 'authenticated', sessionId: 'sB' });
+  }
+
+  it('a stale TOKEN_EXPIRED after an account switch does not refresh or retry', async () => {
+    const gate = createDeferred();
+    scenario = { meGate: gate, loginGrant: makeGrant(USER2, { accessToken: 'tokB', sessionId: 'sB' }) };
+    const pending = api.me();
+    const rejected = expect(pending).rejects.toMatchObject({ status: 401, code: 'TOKEN_EXPIRED' });
+    await switchToUser2();
+    gate.resolve(err(401, 'TOKEN_EXPIRED', 'access token expired'));
+    await rejected;
+    expect(callsTo('/auth/refresh')).toHaveLength(0);
+    expect(calls.filter((call) => call.url.includes('/users/me')
+      && call.init.headers.Authorization === 'Bearer tok1')).toHaveLength(1);
+    expect(getSnapshot().user.id).toBe('2');
+  });
+
+  it('a stale terminal auth error after an account switch does not clear the newer session', async () => {
+    const gate = createDeferred();
+    scenario = { meGate: gate, loginGrant: makeGrant(USER2, { accessToken: 'tokB', sessionId: 'sB' }) };
+    const pending = api.me();
+    const rejected = expect(pending).rejects.toMatchObject({ status: 401, code: 'SESSION_REVOKED' });
+    await switchToUser2();
+    gate.resolve(err(401, 'SESSION_REVOKED', 'session revoked'));
+    await rejected;
+    expect(getSnapshot()).toMatchObject({ status: 'authenticated', sessionId: 'sB' });
+    expect(getSnapshot().user.id).toBe('2');
+  });
+
+  it('a stale terminal auth error on a session request (logout) does not clear the newer session', async () => {
+    const gate = createDeferred();
+    scenario = { logoutGate: gate, loginGrant: makeGrant(USER2, { accessToken: 'tokB', sessionId: 'sB' }) };
+    const pending = request('/auth/logout', {
+      method: 'POST', body: {}, csrf: true, session: true, retry: false,
+    });
+    const rejected = expect(pending).rejects.toMatchObject({ status: 401, code: 'SESSION_REVOKED' });
+    await switchToUser2();
+    gate.resolve(err(401, 'SESSION_REVOKED', 'session revoked'));
+    await rejected;
+    expect(getSnapshot()).toMatchObject({ status: 'authenticated', sessionId: 'sB' });
+    expect(getSnapshot().user.id).toBe('2');
+  });
+});
+
+describe('shared auth policy edge cases', () => {
+  it('does not send an already cancelled request to either transport', async () => {
+    const signal = AbortSignal.abort();
+    const before = calls.length;
+    await expect(api.me({ signal })).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(api.downloadFile('42', { signal })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(calls).toHaveLength(before);
+  });
+
+  it('aborted request during refresh does not retry or clear the session', async () => {
+    const refreshGate = createDeferred();
+    const attempts = [];
+    const mock = installTransport((url, init) => {
+      if (url.endsWith('/auth/refresh')) return refreshGate.promise;
+      if (url.includes('/users/me')) {
+        attempts.push(init.headers.Authorization);
+        return err(401, 'TOKEN_EXPIRED', 'expired');
+      }
+      return { status: 200, body: { data: null } };
+    });
     try {
-      vi.stubEnv('PROD', 'true');
-      vi.stubEnv('VITE_API_BASE_URL', 'http://api.example.com/api/v1');
-      vi.resetModules();
-      await expect(import('./transport.js')).rejects.toThrow(/https/i);
-      vi.unstubAllEnvs();
-      vi.resetModules();
-      vi.stubEnv('PROD', 'true');
-      vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8000/api/v1');
-      const mod = await import('./transport.js');
-      expect(typeof mod.request).toBe('function');
+      const controller = new AbortController();
+      const pending = request('/users/me', { auth: true, signal: controller.signal });
+      const rejected = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+      await vi.waitFor(() => {
+        expect(mock.calls.some((call) => call.url.endsWith('/auth/refresh'))).toBe(true);
+      });
+      controller.abort();
+      refreshGate.resolve({ status: 200, body: { data: grant('tok2') } });
+      await rejected;
+      expect(attempts).toEqual(['Bearer tok1']);
+      expect(mock.calls.filter((call) => call.url.includes('/users/me'))).toHaveLength(1);
+      expect(getSnapshot().status).toBe('authenticated');
+      expect(getSnapshot().user.id).toBe('1');
     } finally {
-      vi.unstubAllEnvs();
-      vi.resetModules();
+      mock.restore();
     }
+  });
+
+  it('transient refresh failure keeps the session and never retries', async () => {
+    let protectedAttempts = 0;
+    const mock = installTransport((url) => {
+      if (url.endsWith('/auth/refresh')) return err(503, 'DEPENDENCY_UNAVAILABLE', 'busy');
+      protectedAttempts += 1;
+      return err(401, 'TOKEN_EXPIRED', 'expired');
+    });
+    try {
+      await expect(request('/users/me', { auth: true }))
+        .rejects.toMatchObject({ status: 503, code: 'DEPENDENCY_UNAVAILABLE' });
+      expect(protectedAttempts).toBe(1);
+      expect(getSnapshot().status).toBe('authenticated');
+      expect(getSnapshot().user.id).toBe('1');
+    } finally {
+      mock.restore();
+    }
+  });
+
+  it('second attempt TOKEN_EXPIRED stops after one retry and keeps the session', async () => {
+    let protectedAttempts = 0;
+    const mock = installTransport((url) => {
+      if (url.endsWith('/auth/refresh')) return { status: 200, body: { data: grant('tok2') } };
+      protectedAttempts += 1;
+      return err(401, 'TOKEN_EXPIRED', 'expired');
+    });
+    try {
+      await expect(api.me()).rejects.toMatchObject({ status: 401, code: 'TOKEN_EXPIRED' });
+      expect(protectedAttempts).toBe(2);
+      expect(mock.calls.filter((call) => call.url.endsWith('/auth/refresh'))).toHaveLength(1);
+      expect(getSnapshot().status).toBe('authenticated');
+    } finally {
+      mock.restore();
+    }
+  });
+});
+
+describe('production HTTPS guard', () => {
+  async function importWithBase(base) {
+    vi.stubEnv('PROD', 'true');
+    vi.stubEnv('VITE_API_BASE_URL', base);
+    vi.resetModules();
+    return import('./transport.js');
+  }
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('throws for non-localhost http in production and allows localhost', async () => {
+    await expect(importWithBase('http://api.example.com/api/v1')).rejects.toThrow(/https/i);
+    vi.unstubAllEnvs();
+    vi.resetModules();
+    const mod = await importWithBase('http://localhost:8000/api/v1');
+    expect(typeof mod.request).toBe('function');
+  });
+
+  it('allows https and root-relative production bases', async () => {
+    const httpsMod = await importWithBase('https://api.example.com/api/v1');
+    expect(typeof httpsMod.request).toBe('function');
+    vi.unstubAllEnvs();
+    vi.resetModules();
+    const relativeMod = await importWithBase('/api/v1');
+    expect(typeof relativeMod.request).toBe('function');
+  });
+
+  it.each([
+    ['protocol-relative', '//evil.example/api/v1'],
+    ['loopback as username', 'http://localhost:8000@example.test/api/v1'],
+    ['backslash', '/\\evil.example/api/v1'],
+    ['embedded backslash', 'https://api.example.com\\@evil.example/api/v1'],
+    ['newline', '/api/\nv1'],
+    ['tab', '/api/\tv1'],
+    ['leading space', ' /api/v1'],
+  ])('rejects %s production base', async (_, base) => {
+    await expect(importWithBase(base)).rejects.toThrow(/https/i);
+  });
+
+  it('builds a same-origin URL from a root-relative production base', async () => {
+    const mod = await importWithBase('/api/v1');
+    const urls = [];
+    const restore = mod.setTransportForTests(async (url) => {
+      urls.push(url);
+      return new Response(JSON.stringify({ data: { ok: true } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    try {
+      await mod.request('/stations', { query: { page: 2, q: 'a b' } });
+    } finally {
+      restore();
+    }
+    expect(urls).toEqual(['/api/v1/stations?page=2&q=a+b']);
+    const resolved = new URL(urls[0], 'https://app.example');
+    expect(resolved.origin).toBe('https://app.example');
+    expect(resolved.pathname).toBe('/api/v1/stations');
   });
 });

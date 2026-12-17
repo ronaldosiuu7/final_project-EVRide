@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, captureIdentity, isSameIdentity } from '../../lib/api.js';
+import { api, captureIdentity, getSnapshot, isSameIdentity } from '../../lib/api.js';
 import { useFocusFirstError, useSubmit } from '../../lib/useSubmit.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { Icon } from '../../lib/icons.jsx';
@@ -25,7 +25,9 @@ export default function PasswordTab() {
     async () => {
       await api.changePassword({ current_password: currentPassword, new_password: newPassword });
       // Never sign out (or navigate) a session that replaced ours mid-flight.
-      return { identityChanged: !isSameIdentity(identityRef.current) };
+      if (!isSameIdentity(identityRef.current)) return { identityChanged: true };
+      try { await signOut(); } catch { /* backend already revoked the session */ }
+      return { identityChanged: getSnapshot().status === 'authenticated' };
     },
     {
       onSuccess: (result) => {
@@ -35,7 +37,6 @@ export default function PasswordTab() {
         }
         setCurrentPassword(''); setNewPassword(''); setConfirmPassword('');
         showNotice('Đã đổi mật khẩu. Vui lòng đăng nhập lại.');
-        (async () => { try { await signOut(); } catch { /* backend already revoked the session */ } })();
         openAuth({ mode: 'login', context: { message: 'Mật khẩu đã được thay đổi. Vui lòng đăng nhập lại để tiếp tục.' } });
         navigate('/');
       },

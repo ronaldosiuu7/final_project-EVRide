@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api, getSnapshot, subscribe } from './api.js';
 import { useAsync } from './useAsync.js';
 import { abortError, stableStringify } from './fetchHelpers.js';
@@ -38,20 +38,13 @@ import { abortError, stableStringify } from './fetchHelpers.js';
 // everything (and aborts in-flight fetches) when the signed-in user
 // changes or signs out, so no entry can leak across accounts and a late
 // resolution from the previous owner cannot repopulate the cache.
-// Errors are not cached: a failed fetch evicts the entry so the next
-// subscriber retries, while already-mounted hooks keep previous data
-// via useAsync for same-owner refetches. On an owner change the store
-// notify below only bumps the epoch (a retaining refetch), so useEntry
-// owns the owner boundary itself: it masks retained hook state as
-// empty/loading until the new owner's run settles, instead of rendering
-// the previous owner's data during the new owner's loading/error.
 
 export function createCustomerResourceStore(fetchers) {
   const cache = new Map(); // key -> payload ({ data, meta } envelope from api)
   const inflight = new Map(); // key -> { promise, controller }
-  const generations = new Map(); // key -> number, bumped on invalidation/owner change
   const listeners = new Set();
   let ownerId = null;
+  let ownershipToken = 0; // bumped on every identity change, including A -> B -> A
 
   const keyFor = (resource, params) => `${resource}|${ownerId ?? 'anonymous'}|${stableStringify(params ?? {})}`;
 
@@ -71,10 +64,10 @@ export function createCustomerResourceStore(fetchers) {
     const next = nextId != null ? String(nextId) : null;
     if (next === ownerId) return;
     ownerId = next;
+    ownershipToken += 1;
     cache.clear();
     inflight.forEach(({ controller }) => controller.abort());
     inflight.clear();
-    generations.clear();
     notify(['*']);
   }
 
@@ -84,88 +77,62 @@ export function createCustomerResourceStore(fetchers) {
     const existing = inflight.get(key);
     if (existing) return existing.promise;
 
-    const generation = generations.get(key) ?? 0;
     const controller = new AbortController();
     const entry = { controller, promise: null };
+    inflight.set(key, entry);
     entry.promise = (async () => {
       try {
         // The store owns this signal: a subscriber unmounting must not
         // cancel a fetch other subscribers (or the cache) still need.
         const payload = await fetchers[resource](params ?? {}, { signal: controller.signal });
-        if ((generations.get(key) ?? 0) !== generation) throw abortError();
+        // A transport can finish even after invalidation aborted its signal.
+        if (controller.signal.aborted) throw abortError();
         cache.set(key, payload);
         return payload;
-      } catch (error) {
-        if ((generations.get(key) ?? 0) === generation) cache.delete(key);
-        throw error;
       } finally {
         if (inflight.get(key) === entry) inflight.delete(key);
       }
     })();
-    inflight.set(key, entry);
     return entry.promise;
   }
 
   // params omitted -> every cached variant of the resource (all pages/filters).
   function invalidate(resource, params) {
     const exact = params !== undefined ? keyFor(resource, params) : null;
-    const affected = new Set();
-    [cache, inflight, generations].forEach((map) => {
-      map.forEach((_, key) => {
-        if (exact ? key === exact : key.startsWith(`${resource}|`)) affected.add(key);
-      });
-    });
-    if (exact) affected.add(exact);
-    affected.forEach((key) => {
-      generations.set(key, (generations.get(key) ?? 0) + 1);
-      cache.delete(key);
-      const pending = inflight.get(key);
-      if (pending) {
-        pending.controller.abort();
-        inflight.delete(key);
-      }
-    });
-    if (affected.size) notify([...affected]);
+    const matches = (key) => exact ? key === exact : key.startsWith(`${resource}|`);
+    for (const key of cache.keys()) {
+      if (matches(key)) cache.delete(key);
+    }
+    for (const [key, pending] of inflight) {
+      if (!matches(key)) continue;
+      pending.controller.abort();
+      inflight.delete(key);
+    }
+    // Failed reads leave no cache entry, but their subscribers still need retry notifications.
+    notify([exact ?? resource]);
   }
 
   function useEntry(resource, params, { enabled = true } = {}) {
     const paramsKey = stableStringify(params ?? {});
+    const entryKey = keyFor(resource, params);
     const [epoch, setEpoch] = useState(0);
 
     useEffect(() => subscribe((keys) => {
-      const mine = `${resource}|`;
-      const suffix = `|${paramsKey}`;
-      if (keys.includes('*') || keys.some((key) => key.startsWith(mine) && key.endsWith(suffix))) {
+      if (keys.includes('*') || keys.includes(resource) || keys.includes(entryKey)) {
         setEpoch((value) => value + 1);
       }
-    }), [resource, paramsKey]);
+    }), [resource, entryKey]);
 
-    // Subscriber signal intentionally ignored: dedupe/abort are store-owned.
-    const loader = useCallback(
-      () => fetchEntry(resource, JSON.parse(paramsKey)),
-      [resource, paramsKey],
-    );
-    const query = useAsync(loader, [paramsKey, epoch], { enabled });
-
-    // Owner boundary (the one place retained data is masked): track which
-    // owner the retained data / error belong to, advancing only on an
-    // observed loading true->false transition (the epoch-bump render still
-    // shows loading=false from the previous run, so a naive settle check
-    // would unmask one commit too early). Until a run for the current
-    // owner settles, previous-owner data never renders; a failed current-
-    // owner run shows its error with data masked, while a same-owner
-    // failed reload keeps its data (owner ids match).
-    const [dataOwnerId, setDataOwnerId] = useState(ownerId);
-    const [errorOwnerId, setErrorOwnerId] = useState(ownerId);
-    const wasLoadingRef = useRef(query.loading);
-    useEffect(() => {
-      const wasLoading = wasLoadingRef.current;
-      wasLoadingRef.current = query.loading;
-      if (wasLoading && !query.loading) {
-        setErrorOwnerId(ownerId);
-        if (!query.error) setDataOwnerId(ownerId);
+    // useAsync retains the last success on failure. Keep its owner with it.
+    const query = useAsync(async () => {
+      const token = ownershipToken;
+      try {
+        return { token, payload: await fetchEntry(resource, JSON.parse(paramsKey)) };
+      } catch (error) {
+        throw { token, error };
       }
-    }, [query.loading]);
+    }, [paramsKey, epoch], { enabled });
+    const payload = query.data?.token === ownershipToken ? query.data.payload : null;
 
     // Reload-through-resource: invalidating own key refetches every
     // subscriber of it (layout included) with one deduped fetch.
@@ -175,9 +142,9 @@ export function createCustomerResourceStore(fetchers) {
     );
     return {
       loading: query.loading,
-      data: dataOwnerId === ownerId ? query.data : null,
-      error: errorOwnerId === ownerId ? query.error : null,
-      meta: dataOwnerId === ownerId ? query.meta : undefined,
+      data: payload?.data ?? null,
+      error: query.error?.token === ownershipToken ? query.error.error : null,
+      meta: payload?.meta,
       reload,
     };
   }

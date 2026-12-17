@@ -40,7 +40,7 @@ describe('rental status vocabulary', () => {
   });
 
   it('uses the single canonical RETURN_PENDING wording', () => {
-    expect(resolveStatus('rental', 'RETURN_PENDING').label).toBe('Chờ nhân viên tiếp nhận');
+    expect(resolveStatus('rental', 'RETURN_PENDING').label).toBe('Chờ quyết toán');
   });
 
   it('falls back to the raw status for unknown labels and neutral for tones', () => {
@@ -315,6 +315,20 @@ describe('liveElapsedSeconds', () => {
     expect(liveElapsedSeconds(null, startMs)).toBeNull();
     expect(liveElapsedSeconds(undefined, startMs)).toBeNull();
   });
+
+  it('freezes RETURN_PENDING at server elapsed_seconds or return_initiated_at', () => {
+    const start = '2026-12-10T10:00:00.000Z';
+    const returnAt = '2026-12-10T10:05:00.000Z';
+    expect(liveElapsedSeconds(
+      { status: 'RETURN_PENDING', actual_start_time: start, return_initiated_at: returnAt, elapsed_seconds: 240 },
+      Date.parse('2026-12-10T12:00:00.000Z'),
+    )).toBe(240);
+    expect(liveElapsedSeconds(
+      { status: 'RETURN_PENDING', actual_start_time: start, return_initiated_at: returnAt },
+      Date.parse('2026-12-10T12:00:00.000Z'),
+    )).toBe(300);
+    expect(liveElapsedSeconds({ status: 'RETURN_PENDING' }, startMs)).toBeNull();
+  });
 });
 
 describe('useLiveRideClock', () => {
@@ -371,6 +385,23 @@ describe('useLiveRideClock', () => {
 
     expect(hook.result.current).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('freezes RETURN_PENDING duration and runs no timer', () => {
+    const start = new Date(base - 600000).toISOString();
+    const returnAt = new Date(base - 300000).toISOString();
+    const hook = mount({ status: 'RETURN_PENDING', actual_start_time: start, return_initiated_at: returnAt });
+
+    expect(hook.result.current).toBe(300);
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => { vi.advanceTimersByTime(120000); });
+    expect(hook.result.current).toBe(300);
+
+    act(() => { hook.rerender({ rental: { status: 'RETURN_PENDING', actual_start_time: start, elapsed_seconds: 180 } }); });
+    expect(hook.result.current).toBe(180);
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => { vi.advanceTimersByTime(60000); });
+    expect(hook.result.current).toBe(180);
   });
 
   it('retargets when the rental changes', () => {

@@ -43,6 +43,7 @@ export function getSessionContext() {
     accessToken: meta.logged_out ? null : state.accessToken,
     sessionId: state.sessionId || meta.session_id || null,
     epoch: state.epoch || meta.epoch || null,
+    userId: state.user?.id != null ? String(state.user.id) : null,
     isLoggingOut: Boolean(meta.logged_out),
   };
 }
@@ -66,9 +67,9 @@ export function onSessionReset(hook) {
   sessionResetHooks.add(hook);
   return () => sessionResetHooks.delete(hook);
 }
-function runSessionResetHooks() {
+function runSessionResetHooks(options) {
   sessionResetHooks.forEach((hook) => {
-    try { hook(); } catch { /* one store must not block session reset */ }
+    try { hook(options); } catch { /* one store must not block session reset */ }
   });
 }
 
@@ -145,9 +146,12 @@ export function applyGrant(grant, broadcast = true) {
   state.user = grant.user || state.user || null;
   state.epoch = state.epoch || readMeta().epoch || newRandomId('epoch');
   state.status = 'authenticated';
-  // Intents belong to the previous account: a different account signing in
-  // (directly, or adopted here with no prior user) must never reuse them.
-  if (nextUserId && nextUserId !== previousUserId) runSessionResetHooks();
+  // A fresh tab restoring/reloading the same account has no previous user in
+  // memory: keep only that owner's pending intents. A real account switch
+  // clears everything so a previous account's keys can never be reused.
+  if (nextUserId && nextUserId !== previousUserId) {
+    runSessionResetHooks(previousUserId === null ? { preserveOwnerId: nextUserId } : undefined);
+  }
   writeMeta({ session_id: state.sessionId, epoch: state.epoch, logged_out: false });
   emit();
   if (broadcast) getChannel()?.postMessage({ type: 'session', tabId: TAB_ID, epoch: state.epoch, grant });
@@ -269,6 +273,11 @@ export function refreshSession() {
       sessionId: String(sessionId),
       epoch: state.epoch || freshMeta.epoch || null,
     };
+    const isSuperseded = (meta = readMeta()) => state.accessToken !== pinned.token
+      || (state.sessionId != null && String(state.sessionId) !== pinned.sessionId)
+      || (meta.session_id != null && String(meta.session_id) !== pinned.sessionId)
+      || (pinned.epoch != null && state.epoch != null && state.epoch !== pinned.epoch)
+      || (pinned.epoch != null && meta.epoch != null && String(meta.epoch) !== String(pinned.epoch));
 
     let result;
     try {
@@ -278,6 +287,9 @@ export function refreshSession() {
       // REFRESH_RETRY_UNAVAILABLE) keep the session and its meta for a later
       // retry; only a terminal code may end it (and broadcast the logout).
       if (!isTerminalAuthError(error)) throw error;
+      // A late terminal refresh for a superseded session must not revoke or
+      // clear the newer grant that replaced it.
+      if (isSuperseded()) throw error;
       if (error.code === 'REFRESH_REUSED') {
         // Reuse detection already revoked the session server-side; one
         // csrf+session POST drops the stale refresh cookie. Best effort only:
@@ -286,19 +298,14 @@ export function refreshSession() {
           await rawRequest('/auth/logout', { method: 'POST', body: {}, csrf: true, session: true });
         } catch { /* best effort */ }
       }
-      clearSession();
+      if (!isSuperseded()) clearSession();
       throw error;
     }
 
     // Post-response identity check: while the POST was in flight a peer may
     // have rotated or replaced the session, or this tab may have signed out.
     const postMeta = readMeta();
-    const superseded = state.accessToken !== pinned.token
-      || (state.sessionId != null && String(state.sessionId) !== pinned.sessionId)
-      || (postMeta.session_id != null && String(postMeta.session_id) !== pinned.sessionId)
-      || (pinned.epoch != null && state.epoch != null && state.epoch !== pinned.epoch)
-      || (pinned.epoch != null && postMeta.epoch != null && String(postMeta.epoch) !== String(pinned.epoch));
-    if (superseded) {
+    if (isSuperseded(postMeta)) {
       if (postMeta.logged_out) {
         clearSession(false);
         throw new ApiError(401, 'SESSION_INVALID', 'Không tìm thấy phiên đăng nhập.');
@@ -327,10 +334,12 @@ export async function restoreSession() {
     // Intents from a previous account in this tab (e.g. before a reload)
     // must not survive into the next account that signs in here.
     runSessionResetHooks();
-    state.status = 'anonymous';
+    resetSessionState();
     emit();
     return;
   }
+  // Keep the current identity during revalidation only if it still matches storage.
+  if (state.sessionId !== meta.session_id || state.epoch !== meta.epoch) resetSessionState();
   state.status = 'restoring';
   state.sessionId = meta.session_id;
   emit();
@@ -349,14 +358,7 @@ export async function restoreSession() {
 }
 
 registerAuthHooks({
-  getState: () => ({
-    accessToken: state.accessToken,
-    sessionId: state.sessionId || readMeta().session_id,
-    // Request-time identity for the transport's pre-retry recheck: a retry
-    // must run only if the same session/epoch/user is still signed in here.
-    epoch: state.epoch || readMeta().epoch || null,
-    userId: state.user?.id != null ? String(state.user.id) : null,
-  }),
+  getState: getSessionContext,
   refresh: refreshSession,
   clearSession,
 });

@@ -12,6 +12,7 @@ import PasswordTab from './PasswordTab.jsx';
 
 let calls = [];
 let gate = null; // pending change-password promise when set
+let logoutGate = null; // pending logout response promise when set
 let currentUser = makeUser({ id: '1' });
 
 const grantFor = (user) => jsonResponse(200, { data: makeGrant(user) });
@@ -24,6 +25,7 @@ function defaultHandler(url, init) {
   }
   if (url.includes('/auth/refresh')) return grantFor(currentUser);
   if (url.includes('/users/me/change-password')) return gate || jsonResponse(200, { data: {} });
+  if (url.includes('/auth/logout')) return logoutGate || jsonResponse(200, { data: null });
   if (url.includes('/users/me')) return jsonResponse(200, { data: currentUser });
   return jsonResponse(200, { data: null });
 }
@@ -38,7 +40,7 @@ beforeAll(async () => {
   calls.length = 0;
 });
 afterAll(() => restoreTransport());
-afterEach(() => { cleanup(); calls.length = 0; gate = null; });
+afterEach(() => { cleanup(); calls.length = 0; gate = null; logoutGate = null; });
 
 async function loginAs(email) {
   await api.login({ email, password: 'secret' });
@@ -93,9 +95,28 @@ describe('PasswordTab (K8b/K9)', () => {
     await waitFor(() => expect(screen.getByTestId('notice').textContent).toContain('Đã đổi mật khẩu.'));
     await waitFor(() => expect(paths().filter((p) => p.includes('/auth/logout'))).toHaveLength(1));
     expect(paths().filter((p) => p.includes('/change-password'))).toHaveLength(1);
-    expect(screen.getByTestId('path').textContent).toBe('/');
+    await waitFor(() => expect(screen.getByTestId('path').textContent).toBe('/'));
     expect(screen.getByTestId('modal').textContent).toBe('login');
     expect(container.querySelector('#new-password').value).toBe('');
+  });
+
+  it('waits for sign-out to settle before opening login', async () => {
+    await loginAs('a@b.c');
+    let resolveLogout;
+    logoutGate = new Promise((resolve) => {
+      resolveLogout = () => resolve(jsonResponse(200, { data: null }));
+    });
+    const { container } = renderTab();
+    fill(container, 'old-password', 'new-password-123', 'new-password-123');
+    fireEvent.submit(container.querySelector('form'));
+    await waitFor(() => expect(calls.some((c) => c.url.includes('/auth/logout'))).toBe(true));
+
+    expect(screen.getByTestId('modal').textContent).toBe('closed');
+    expect(screen.getByTestId('path').textContent).toBe('/app/profile');
+
+    resolveLogout();
+    await waitFor(() => expect(screen.getByTestId('modal').textContent).toBe('login'));
+    expect(screen.getByTestId('path').textContent).toBe('/');
   });
 
   it('does not sign out, navigate or open auth when identity changes mid-change-password', async () => {

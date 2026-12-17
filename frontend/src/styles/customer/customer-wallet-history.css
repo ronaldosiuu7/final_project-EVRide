@@ -59,6 +59,20 @@
   background: var(--surface); color: var(--ink); font: inherit; font-size: .875rem;
   transition: border-color 180ms ease, box-shadow 180ms ease;
 }
+.customer-app .wal-status-select {
+  min-height: 44px; padding: 7px 12px;
+  border: 1px solid var(--line-input); border-radius: 999px;
+  background: var(--surface); color: var(--ink); font: inherit; font-size: .875rem;
+  cursor: pointer;
+}
+.customer-app .wal-status-select:focus {
+  border-color: var(--primary-mid); box-shadow: 0 0 0 3px var(--focus-ring); outline: none;
+}
+.customer-app .wal-alert.is-pending {
+  background: var(--badge-warning-bg);
+  border-color: rgba(255, 178, 36, .28);
+  color: var(--badge-warning-ink);
+}
 .customer-app .wal-table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--line-soft); border-radius: 14px; }
 .customer-app .wal-table { width: 100%; min-width: 620px; border-collapse: collapse; font-size: .875rem; }
 .customer-app .wal-table th {
@@ -110,6 +124,7 @@
 }
 @media (max-width: 760px) {
   .customer-app .wal-search { min-height: 44px; width: 100%; flex: 1 1 100%; }
+  .customer-app .wal-status-select { min-height: 44px; width: 100%; flex: 1 1 100%; }
   .customer-app .wal-history-controls, .customer-app .hist-toolbar-controls { flex: 1 1 100%; }
   .customer-app .wal-segmented.is-filter { flex: 1 1 100%; }
 }

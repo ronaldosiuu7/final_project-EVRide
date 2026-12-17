@@ -5,7 +5,7 @@
 
 import { ApiError, request, requestBlob, transportFetch } from './transport.js';
 import { idempotentPost } from './idempotency.js';
-import { applyGrant, clearSession, refreshSession, restoreSession, syncUser } from './session.js';
+import { applyGrant, captureIdentity, clearSession, isSameIdentity, refreshSession, restoreSession, syncUser } from './session.js';
 
 export const api = {
   login: async (credentials) => {
@@ -27,10 +27,13 @@ export const api = {
     }
   },
   logout: async () => {
+    const identity = captureIdentity();
     try {
       await request('/auth/logout', { method: 'POST', body: {}, csrf: true, session: true, retry: false });
     } finally {
-      clearSession();
+      // A delayed logout response must not end a newer grant that replaced
+      // the session being logged out (e.g. the user signed in again).
+      if (isSameIdentity(identity)) clearSession();
     }
   },
   me: (options = {}) => request('/users/me', { auth: true, ...options }),
