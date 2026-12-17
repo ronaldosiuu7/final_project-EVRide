@@ -548,7 +548,7 @@ def test_ineligible_wallet_account_demo_flag_and_balance_limit_block_create_or_a
     pg_env, monkeypatch
 ):
     factory, client, actor = pg_env
-    seeded = _seed_users_and_wallets(factory, balance1="50000.00", balance2="9999999990.00")
+    seeded = _seed_users_and_wallets(factory, balance1="50000.00", balance2="9999990000.00")
     c1, c2, manager, w1 = seeded["c1"], seeded["c2"], seeded["manager"], seeded["w1"]
 
     # DEMO_PAYMENTS_ENABLED=false chặn tạo yêu cầu
@@ -588,7 +588,7 @@ def test_ineligible_wallet_account_demo_flag_and_balance_limit_block_create_or_a
     actor["user"] = c2
     req2_id = client.post(
         "/api/v1/wallets/me/topups",
-        json={"amount": "20.00"},
+        json={"amount": "10000.00"},
         headers=_headers("ok2"),
     ).json()["data"]["id"]
 
@@ -639,7 +639,7 @@ def test_ineligible_wallet_account_demo_flag_and_balance_limit_block_create_or_a
         assert db.get(WalletTopupRequest, int(req1_id)).status == "PENDING"
         assert db.get(WalletTopupRequest, int(req2_id)).status == "PENDING"
         assert db.get(Wallet, w1.id).balance == Decimal("50000.00")
-        assert db.get(Wallet, seeded["w2"].id).balance == Decimal("9999999990.00")
+        assert db.get(Wallet, seeded["w2"].id).balance == Decimal("9999990000.00")
         assert db.scalar(select(func.count()).select_from(WalletTransaction)) == 0
 
 
