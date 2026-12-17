@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.audit import record_audit
 from app.core.dependencies import get_current_user, require_role
 from app.core.responses import make_list_response, make_response
-from app.core.validation import PageQuery, PathID, SafeAPIRoute
+from app.core.validation import OptionalQueryID, PageQuery, PathID, SafeAPIRoute
 from app.database import get_db
 from app.models import FileAttachment, StoredFile, User, UserDocument
 from app.schemas.document import (
@@ -96,6 +97,69 @@ def list_my_documents(
 
     return make_list_response(
         [DocumentOut.from_model(d).model_dump() for d in docs],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
+
+
+# ── Hàng đợi duyệt giấy tờ (S/M) ────────────────────────
+@router.get("/user-documents")
+def list_user_documents(
+    status_filter: Literal["PENDING", "VERIFIED", "REJECTED"] | None = Query(
+        "PENDING", alias="status"
+    ),
+    document_type: Literal["CCCD", "PASSPORT", "DRIVER_LICENSE"] | None = None,
+    user_id: OptionalQueryID = None,
+    page: PageQuery = 1,
+    page_size: int = Query(20, ge=1, le=100),
+    _current_user: User = Depends(require_role("STAFF", "MANAGER")),
+    db: Session = Depends(get_db),
+):
+    """Hàng đợi hồ sơ KYC dành cho STAFF/MANAGER (trả về số giấy tờ đã che, không trả ảnh)."""
+    conditions = []
+    if status_filter is not None:
+        conditions.append(UserDocument.verified_status == status_filter)
+    if document_type is not None:
+        conditions.append(UserDocument.document_type == document_type)
+    if user_id is not None:
+        conditions.append(UserDocument.user_id == user_id)
+
+    total = (
+        db.scalar(
+            select(func.count())
+            .select_from(UserDocument)
+            .where(*conditions)
+        )
+        or 0
+    )
+
+    order_cols = (
+        (UserDocument.created_at.asc(), UserDocument.id.asc())
+        if status_filter == "PENDING"
+        else (UserDocument.created_at.desc(), UserDocument.id.desc())
+    )
+
+    rows = db.execute(
+        select(UserDocument, User.name, User.email)
+        .join(User, User.id == UserDocument.user_id)
+        .where(*conditions)
+        .order_by(*order_cols)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+
+    items = [
+        {
+            **DocumentOut.from_model(doc).model_dump(),
+            "customer_name": customer_name,
+            "customer_email": customer_email,
+        }
+        for doc, customer_name, customer_email in rows
+    ]
+
+    return make_list_response(
+        items,
         page=page,
         page_size=page_size,
         total=total,

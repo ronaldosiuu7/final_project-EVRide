@@ -106,6 +106,10 @@ export function rejectTopupRequest(requestId, payload, idempotencyKey) {
   });
 }
 
+export function listUserDocuments(params = {}, { signal } = {}) {
+  return apiRequest('/user-documents', { query: params, signal });
+}
+
 export function getDocumentSensitive(docId, { signal } = {}) {
   return apiRequest(`/user-documents/${encodeEntityId(docId)}/sensitive`, { signal });
 }
