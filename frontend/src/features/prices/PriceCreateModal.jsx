@@ -1,29 +1,75 @@
-import React, { useState } from 'react';
-import { Button, ConfirmDialog, Modal, TextField, useToast } from '../../components/ui';
+import React, { useMemo, useState } from 'react';
+import {
+  Button,
+  ConfirmDialog,
+  Modal,
+  TextField,
+  VehiclePicker,
+  VehiclePreviewCard,
+  useToast,
+} from '../../components/ui';
+import useApiQuery from '../../hooks/useApiQuery';
 import useIdempotentMutation from '../../hooks/useIdempotentMutation';
-import { createPriceVersion } from '../../services/fleetApi';
+import { listVehicles, createPriceVersion } from '../../services/fleetApi';
 import { getApiErrorMessage } from '../../utils/errorMessages';
+import { formatVnd } from '../../utils/format';
 import { isPositiveIdString, mapApiFieldErrors, normalizeMoneyString } from '../../utils/validation';
+
+function cleanMoneyInput(value, fallback = '') {
+  if (value === null || value === undefined || value === '') return fallback;
+  return String(value).replace(/\.00$/, '');
+}
 
 export default function PriceCreateModal({ initialVehicle = null, onClose, onSuccess }) {
   const toast = useToast();
+  const [selectedVehicle, setSelectedVehicle] = useState(initialVehicle);
   const [form, setForm] = useState({
     vehicle_id: initialVehicle?.id || '',
-    first_30_minutes_price: initialVehicle?.first_30_minutes_price || '10000.00',
-    extra_minute_price: initialVehicle?.extra_minute_price || '350.00',
-    deposit_amount: initialVehicle?.deposit_amount || '100000.00',
+    first_30_minutes_price: cleanMoneyInput(initialVehicle?.first_30_minutes_price, '10000'),
+    extra_minute_price: cleanMoneyInput(initialVehicle?.extra_minute_price, '350'),
+    deposit_amount: cleanMoneyInput(initialVehicle?.deposit_amount, '100000'),
   });
   const [fieldErrors, setFieldErrors] = useState({});
   const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const vehiclesQuery = useApiQuery(
+    ({ signal }) => listVehicles({ page: 1, page_size: 100 }, { signal }),
+    [],
+    { enabled: !initialVehicle }
+  );
+
+  const vehicles = useMemo(
+    () => (initialVehicle ? [initialVehicle] : vehiclesQuery.data || []),
+    [initialVehicle, vehiclesQuery.data]
+  );
+
+  const activeVehicle = useMemo(() => {
+    if (selectedVehicle && String(selectedVehicle.id) === String(form.vehicle_id)) {
+      return selectedVehicle;
+    }
+    return vehicles.find((v) => String(v.id) === String(form.vehicle_id)) || null;
+  }, [selectedVehicle, vehicles, form.vehicle_id]);
 
   const mutation = useIdempotentMutation(({ payload, idempotencyKey }) =>
     createPriceVersion(payload, idempotencyKey)
   );
 
+  const handleSelectVehicle = (nextId, vehicleObj) => {
+    setSelectedVehicle(vehicleObj || null);
+    setFieldErrors((prev) => ({ ...prev, vehicle_id: undefined }));
+    setForm((prev) => ({
+      ...prev,
+      vehicle_id: nextId,
+      first_30_minutes_price: cleanMoneyInput(vehicleObj?.first_30_minutes_price, prev.first_30_minutes_price),
+      extra_minute_price: cleanMoneyInput(vehicleObj?.extra_minute_price, prev.extra_minute_price),
+      deposit_amount: cleanMoneyInput(vehicleObj?.deposit_amount, prev.deposit_amount),
+    }));
+  };
+
   const validateAndBuild = () => {
     const errors = {};
     if (!isPositiveIdString(form.vehicle_id)) {
-      errors.vehicle_id = 'ID xe phải là chuỗi số nguyên dương.';
+      errors.vehicle_id = 'Vui lòng chọn một xe máy điện.';
     }
     const first30 = normalizeMoneyString(form.first_30_minutes_price);
     const extra = normalizeMoneyString(form.extra_minute_price);
@@ -51,19 +97,24 @@ export default function PriceCreateModal({ initialVehicle = null, onClose, onSuc
     if (!payload) return;
     try {
       const res = await mutation.execute(`price_create_${payload.vehicle_id}`, payload);
-      toast.success(`Đã áp dụng phiên bản giá v${res.data.version_number} cho xe #${payload.vehicle_id}.`);
+      const label = activeVehicle ? `${activeVehicle.name} (#${payload.vehicle_id})` : `xe #${payload.vehicle_id}`;
+      toast.success(`Đã áp dụng phiên bản giá v${res.data.version_number} cho ${label}.`);
       onSuccess(res.data);
     } catch (err) {
       setFieldErrors(mapApiFieldErrors(err));
     }
   };
 
+  const previewSummary = activeVehicle
+    ? `${activeVehicle.name} (${activeVehicle.model})`
+    : `xe #${form.vehicle_id}`;
+
   return (
     <>
       <Modal
         open
-        size="sm"
-        title="Áp dụng phiên bản giá / cọc mới (dành cho Quản lý)"
+        size="md"
+        title="Áp dụng bảng giá / tiền cọc mới"
         onClose={onClose}
         closeDisabled={mutation.loading}
         footer={
@@ -83,51 +134,73 @@ export default function PriceCreateModal({ initialVehicle = null, onClose, onSuc
           </>
         }
       >
-        <div className="alert alert-info">
-          Giá mới chỉ áp dụng cho lượt giữ/thuê tạo sau thời điểm cập nhật; không sửa snapshot của các chuyến đã giữ hoặc đang thuê.
-        </div>
-
-        <TextField
-          label="ID xe máy điện"
-          required
-          disabled={Boolean(initialVehicle)}
-          value={form.vehicle_id}
-          error={fieldErrors.vehicle_id}
-          onChange={(e) => setForm((f) => ({ ...f, vehicle_id: e.target.value }))}
-        />
-        <TextField
-          label="Giá 30 phút đầu (VND)"
-          required
-          value={form.first_30_minutes_price}
-          error={fieldErrors.first_30_minutes_price}
-          onChange={(e) => setForm((f) => ({ ...f, first_30_minutes_price: e.target.value }))}
-        />
-        <TextField
-          label="Giá mỗi phút thêm (VND)"
-          required
-          value={form.extra_minute_price}
-          error={fieldErrors.extra_minute_price}
-          onChange={(e) => setForm((f) => ({ ...f, extra_minute_price: e.target.value }))}
-        />
-        <TextField
-          label="Tiền cọc (VND)"
-          required
-          value={form.deposit_amount}
-          error={fieldErrors.deposit_amount}
-          onChange={(e) => setForm((f) => ({ ...f, deposit_amount: e.target.value }))}
-        />
-
-        {mutation.error && (
-          <div className="alert alert-danger" role="alert">
-            {getApiErrorMessage(mutation.error)}
+        <div className="stack-md">
+          <div className="alert alert-info">
+            Giá mới chỉ áp dụng cho lượt giữ/thuê tạo sau thời điểm cập nhật; không sửa lịch sử giá của các chuyến cũ.
           </div>
-        )}
+
+          {initialVehicle ? (
+            <VehiclePreviewCard
+              vehicle={initialVehicle}
+              subtitle={`Pin ${initialVehicle.battery_percent}%`}
+              extra={`Hiện hành: ${formatVnd(initialVehicle.first_30_minutes_price)} / 30p · +${formatVnd(initialVehicle.extra_minute_price)}/p · Cọc ${formatVnd(initialVehicle.deposit_amount)}`}
+            />
+          ) : (
+            <VehiclePicker
+              label="Chọn xe máy điện"
+              required
+              vehicles={vehicles}
+              value={form.vehicle_id}
+              error={fieldErrors.vehicle_id}
+              hint={
+                vehiclesQuery.loading
+                  ? 'Đang tải danh sách xe...'
+                  : 'Tìm theo tên xe, dòng xe hoặc mã xe để xem ảnh và giá hiện hành.'
+              }
+              onChange={handleSelectVehicle}
+            />
+          )}
+
+          <div className="grid-2">
+            <TextField
+              label="Giá 30 phút đầu (VND)"
+              required
+              inputMode="numeric"
+              value={form.first_30_minutes_price}
+              error={fieldErrors.first_30_minutes_price}
+              onChange={(e) => setForm((f) => ({ ...f, first_30_minutes_price: e.target.value }))}
+            />
+            <TextField
+              label="Giá mỗi phút thêm (VND)"
+              required
+              inputMode="numeric"
+              value={form.extra_minute_price}
+              error={fieldErrors.extra_minute_price}
+              onChange={(e) => setForm((f) => ({ ...f, extra_minute_price: e.target.value }))}
+            />
+          </div>
+
+          <TextField
+            label="Tiền cọc (VND)"
+            required
+            inputMode="numeric"
+            value={form.deposit_amount}
+            error={fieldErrors.deposit_amount}
+            onChange={(e) => setForm((f) => ({ ...f, deposit_amount: e.target.value }))}
+          />
+
+          {mutation.error && (
+            <div className="alert alert-danger" role="alert">
+              {getApiErrorMessage(mutation.error)}
+            </div>
+          )}
+        </div>
       </Modal>
 
       <ConfirmDialog
         open={confirmOpen}
         title="Xác nhận áp dụng bảng giá mới"
-        message={`Tạo phiên bản giá mới cho xe #${form.vehicle_id}? Bản ghi lịch sử trước đó không thể chỉnh sửa hoặc xóa.`}
+        message={`Cập nhật giá cho ${previewSummary}: ${formatVnd(form.first_30_minutes_price)} / 30p, +${formatVnd(form.extra_minute_price)}/p, cọc ${formatVnd(form.deposit_amount)}? Phiên bản giá cũ vẫn được giữ trong lịch sử.`}
         confirmLabel="Xác nhận áp dụng"
         variant="primary"
         loading={mutation.loading}

@@ -119,7 +119,7 @@ export default function AdminDashboard() {
           </p>
         </div>
         <div className="page-header-actions">
-          <Link to="/admin/rentals" className="btn">
+          <Link to="/admin/rentals" className="btn btn-outline">
             Xử lý bàn giao / trả xe
           </Link>
           <Link to="/admin/reports" className="btn btn-primary">
@@ -128,27 +128,27 @@ export default function AdminDashboard() {
         </div>
       </div>
 
-      {/* Lối tắt tác vụ ưu tiên trong ca làm việc */}
+      {/* Hàng chờ tác vụ ưu tiên trong ca làm việc */}
       <div className="ops-quick-actions" aria-label="Tác vụ vận hành nhanh">
         <Link to="/admin/rentals?status=RESERVED" className="ops-quick-card">
           <strong>Lượt giữ xe chờ bàn giao</strong>
-          <span>Kiểm tra giấy tờ và giao xe cho khách trong hạn 30 phút</span>
+          <span>Kiểm tra giấy tờ và giao xe trong hạn 30 phút</span>
         </Link>
         <Link to="/admin/rentals?status=RETURN_PENDING" className="ops-quick-card">
           <strong>Chuyến chờ quyết toán</strong>
-          <span>Tạo báo giá và hoàn tất thanh toán sau khi tiếp nhận xe</span>
+          <span>Tạo báo giá và hoàn tất thanh toán trả xe</span>
         </Link>
         <Link to="/admin/check-ins" className="ops-quick-card">
-          <strong>Kiểm tra chuyến 24 giờ ({checkInsQuery.loading ? '…' : checkInsTotal})</strong>
-          <span>Liên hệ xác nhận tình trạng các chuyến thuê dài giờ</span>
+          <strong>Kiểm tra 24 giờ ({checkInsQuery.loading ? '…' : checkInsTotal})</strong>
+          <span>Xác nhận tình trạng các chuyến thuê dài giờ</span>
         </Link>
         <Link to="/admin/topups" className="ops-quick-card">
-          <strong>Duyệt nạp tiền ví ({pendingTopupsQuery.loading ? '…' : pendingTopupsTotal})</strong>
-          <span>Xác nhận hoặc từ chối yêu cầu nạp tiền mô phỏng của khách</span>
+          <strong>Duyệt nạp ví ({pendingTopupsQuery.loading ? '…' : pendingTopupsTotal})</strong>
+          <span>Xác nhận hoặc từ chối nạp tiền mô phỏng</span>
         </Link>
         <Link to="/admin/documents" className="ops-quick-card">
-          <strong>Xác minh giấy tờ khách hàng</strong>
-          <span>Tra cứu và thẩm định hồ sơ CCCD theo mã giấy tờ</span>
+          <strong>Xác minh giấy tờ</strong>
+          <span>Duyệt hàng chờ hồ sơ CCCD / GPLX</span>
         </Link>
       </div>
 
@@ -164,50 +164,29 @@ export default function AdminDashboard() {
       )}
 
       {!summaryQuery.loading && summary && (
-        <div className="stats-grid">
+        <div className="stats-grid-3">
           <div className="stat-card">
             <h4>Tổng doanh thu thuê</h4>
             <p>{formatVnd(summary.rental_revenue)}</p>
             <small>
-              Chuyến thường: {formatVnd(summary.normal_rental_revenue)} ({summary.normal_rental_count} chuyến) · Sự cố:{' '}
-              {formatVnd(summary.incident_rental_revenue)} ({summary.incident_rental_count} hồ sơ)
+              Chuyến thường: {formatVnd(summary.normal_rental_revenue)} ({summary.normal_rental_count}) · Sự cố:{' '}
+              {formatVnd(summary.incident_rental_revenue)} ({summary.incident_rental_count})
             </small>
           </div>
           <div className="stat-card">
             <h4>Tiền cọc đang tạm giữ</h4>
             <p>{formatVnd(summary.deposit_held_current?.all_rentals)}</p>
             <small>
-              Không tính vào doanh thu · Hồ sơ sự cố: {formatVnd(summary.deposit_held_current?.confirmed_incidents)}
+              Không tính vào doanh thu · Sự cố: {formatVnd(summary.deposit_held_current?.confirmed_incidents)}
             </small>
           </div>
           <div className="stat-card">
-            <h4>Tổng xe máy điện</h4>
-            <p>{vehiclesQuery.meta?.total ?? vehicles.length}</p>
-            <small>
-              <Link to="/admin/vehicles">Quản lý đội xe →</Link>
-            </small>
-          </div>
-          <div className="stat-card">
-            <h4>Trạm đang hoạt động</h4>
+            <h4>Đội xe &amp; Trạm hoạt động</h4>
             <p>
-              {activeStationsCount} / {stationsQuery.meta?.total ?? stations.length}
+              {vehiclesQuery.meta?.total ?? vehicles.length} xe · {activeStationsCount}/{stationsQuery.meta?.total ?? stations.length} trạm
             </p>
             <small>
-              <Link to="/admin/stations">Quản lý trạm →</Link>
-            </small>
-          </div>
-          <div className="stat-card">
-            <h4>Đến hạn kiểm tra 24 giờ</h4>
-            <p>{checkInsQuery.loading ? '…' : checkInsTotal}</p>
-            <small>
-              <Link to="/admin/check-ins">Mở hàng chờ kiểm tra →</Link>
-            </small>
-          </div>
-          <div className="stat-card">
-            <h4>Yêu cầu nạp chờ duyệt</h4>
-            <p>{pendingTopupsQuery.loading ? '…' : pendingTopupsTotal}</p>
-            <small>
-              <Link to="/admin/topups">Mở duyệt nạp tiền ví →</Link>
+              <Link to="/admin/vehicles">Quản lý đội xe →</Link> · <Link to="/admin/stations">Quản lý trạm →</Link>
             </small>
           </div>
         </div>
@@ -227,15 +206,15 @@ export default function AdminDashboard() {
         ) : vehiclesQuery.error ? (
           <ErrorState error={vehiclesQuery.error} onRetry={vehiclesQuery.reload} />
         ) : (
-          <div className="stats-grid">
+          <div className="status-chips-grid">
             {vehicleCountsByStatus.map((item) => (
               <Link
                 key={item.status}
                 to={`/admin/vehicles?status=${encodeURIComponent(item.status)}`}
-                className="stat-card stat-card-link"
+                className="status-chip-card"
               >
                 <StatusBadge domain="vehicleStatus" value={item.status} />
-                <p style={{ marginTop: 8 }}>{item.count} xe</p>
+                <strong>{item.count} xe</strong>
               </Link>
             ))}
           </div>

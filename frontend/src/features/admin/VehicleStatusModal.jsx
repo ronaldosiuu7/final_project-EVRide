@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Button, ConfirmDialog, Modal, TextareaField, useToast } from '../../components/ui';
+import { Button, ConfirmDialog, Modal, TextareaField, VehiclePreviewCard, useToast } from '../../components/ui';
 import useIdempotentMutation from '../../hooks/useIdempotentMutation';
 import { useAuth } from '../../lib/auth.jsx';
 import { updateVehicleStatus } from '../../services/fleetApi';
@@ -60,10 +60,11 @@ export default function VehicleStatusModal({ vehicle, onClose, onSuccess }) {
           </>
         }
       >
-        <p className="muted">
-          <strong>{vehicle.name}</strong> ({vehicle.model}): chuyển từ{' '}
-          <strong>{currentStatusLabel}</strong> sang <strong>{nextStatusLabel}</strong>.
-        </p>
+        <div className="stack-md">
+          <VehiclePreviewCard
+            vehicle={vehicle}
+            subtitle={`${currentStatusLabel} → ${nextStatusLabel}`}
+          />
 
         {forbiddenReopen && (
           <div className="alert alert-warning" role="alert">
@@ -72,7 +73,7 @@ export default function VehicleStatusModal({ vehicle, onClose, onSuccess }) {
         )}
 
         <TextareaField
-          label="Lý do / ghi chú kiểm toán"
+          label="Lý do / ghi chú cập nhật"
           required
           maxLength={2000}
           placeholder={
@@ -89,6 +90,7 @@ export default function VehicleStatusModal({ vehicle, onClose, onSuccess }) {
             {getApiErrorMessage(mutation.error)}
           </div>
         )}
+        </div>
       </Modal>
 
       <ConfirmDialog

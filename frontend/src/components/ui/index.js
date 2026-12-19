@@ -14,3 +14,5 @@ export { default as Tabs } from './Tabs';
 export { default as PrivateImage } from './PrivateImage';
 export { default as ImageUploadField } from './ImageUploadField';
 export { default as ErrorBoundary } from './ErrorBoundary';
+export { default as RowActionMenu } from './RowActionMenu';
+export { VehicleThumb, VehiclePreviewCard, VehiclePicker } from './VehicleIdentity';

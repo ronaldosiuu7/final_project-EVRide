@@ -223,7 +223,7 @@ export default function RentalLifecyclePanel({ rental, stations = [], onUpdated 
             value={pickupStationId}
             options={activeStations.map((s) => ({
               value: s.id,
-              label: `${s.name} (#${s.id})`,
+              label: s.name,
             }))}
             onChange={(e) => setPickupStationId(e.target.value)}
           />

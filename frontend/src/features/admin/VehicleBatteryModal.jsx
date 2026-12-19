@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Button, Modal, TextField, TextareaField, useToast } from '../../components/ui';
+import { Button, Modal, TextField, TextareaField, VehiclePreviewCard, useToast } from '../../components/ui';
 import { updateVehicleBattery } from '../../services/fleetApi';
 import { getApiErrorMessage } from '../../utils/errorMessages';
 
@@ -57,9 +57,10 @@ export default function VehicleBatteryModal({ vehicle, onClose, onSuccess }) {
       }
     >
       <form id="battery-form" onSubmit={handleSubmit} className="stack-md">
-        <p className="muted">
-          <strong>{vehicle.name}</strong> ({vehicle.model}) — Pin hiện tại: {vehicle.battery_percent}%
-        </p>
+        <VehiclePreviewCard
+          vehicle={vehicle}
+          subtitle={`Pin hiện tại: ${vehicle.battery_percent}%`}
+        />
         <TextField
           label="Mức pin mới (0–100%)"
           required
@@ -72,7 +73,7 @@ export default function VehicleBatteryModal({ vehicle, onClose, onSuccess }) {
           onChange={(e) => setBattery(e.target.value)}
         />
         <TextareaField
-          label="Ghi chú kiểm toán (bắt buộc)"
+          label="Lý do cập nhật / ghi chú (bắt buộc)"
           required
           maxLength={2000}
           placeholder="Ví dụ: Đã sạc đầy tại trạm sau bảo trì."

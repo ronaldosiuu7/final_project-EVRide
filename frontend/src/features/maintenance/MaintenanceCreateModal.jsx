@@ -1,8 +1,17 @@
 import React, { useState } from 'react';
-import { Button, Modal, SelectField, TextField, TextareaField, useToast } from '../../components/ui';
+import {
+  Button,
+  Modal,
+  SelectField,
+  TextField,
+  TextareaField,
+  VehiclePicker,
+  useToast,
+} from '../../components/ui';
 import useApiQuery from '../../hooks/useApiQuery';
 import useIdempotentMutation from '../../hooks/useIdempotentMutation';
 import { listActiveEmployees } from '../../services/accountsApi';
+import { listVehicles } from '../../services/fleetApi';
 import { createMaintenanceOrder } from '../../services/operationsApi';
 import { getApiErrorMessage } from '../../utils/errorMessages';
 import { getStatusLabel } from '../../utils/statusConfig';
@@ -24,6 +33,11 @@ export default function MaintenanceCreateModal({
 
   const employeesQuery = useApiQuery(({ signal }) => listActiveEmployees({ signal }), []);
   const employees = employeesQuery.data || [];
+  const vehiclesQuery = useApiQuery(
+    ({ signal }) => listVehicles({ page: 1, page_size: 100 }, { signal }),
+    []
+  );
+  const vehicles = vehiclesQuery.data || [];
 
   const mutation = useIdempotentMutation(({ payload, idempotencyKey }) =>
     createMaintenanceOrder(payload, idempotencyKey)
@@ -85,22 +99,23 @@ export default function MaintenanceCreateModal({
       </div>
 
       <form id="maint-create-form" onSubmit={handleSubmit} className="stack-md">
-        <div className="grid-2">
-          <TextField
-            label="ID xe máy điện"
-            required
-            disabled={Boolean(initialVehicleId)}
-            value={vehicleId}
-            onChange={(e) => setVehicleId(e.target.value)}
-          />
-          <TextField
-            label="ID hồ sơ sự cố (tùy chọn)"
-            disabled={Boolean(initialIncidentId)}
-            placeholder="Chỉ nhập khi bảo trì xe sự cố đã về trạm"
-            value={incidentId}
-            onChange={(e) => setIncidentId(e.target.value)}
-          />
-        </div>
+        <VehiclePicker
+          label="Xe máy điện cần bảo trì"
+          required
+          disabled={Boolean(initialVehicleId)}
+          vehicles={vehicles}
+          value={vehicleId}
+          showPrice={false}
+          hint={vehiclesQuery.loading ? 'Đang tải danh sách xe...' : undefined}
+          onChange={(nextId) => setVehicleId(nextId)}
+        />
+        <TextField
+          label="Mã hồ sơ sự cố (tùy chọn)"
+          disabled={Boolean(initialIncidentId)}
+          placeholder="Chỉ nhập khi bảo trì xe sự cố đã về trạm"
+          value={incidentId}
+          onChange={(e) => setIncidentId(e.target.value)}
+        />
 
         <SelectField
           label="Nhân viên phụ trách (tùy chọn)"

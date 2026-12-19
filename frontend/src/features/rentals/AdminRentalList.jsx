@@ -164,11 +164,17 @@ export default function AdminRentalList() {
     {
       key: 'actions',
       header: 'Thao tác',
-      render: (r) => (
-        <Link to={`/admin/rentals/${r.id}`} className="btn btn-sm btn-primary">
-          Xử lý / Chi tiết
-        </Link>
-      ),
+      render: (r) => {
+        const isClosed = ['COMPLETED', 'CANCELLED', 'EXPIRED', 'CLOSED_INCIDENT'].includes(r.status);
+        return (
+          <Link
+            to={`/admin/rentals/${r.id}`}
+            className={`btn btn-sm ${isClosed ? 'btn-outline' : 'btn-primary'}`}
+          >
+            {isClosed ? 'Xem chi tiết' : 'Xử lý'}
+          </Link>
+        );
+      },
     },
   ];
 
@@ -218,7 +224,7 @@ export default function AdminRentalList() {
           label="Trạm nhận xe"
           value={pickupStationId}
           placeholder="Tất cả trạm"
-          options={stations.map((s) => ({ value: s.id, label: `${s.name} (#${s.id})` }))}
+          options={stations.map((s) => ({ value: s.id, label: s.name }))}
           onChange={(e) => {
             setPickupStationId(e.target.value);
             setPage(1);

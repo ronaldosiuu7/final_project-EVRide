@@ -440,7 +440,7 @@ export function ArrivalModal({ incident, humanTickets, stations, onClose, onSucc
             value={stationId}
             options={eligibleStations.map((s) => ({
               value: s.id,
-              label: `#${s.id} - ${s.name} (Trống ${s.available_spaces}/${s.capacity})`,
+              label: `${s.name} (Trống ${s.available_spaces}/${s.capacity})`,
             }))}
             onChange={(e) => setStationId(e.target.value)}
           />
