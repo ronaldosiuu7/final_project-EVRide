@@ -19,7 +19,7 @@
 }
 .landing .landing-closing-cta-inner {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 32px 48px;
-  padding-block: clamp(64px, 8vw, 112px);
+  padding-top: clamp(56px, 7vw, 96px); padding-bottom: clamp(36px, 4.5vw, 56px);
 }
 .landing .landing-closing-cta h2 {
   margin: 0; color: var(--primary-soft-ink);
@@ -30,8 +30,45 @@
   min-height: 48px; padding: 0 26px;
   border: 1px solid var(--brand-lime); border-radius: 999px;
   background: var(--brand-lime); color: var(--accent-on-accent); font-size: .9375rem;
+  box-shadow: 4px 4px 0 0 color-mix(in srgb, var(--primary) 24%, transparent);
 }
+.landing .landing-closing-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 .landing .landing-closing-btn:focus-visible .cta-roll-track { transform: translate3d(0, -1.6em, 0); }
+
+/* Pixel-art city skyline: pure inline SVG layer, no image asset or dependency.
+   Fills resolve through scoped tokens so light/dark swap automatically. */
+.landing .landing-closing-city {
+  position: relative; z-index: 1;
+  line-height: 0; pointer-events: none;
+}
+.landing .landing-closing-city svg {
+  display: block; width: 100%; height: max(104px, 14vw);
+}
+.landing .landing-closing-city .city-far { fill: color-mix(in srgb, var(--ink-soft) 14%, var(--bg)); }
+.landing .landing-closing-city .city-mid { fill: color-mix(in srgb, var(--ink-soft) 30%, var(--bg)); }
+.landing .landing-closing-city .city-ground { fill: color-mix(in srgb, var(--ink-soft) 38%, var(--bg)); }
+.landing .landing-closing-city .city-windows { fill: var(--brand-lime); }
+.landing .landing-closing-city .city-windows .is-dim { opacity: .38; }
+.landing .landing-closing-city .city-lane { fill: var(--brand-lime); opacity: .55; }
+.landing .city-scooter { transform: translateX(700px); }
+.landing .landing-closing-city[data-reveal] { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .landing .city-scooter {
+    /* The 180-unit skyline is cropped horizontally at its 104px minimum height. */
+    --road-half: min(600px, 50vw * 180 / 104);
+    transform: translateX(-56px);
+  }
+  .landing .landing-closing-city[data-revealed] .city-scooter {
+    animation: evCityRide 4.8s linear infinite;
+  }
+  @keyframes evCityRide {
+    from { transform: translateX(calc(600px - var(--road-half) - 56px)); }
+    to { transform: translateX(calc(600px + var(--road-half))); }
+  }
+  .landing .landing-closing-city .city-windows { opacity: .35; transition: opacity 700ms ease-out; }
+  .landing .landing-closing-city[data-revealed] .city-windows { opacity: 1; }
+  .landing .landing-closing-city .city-mid + .city-windows { transition-delay: 240ms; }
+}
 @media (hover: hover) and (pointer: fine) {
   .landing .landing-closing-btn:hover { background: #D6F77F; }
   .landing .landing-closing-btn:hover .cta-roll-track { transform: translate3d(0, -1.6em, 0); }
@@ -52,6 +89,10 @@
   font-size: .8125rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
   color: var(--primary-soft-ink); opacity: .72;
 }
+.landing .landing-closing-col-title::before {
+  content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 8px;
+  background: var(--brand-lime); vertical-align: 1px;
+}
 .landing .landing-closing-col ul {
   list-style: none; margin: 0; padding: 0;
   display: flex; flex-direction: column; gap: 6px;
@@ -65,6 +106,9 @@
 .landing .landing-closing-col a { text-decoration: none; transition: color 180ms ease; }
 .landing .landing-closing-col button {
   background: none; border: 0; cursor: pointer; text-align: left; transition: color 180ms ease;
+}
+.landing .landing-closing-shell :is(a, button, summary):focus-visible {
+  outline: 2px solid var(--primary); outline-offset: 3px; border-radius: 4px;
 }
 @media (hover: hover) and (pointer: fine) {
   .landing .landing-closing-col a:hover,
@@ -95,7 +139,13 @@
 }
 @media (max-width: 760px) {
   .landing .landing-closing-inner { width: calc(100% - 32px); }
-  .landing .landing-closing-cta-inner { grid-template-columns: 1fr; }
+  .landing .landing-closing-cta-inner { grid-template-columns: 1fr; gap: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing .landing-closing-btn { box-shadow: none; }
+  .landing .landing-closing-col a,
+  .landing .landing-closing-col button,
+  .landing .landing-closing-legal-links summary { transition: none; }
 }
 @media (max-width: 760px) {
   .landing .values-grid { grid-template-columns: 1fr; }

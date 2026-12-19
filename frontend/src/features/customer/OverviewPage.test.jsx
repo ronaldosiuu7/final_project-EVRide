@@ -2,6 +2,7 @@
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { routerFuture } from '../../lib/routerFuture.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const rentalsState = { current: null };
@@ -49,7 +50,7 @@ function settled(data, meta) {
 
 function renderOverview() {
   return render(
-    <MemoryRouter>
+    <MemoryRouter future={routerFuture}>
       <CustomerOverview />
     </MemoryRouter>,
   );

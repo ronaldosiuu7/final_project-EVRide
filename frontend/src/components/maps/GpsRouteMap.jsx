@@ -67,6 +67,9 @@ export default function GpsRouteMap({
     return orderedPoints.length > 0 ? orderedPoints[orderedPoints.length - 1] : null;
   }, [latestPoint, orderedPoints]);
 
+  // The map is created once; keep the initial center from the mount render.
+  const initialCenterRef = useRef(effectiveLatest?._coords || pickupCoords || DEFAULT_MAP_CENTER);
+
   useEffect(() => {
     const el = containerRef.current;
     if (!el || mapRef.current) return undefined;
@@ -78,7 +81,7 @@ export default function GpsRouteMap({
       if (cancelled || !L || !containerRef.current || mapRef.current) return;
       leafletRef.current = L;
 
-      const startCenter = effectiveLatest?._coords || pickupCoords || DEFAULT_MAP_CENTER;
+      const startCenter = initialCenterRef.current;
       const map = L.map(containerRef.current, {
         center: [startCenter.lat, startCenter.lng],
         zoom: 14,
@@ -236,8 +239,11 @@ export default function GpsRouteMap({
     [orderedPoints, pickupStation?.id, returnStation?.id]
   );
 
+  const drawAllBoundsRef = useRef(drawAllBounds);
+  drawAllBoundsRef.current = drawAllBounds;
+
   useEffect(() => {
-    if (mapReady) drawAllBounds();
+    if (mapReady) drawAllBoundsRef.current();
   }, [mapReady, routeSig]);
 
   useEffect(() => {

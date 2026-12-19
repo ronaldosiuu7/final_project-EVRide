@@ -3,20 +3,15 @@ import { Icon } from '../../lib/icons.jsx';
 import { LOW_BATTERY_PERCENT } from '../../lib/primitives.jsx';
 
 const VALUES = [
-  { icon: 'battery', title: 'Không lo sạc pin', text: `Phần trăm pin hiện trên từng xe trước khi giữ. Xe pin dưới ${LOW_BATTERY_PERCENT}% được đánh dấu cảnh báo rõ ràng.` },
-  { icon: 'receipt', title: 'Minh bạch từng phút', text: 'Giá 30 phút đầu, giá mỗi phút thêm và tiền cọc ghi trên từng xe. Trả muộn, cước chỉ tính thêm theo số phút phát sinh.' },
-  { icon: 'route', title: 'Trả xe linh hoạt', text: 'Trả tại bất kỳ trạm nào còn chỗ trống, không cần quay lại đúng trạm đã lấy xe.' },
+  { icon: 'battery', title: 'Pin rõ trước khi giữ', text: `Xem % pin từng xe; dưới ${LOW_BATTERY_PERCENT}% được cảnh báo.` },
+  { icon: 'receipt', title: 'Trả muộn theo phút', text: 'Chỉ tính thêm theo số phút phát sinh.' },
+  { icon: 'route', title: 'Trả trạm khác', text: 'Trả tại bất kỳ trạm còn chỗ trống, không cần về trạm cũ.' },
 ];
 
 export function ValueSection() {
   return (
     <section className="section values-section" id="values" aria-label="Lý do chọn thuê xe EVRide">
       <div className="container">
-        <div className="values-pills" aria-hidden="true">
-          <span className="values-pill is-1"><Icon name="battery" size={15} /> Pin xe hiển thị rõ</span>
-          <span className="values-pill is-2"><Icon name="clock" size={15} /> Cước tính theo phút</span>
-          <span className="values-pill is-3"><Icon name="pin" size={15} /> Trả mọi trạm còn trống</span>
-        </div>
         <div className="values-grid">
           {VALUES.map((value, index) => (
             <article className="value-card" key={value.title} data-reveal style={{ '--reveal-delay': `${index * 60}ms` }}>
@@ -30,4 +25,3 @@ export function ValueSection() {
     </section>
   );
 }
-

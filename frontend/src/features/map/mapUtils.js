@@ -8,6 +8,20 @@ export function toLatLng(station) {
   return [lat, lng];
 }
 
+export function groupStationPins(stations, project) {
+  const groups = [];
+  for (const station of stations) {
+    const point = toLatLng(station);
+    if (!point) continue;
+    const { x, y } = project(point);
+    // Match the 44px hit area around the first pin in each group.
+    const group = groups.find(g => Math.abs(g.x - x) < 44 && Math.abs(g.y - y) < 44);
+    if (group) group.stations.push(station);
+    else groups.push({ x, y, stations: [station] });
+  }
+  return groups.map(group => group.stations);
+}
+
 export function haversine(a, b) {
   if (!a || !b) return null;
   const toRad = (deg) => (deg * Math.PI) / 180;

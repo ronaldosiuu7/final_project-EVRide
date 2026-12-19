@@ -54,7 +54,7 @@ export default function DataTable({
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
                 >
                   {columns.map((col) => (
-                    <td key={col.key} className={col.align === 'right' ? 'text-right' : ''}>
+                    <td key={col.key} data-label={typeof col.header === 'string' ? col.header : undefined} className={col.align === 'right' ? 'text-right' : ''}>
                       {col.render ? col.render(row) : row[col.key] ?? '—'}
                     </td>
                   ))}

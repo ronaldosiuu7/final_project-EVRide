@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { routerFuture } from '../src/lib/routerFuture.js';
 
 // Node's BroadcastChannel keeps the test process alive; lib/session is
 // single-tab when it is absent.
@@ -167,7 +168,7 @@ test('CustomerLayout renders accessible desktop navigation, Escape-dismissible a
       root = TestRenderer.create(
         h(
           MemoryRouter,
-          { initialEntries: ['/stations'] },
+          { future: routerFuture, initialEntries: ['/stations'] },
           h(
             AuthProvider,
             null,
@@ -264,7 +265,7 @@ test('ReserveVehicleModal displays upfront pricing summary and sends Idempotency
       root = TestRenderer.create(
         h(
           MemoryRouter,
-          null,
+          { future: routerFuture },
           h(ToastProvider, null,
             h(ReserveVehicleModal, {
               vehicle: {
@@ -372,7 +373,7 @@ test('CustomerRentalDetailPage renders RESERVED hold banner, stats strip, and ca
       root = TestRenderer.create(
         h(
           MemoryRouter,
-          { initialEntries: ['/rentals/9001'] },
+          { future: routerFuture, initialEntries: ['/rentals/9001'] },
           h(
             AuthProvider,
             null,
@@ -440,7 +441,7 @@ test('CustomerPromotionsPage renders available voucher cards and triggers claim 
       root = TestRenderer.create(
         h(
           MemoryRouter,
-          { initialEntries: ['/promotions'] },
+          { future: routerFuture, initialEntries: ['/promotions'] },
           h(ToastProvider, null, h(CustomerPromotionsPage))
         )
       );
@@ -481,7 +482,7 @@ test('LoginPage and RegisterPage render split desktop shell with linked labels a
       loginRoot = TestRenderer.create(
         h(
           MemoryRouter,
-          { initialEntries: ['/login'] },
+          { future: routerFuture, initialEntries: ['/login'] },
           h(AuthProvider, null, h(LoginPage))
         )
       );
@@ -489,7 +490,7 @@ test('LoginPage and RegisterPage render split desktop shell with linked labels a
       regRoot = TestRenderer.create(
         h(
           MemoryRouter,
-          { initialEntries: ['/register'] },
+          { future: routerFuture, initialEntries: ['/register'] },
           h(AuthProvider, null, h(ToastProvider, null, h(RegisterPage)))
         )
       );
@@ -549,7 +550,7 @@ test('AdminLayout and /admin route guard remain intact without regressions from 
       root = TestRenderer.create(
         h(
           MemoryRouter,
-          { initialEntries: ['/admin'] },
+          { future: routerFuture, initialEntries: ['/admin'] },
           h(
             ThemeProvider,
             null,
@@ -739,7 +740,7 @@ test('Tabs renders items prop, CustomerRentalDetailPage shows 4-step stepper, an
       rentalRoot = TestRenderer.create(
         h(
           MemoryRouter,
-          { initialEntries: ['/rentals/9001'] },
+          { future: routerFuture, initialEntries: ['/rentals/9001'] },
           h(
             AuthProvider,
             null,
@@ -756,7 +757,7 @@ test('Tabs renders items prop, CustomerRentalDetailPage shows 4-step stepper, an
         )
       );
       opsRoot = TestRenderer.create(
-        h(MemoryRouter, { initialEntries: ['/admin/reports/operations'] }, h(OperationalAnalyticsPage))
+        h(MemoryRouter, { future: routerFuture, initialEntries: ['/admin/reports/operations'] }, h(OperationalAnalyticsPage))
       );
       await flush();
       await flush();

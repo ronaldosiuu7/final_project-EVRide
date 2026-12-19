@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { routerFuture } from '../../lib/routerFuture.js';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { installTransport, jsonResponse } from '../../lib/test-utils.js';
 import { AuthProvider } from '../../lib/auth.jsx';
@@ -16,7 +17,7 @@ function renderLayout() {
   return render(
     <ThemeProvider>
       <AuthProvider>
-        <MemoryRouter initialEntries={['/app']}>
+        <MemoryRouter future={routerFuture} initialEntries={['/app']}>
           <Routes>
             <Route path="/" element={<div>landing-home</div>} />
             <Route path="/app" element={<CustomerLayout />} />

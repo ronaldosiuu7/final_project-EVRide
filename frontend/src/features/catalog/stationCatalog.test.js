@@ -9,6 +9,7 @@ import {
   fetchStationById,
   fetchStationPage,
   fetchVehiclesForStation,
+  filterCatalog,
   normalizeStationFilter,
   normalizeText,
   photoForStation,
@@ -22,6 +23,26 @@ import {
   vehicleNameMap,
 } from './stationCatalog.js';
 import { labelForVehicleStatus } from '../../lib/statusVocabulary.js';
+
+describe('landing catalog search', () => {
+  const stations = [{ id: 1, name: 'Hồ Tây' }, { id: 2, address: 'Hàng Khay' }];
+  const vehicles = [
+    { name: 'EV-001', model: 'Feliz S', current_station_id: '1' },
+    { name: 'EV-002', current_station_id: 1 },
+    { name: 'EV-003', current_station_id: 2 },
+  ];
+  it('limits vehicles to matching stations and starts each search from the full catalog', () => {
+    expect(filterCatalog(stations, vehicles, 'ho tay').vehicles).toEqual(vehicles.slice(0, 2));
+    expect(filterCatalog(stations, vehicles, 'hang khay').vehicles).toEqual([vehicles[2]]);
+    expect(filterCatalog(stations, vehicles, 'unknown').vehicles).toEqual([]);
+    expect(filterCatalog(stations, vehicles, '')).toMatchObject({ stations, vehicles });
+  });
+  it.each(['ev001', 'EV-001', 'feliz'])('shows only the matching vehicle for %s', search => {
+    expect(filterCatalog(stations, vehicles, search)).toEqual({
+      stations: [stations[0]], vehicles: [vehicles[0]], target: 'vehicles',
+    });
+  });
+});
 
 // In-memory transport adapter: stands in for the HTTP adapter at the seam.
 let calls = [];

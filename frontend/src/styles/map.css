@@ -5,6 +5,7 @@
 /* Reset/typography/focus come from evride-tokens.css (.ev-explorer/.ev-map scopes). */
 
 .ev-explorer {
+  position: relative;
   display: grid;
   grid-template-columns: 380px minmax(0, 1fr);
   height: 100dvh;
@@ -27,6 +28,17 @@
   background: var(--surface);
   border-right: 1px solid var(--line);
   display: flex; flex-direction: column; gap: 18px;
+}
+/* Desktop: the sheet wrapper is transparent so the sidebar keeps its
+   original single scroll column (header → search → detail → list). */
+.ev-sheet, .ev-sheet-body { display: contents; }
+.ev-sheet-handle { display: none; }
+@media (min-width: 1024px) {
+  .ev-sidebar-head { order: 1; }
+  .ev-search-slot { order: 2; }
+  .ev-detail { order: 3; }
+  .ev-list-head { order: 4; }
+  .ev-station-list { order: 5; }
 }
 .ev-sidebar-head h1 { font-size: 1.375rem; font-weight: 800; }
 .ev-sidebar-head p { margin-top: 6px; font-size: .8125rem; color: var(--muted); }
@@ -102,8 +114,8 @@
 .ev-station-main small { color: var(--muted); font-size: .75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ev-station-distance { font-size: .75rem; font-weight: 700; color: var(--primary); font-variant-numeric: tabular-nums; }
 
-.ev-detail { padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--primary-soft); display: grid; gap: 12px; animation: evDetailSlide 240ms var(--ease-out) backwards; }
-.ev-detail-head { display: flex; justify-content: space-between; gap: 10px; }
+.ev-detail { scroll-margin-top: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--primary-soft); display: grid; gap: 12px; animation: evDetailSlide 240ms var(--ease-out) backwards; }
+.ev-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .ev-detail-head h2 { font-size: 1.0625rem; font-weight: 800; }
 .ev-detail-head p { margin-top: 4px; display: flex; align-items: center; gap: 5px; font-size: .75rem; color: var(--muted); }
 .ev-detail-head .ev-distance { color: var(--primary); font-weight: 700; }
@@ -126,8 +138,7 @@
 
 /* Opacity only — a transform here would offset Leaflet pin coordinates. */
 .ev-map-pane { position: relative; min-width: 0; min-height: 0; }
-.ev-explorer:not(.is-list-mode) .ev-map-pane { animation: evMapFade 320ms var(--ease-out) backwards; }
-.ev-explorer.is-list-mode .ev-sidebar { animation: evListPanelIn 280ms var(--ease-out) backwards; }
+.ev-map-pane { animation: evMapFade 320ms var(--ease-out) backwards; }
 .ev-map { position: relative; width: 100%; height: 100%; min-height: 420px; }
 .ev-map-shell .ev-map{min-height:0}
 .ev-map-canvas { width: 100%; height: 100%; }
@@ -146,6 +157,9 @@
   box-shadow: 0 6px 18px -10px rgba(15,23,42,.4);
 }
 .ev-map-controls button:hover { background: var(--primary-soft); }
+.ev-map-controls button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.ev-map-controls .ev-map-locate { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.ev-map-control-icon { display: none; }
 .ev-map-notice {
   position: absolute; left: 12px; bottom: 20px; z-index: 900;
   max-width: min(320px, calc(100% - 24px)); margin: 0; padding: 10px 14px;
@@ -154,6 +168,13 @@
 }
 
 .ev-pin-wrap { background: transparent; border: 0; }
+.ev-map .ev-pin-cluster {
+  display: grid; place-content: center; text-align: center; line-height: 1.1;
+  border: 2px solid var(--surface); border-radius: 50%;
+  background: var(--primary); color: var(--on-primary); box-shadow: var(--shadow-2);
+  font-size: .75rem;
+}
+.ev-map .ev-pin-cluster strong { font-size: 1rem; }
 .ev-pin {
   width: 44px; height: 44px; border-radius: 50% 50% 50% 4px;
   transform: rotate(-45deg); display: grid; place-items: center;
@@ -186,32 +207,177 @@
 [data-theme='dark'] .ev-map .ev-pin--low,
 [data-theme='dark'] .ev-map .ev-destination-dot { color: var(--accent-on-accent); }
 
-.ev-mobile-toggle { display: none; }
-
+/* Mobile / tablet (<=1023px): full-bleed map with floating search and a
+   collapsible bottom sheet holding the sidebar content. Desktop keeps the
+   original two-column layout above. */
 @media (max-width: 1023px) {
-  .ev-explorer { position: relative; display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
-  .ev-map-pane { order: 1; height: 52dvh; flex: 0 0 52dvh; }
-  .ev-sidebar { order: 2; flex: 1; border-right: 0; border-top: 1px solid var(--line); padding: 16px; }
-  .ev-mobile-toggle {
-    position: absolute; left: 12px; top: 12px; z-index: 1100;
-    display: flex; gap: 4px; padding: 4px;
-    background: var(--surface); border: 1px solid var(--line-btn); border-radius: 10px;
-    box-shadow: 0 6px 18px -10px rgba(15,23,42,.4);
+  .ev-explorer {
+    display: flex; flex-direction: column;
+    height: 100dvh; overflow: hidden;
   }
-  .ev-mobile-toggle button { min-height: 44px; padding: 7px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: .75rem; font-weight: 700; cursor: pointer; transition: background-color 240ms var(--ease-out), color 240ms var(--ease-out), transform 180ms var(--ease-out); }
-  .ev-mobile-toggle button.is-active { background: var(--primary-soft); color: var(--primary); }
-  .ev-mobile-toggle button:active { transform: scale(.98); }
-  .ev-explorer.is-list-mode .ev-map-pane { display: none; }
-  .ev-explorer.is-list-mode .ev-sidebar { flex: 1 1 auto; height: 100%; padding-top: 76px; }
+  /* Let sheet + search slot position against .ev-explorer. */
+  .ev-sidebar { display: contents; }
+  .ev-map-pane {
+    order: 0;
+    position: relative;
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+  }
+  .ev-map-pane .ev-map { min-height: 0; }
+
+  /* Floating search over the top of the map (safe-area aware). */
+  .ev-search-slot {
+    position: absolute;
+    top: calc(env(safe-area-inset-top, 0px) + 10px);
+    left: 10px; right: 10px;
+    z-index: 1002;
+  }
+  .ev-search-slot .ev-search { gap: 8px; }
+  .ev-search-slot .ev-search-input {
+    border: 1.5px solid var(--line-btn);
+    border-radius: 10px;
+    box-shadow: 3px 3px 0 var(--primary);
+  }
+  .ev-search-slot .ev-search-dropdown {
+    top: 54px;
+    max-height: min(340px, 50dvh);
+  }
+  .ev-search-slot .ev-search-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 2px 3px 4px 0;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .ev-search-slot .ev-search-chips::-webkit-scrollbar { display: none; }
+  .ev-search-slot .ev-search-chips button { flex: 0 0 auto; }
+
+  /* Bottom sheet: transform-only slide, handle stays visible when closed. */
+  .ev-sheet {
+    display: flex; flex-direction: column;
+    position: absolute; left: 0; right: 0; bottom: 0;
+    z-index: 1000;
+    height: min(62dvh, 560px);
+    max-height: calc(100dvh - 150px);
+    background: var(--surface);
+    border-top: 2px solid var(--primary);
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -14px 36px -18px rgba(15, 23, 42, .45);
+    transform: translateY(calc(100% - 58px - env(safe-area-inset-bottom, 0px)));
+    transition: transform 280ms var(--ease-out);
+    will-change: transform;
+  }
+  .ev-explorer.is-sheet-open .ev-sheet { transform: translateY(0); }
+  .ev-sheet-handle {
+    display: flex; align-items: center; gap: 10px;
+    flex: 0 0 auto;
+    width: 100%; height: 58px;
+    padding: 8px 16px;
+    box-sizing: border-box;
+    border: 0; border-bottom: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .ev-explorer:not(.is-sheet-open) .ev-sheet-handle {
+    height: calc(58px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+  .ev-sheet-handle:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; }
+  .ev-sheet-handle:active .ev-sheet-grip { transform: scaleX(.88); }
+  .ev-sheet-grip {
+    flex: 0 0 auto;
+    width: 34px; height: 4px;
+    border-radius: 2px;
+    background: var(--primary);
+    box-shadow: 2px 2px 0 var(--line-btn);
+    transition: transform 160ms var(--ease-out);
+  }
+  .ev-sheet-handle-main { display: grid; gap: 1px; min-width: 0; flex: 1; }
+  .ev-sheet-handle-label { font-size: .8125rem; font-weight: 800; letter-spacing: .01em; }
+  .ev-sheet-peek {
+    font-size: .75rem; color: var(--muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .ev-sheet-chevron {
+    flex: 0 0 auto; color: var(--primary);
+    transition: transform 200ms var(--ease-out);
+  }
+  .ev-sheet-handle[aria-expanded="true"] .ev-sheet-chevron { transform: rotate(180deg); }
+
+  .ev-sheet-body {
+    display: flex; flex-direction: column; gap: 14px;
+    flex: 1 1 auto; min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: 14px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+    background: var(--surface);
+    visibility: visible;
+  }
+  /* Collapsed body is removed from tab order / AT while staying mounted. */
+  .ev-explorer:not(.is-sheet-open) .ev-sheet-body {
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  /* Keep in-map controls clear of the floating search and the sheet. */
+  .ev-explorer .ev-map-controls {
+    top: calc(env(safe-area-inset-top, 0px) + 124px);
+    right: 10px;
+    bottom: auto;
+    left: auto;
+    display: grid;
+    gap: 6px;
+  }
+  .ev-explorer .ev-map-notice {
+    top: calc(env(safe-area-inset-top, 0px) + 124px);
+    bottom: auto;
+    left: 10px;
+    right: 64px;
+    max-width: none;
+    z-index: 1001;
+  }
+}
+
+@media (max-width: 768px) {
+  /* Compact icon-only locate control with a 44px touch target. */
+  .ev-explorer .ev-map-controls .ev-map-locate {
+    width: 44px;
+    min-width: 44px;
+    padding: 0;
+  }
+  .ev-explorer .ev-map-locate .ev-map-control-label { display: none; }
+  .ev-explorer .ev-map-locate .ev-map-control-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.125rem;
+    line-height: 1;
+  }
+}
+
+@media (max-width: 767px) {
+  .customer-app .station-map-frame .ev-map-controls {
+    top: auto; bottom: 42px; right: 8px; left: 8px;
+    display: flex; justify-content: center; gap: 4px; pointer-events: none;
+  }
+  .customer-app .station-map-frame .ev-map-controls button {
+    padding: 0 6px; pointer-events: auto;
+  }
 }
 @media (max-width: 420px) {
   .ev-search-chips button { flex: 1 1 auto; justify-content: center; }
-  .ev-map-controls { top: 64px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   /* Blanket durations live in evride-tokens.css; structural finals only. */
   .ev-sidebar, .ev-map-pane, .ev-detail { animation: none !important; opacity: 1 !important; transform: none !important; }
+  .ev-sheet, .ev-sheet-chevron, .ev-sheet-grip { transition: none !important; }
 }
 
 /* ===== Ported from develop maps.css (merge Phase 3, T4) ===== */

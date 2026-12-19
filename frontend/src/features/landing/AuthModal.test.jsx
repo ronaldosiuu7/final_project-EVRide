@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { routerFuture } from '../../lib/routerFuture.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../lib/api.js';
 import { installTransport, jsonResponse, makeUser } from '../../lib/test-utils.js';
@@ -38,7 +39,7 @@ function LocationProbe() {
 function renderAuthApp() {
   return render(
     <AuthProvider>
-      <MemoryRouter initialEntries={['/']}>
+      <MemoryRouter future={routerFuture} initialEntries={['/']}>
         <Routes>
           <Route path="/" element={<><AuthModal /><NoticeToast /></>} />
           <Route path="/app" element={<div>app-home</div>} />

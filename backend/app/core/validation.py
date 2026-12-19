@@ -59,7 +59,7 @@ class SafeJsonRequest(Request):
 
     def _raise_payload_too_large(self) -> None:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail={
                 "code": "PAYLOAD_TOO_LARGE",
                 "message": "Kích thước dữ liệu gửi lên vượt quá giới hạn cho phép.",
@@ -89,7 +89,7 @@ class SafeJsonRequest(Request):
             body = await self.body()
             if b"\x00" in body:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail={
                         "code": "VALIDATION_ERROR",
                         "message": "Dữ liệu không hợp lệ (không được chứa ký tự NUL).",
@@ -100,7 +100,7 @@ class SafeJsonRequest(Request):
             data = json.loads(body)
             if contains_nul(data):
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail={
                         "code": "VALIDATION_ERROR",
                         "message": "Dữ liệu không hợp lệ (không được chứa ký tự NUL).",

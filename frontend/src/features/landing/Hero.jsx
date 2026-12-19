@@ -36,6 +36,20 @@ export default function Hero() {
     <section className="hero" id="top" aria-labelledby="hero-title">
       <div className="hero-bg" aria-hidden="true">
         <Photo className="hero-bg-photo flat" src={resolvedTheme === 'dark' ? HERO_IMAGE_DARK : HERO_IMAGE} fallbackSrc={resolvedTheme === 'dark' ? HERO_IMAGE : '/images/hero-evride.jpg'} alt="" priority />
+        <svg className="hero-cloud" viewBox="0 0 160 40" focusable="false" shapeRendering="crispEdges">
+          <path fill="currentColor" d="M0 34h12v-6h14v-8h18v-6h12V6h10V2h24v4h10v8h8v8h14v-4h12v6h7v6h11v4h8v4H0Z" />
+          <path fill="#698fae" opacity=".48" d="M0 34h32v-5h16v4h24v-6h12v-6h10v-7h6v8h8v6h20v4h13v2h19v4H0Z" />
+        </svg>
+        <svg className="hero-cloud hero-cloud-far" viewBox="0 0 120 26" focusable="false" shapeRendering="crispEdges">
+          <path fill="currentColor" d="M0 22h14v-5h10v-5h16v4h9V9h8V4h12V1h15v5h7v8h11v4h10v4h8v3H0Z" />
+        </svg>
+        <svg className="hero-flock" viewBox="0 0 112 48" focusable="false" fill="currentColor">
+          {['translate(4 21) scale(.72)', 'translate(46 9)', 'translate(80 31) scale(.84)'].map(position => (
+            <g key={position} transform={position}>
+              <path d="M0 0h6v2h5v3h3V3h4V1h7v2h-5v2h-4v3h-5V6H8V4H4V2H0Z" />
+            </g>
+          ))}
+        </svg>
       </div>
       <div className="hero-scrim" aria-hidden="true" />
       <div className="container hero-inner">

@@ -167,7 +167,7 @@ export default function VehicleDetailPage() {
   ];
 
   return (
-    <div className="stack-lg">
+    <div className="stack-lg vehicle-detail-page">
       <div className="page-header">
         <div>
           <Link to="/admin/vehicles">← Quay lại danh sách xe</Link>

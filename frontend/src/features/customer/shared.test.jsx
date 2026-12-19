@@ -2,6 +2,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
+import { routerFuture } from '../../lib/routerFuture.js';
 import {
   HISTORY_RENTALS_PAGE_SIZE,
   HoldCountdown,
@@ -59,7 +60,7 @@ describe('HoldCountdown variants', () => {
 describe('KpiRow', () => {
   afterEach(() => cleanup());
 
-  const renderRow = (ui) => render(<MemoryRouter>{ui}</MemoryRouter>);
+  const renderRow = (ui) => render(<MemoryRouter future={routerFuture}>{ui}</MemoryRouter>);
 
   it('renders label/value/detail, Link cards from href, plain divs without, and the row aria-label', () => {
     const { container } = renderRow(
@@ -100,7 +101,7 @@ describe('KpiRow', () => {
     expect(card.classList.contains('is-verified')).toBe(true);
 
     rerender(
-      <MemoryRouter>
+      <MemoryRouter future={routerFuture}>
         <KpiRow items={[{ label: 'Giấy tờ KYC', value: 'Chưa có', modifier: 'kyc', href: '/app/profile?tab=documents' }]} />
       </MemoryRouter>,
     );

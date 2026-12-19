@@ -12,9 +12,69 @@
   padding: 148px 0 96px; overflow: hidden;
   background: var(--hero-sky);
 }
-.landing .hero-bg { position: absolute; inset: 0; z-index: -2; }
+.landing .hero-bg { position: absolute; inset: 0; z-index: -2; container-type: size; --station-focus: 62%; }
 .landing .hero-bg-photo { height: 100%; }
-.landing .hero-bg-photo img { width: 100%; height: 100%; object-fit: cover; object-position: 62% center; }
+.landing .hero-bg-photo img { width: 100%; height: 100%; object-fit: cover; object-position: var(--station-focus) center; }
+.landing .hero-cloud, .landing .hero-flock { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  /* Match the 16:9 artwork's cover crop so the glow stays on the canopy lamp. */
+  [data-theme='dark'] .landing .hero-bg::after {
+    content: ''; position: absolute; pointer-events: none;
+    width: max(100%, 177.778cqh); aspect-ratio: 16 / 9;
+    left: var(--station-focus); top: 50%;
+    transform: translate(calc(-1 * var(--station-focus)), -50%);
+    background:
+      radial-gradient(ellipse 3.5% 1.2% at 78% 53%, #fff 20%, #fffabe 54%, transparent),
+      radial-gradient(ellipse 9% 12% at 78% 54%, #ffef99cc, #ffce5655 45%, transparent);
+    opacity: 0;
+    animation: evStationLight 3.6s ease-in-out 1s infinite;
+  }
+  @keyframes evStationLight {
+    0%, 100% { opacity: .1; }
+    22%, 65% { opacity: 1; }
+    38% { opacity: .32; }
+  }
+  .landing .hero-cloud {
+    display: block; position: absolute; left: 0; top: max(76px, 12%);
+    width: clamp(110px, 18vw, 320px); color: #f7fbff;
+    animation: evCloudDrift 44s linear -24s infinite;
+  }
+  [data-theme='dark'] .landing .hero-cloud { color: #7596b1; }
+  .landing .hero-cloud-far {
+    top: max(108px, 23%); width: clamp(76px, 11vw, 190px);
+    animation-duration: 62s; animation-delay: -41s;
+  }
+  @keyframes evCloudDrift {
+    from { transform: translateX(-100%); opacity: 0; }
+    20%, 64% { opacity: .42; }
+    to { transform: translateX(68cqw); opacity: 0; }
+  }
+  .landing .hero-flock {
+    display: block; position: absolute; top: max(90px, 17%); left: 0;
+    --flight-start: max(324px, 28cqw);
+    width: clamp(76px, 9vw, 136px); color: var(--ink);
+    animation: evFlock 16s linear infinite;
+  }
+  @media (max-width: 767px) {
+    .landing .hero-flock { top: 90px; --flight-start: 8cqw; }
+  }
+  .landing .hero-flock path {
+    transform-box: fill-box; transform-origin: center bottom;
+    animation: evWing 900ms ease-in-out infinite;
+  }
+  .landing .hero-flock g:first-child path { animation-delay: -300ms; }
+  .landing .hero-flock g:last-child path { animation-delay: -560ms; }
+  @keyframes evWing {
+    48% { transform: scaleY(-.5); }
+    80%, 100% { transform: scaleY(1); }
+  }
+  @keyframes evFlock {
+    0% { transform: translate(var(--flight-start), 10px); opacity: 0; }
+    14%, 64% { opacity: .9; }
+    48% { transform: translate(calc(var(--flight-start) / 2 + 36cqw), -14px); }
+    86%, 100% { transform: translate(72cqw, 2px); opacity: 0; }
+  }
+}
 /* Directional scrim: darkens only the left/top copy zone so white type
    clears 4.5:1 over sky and meadow without dimming the station on the right. */
 .landing .hero-scrim {

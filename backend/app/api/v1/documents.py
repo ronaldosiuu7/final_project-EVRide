@@ -40,21 +40,21 @@ def _validate_verification_dates(
     if document_type == "CCCD":
         if verified_birth_date is None or expires_on is None:
             raise ServiceError(
-                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
                 "VALIDATION_ERROR",
                 "Duyệt CCCD cần có verified_birth_date và expires_on.",
             )
     if verified_birth_date is not None:
         if verified_birth_date > local_today or verified_birth_date < MIN_BIRTH_DATE:
             raise ServiceError(
-                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
                 "VALIDATION_ERROR",
                 "Ngày sinh xác minh không hợp lệ (không được ở tương lai).",
             )
     if expires_on is not None:
         if expires_on < local_today:
             raise ServiceError(
-                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
                 "VALIDATION_ERROR",
                 "Không thể duyệt giấy tờ đã hết hạn.",
             )
@@ -64,7 +64,7 @@ def _validate_verification_dates(
         and expires_on <= verified_birth_date
     ):
         raise ServiceError(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
             "VALIDATION_ERROR",
             "Ngày hết hạn giấy tờ phải sau ngày sinh.",
         )
@@ -181,7 +181,7 @@ def create_document(
     """
     if body.front_file_id == body.back_file_id:
         raise ServiceError(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
             "VALIDATION_ERROR",
             "Ảnh mặt trước và mặt sau phải là hai tệp khác nhau.",
         )
@@ -207,7 +207,7 @@ def create_document(
         or front_file.content_type not in ALLOWED_DOCUMENT_IMAGE_TYPES
     ):
         raise ServiceError(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
             "VALIDATION_ERROR",
             "Ảnh mặt trước (front_file_id) không hợp lệ hoặc chưa sẵn sàng.",
         )
@@ -221,7 +221,7 @@ def create_document(
         or back_file.content_type not in ALLOWED_DOCUMENT_IMAGE_TYPES
     ):
         raise ServiceError(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
             "VALIDATION_ERROR",
             "Ảnh mặt sau (back_file_id) không hợp lệ hoặc chưa sẵn sàng.",
         )

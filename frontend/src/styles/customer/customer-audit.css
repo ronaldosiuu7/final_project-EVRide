@@ -33,17 +33,11 @@
 .customer-app .rent-balance-line a { color: var(--primary-soft-ink); font-weight: 700; }
 
 
-/* ── P2 polish: browser surfaces, topbar title, chat stick ── */
+/* ── P2 polish: browser surfaces, topbar title ── */
 .customer-app ::selection { background: var(--c-line-strong); color: var(--ink); }
 .customer-app * { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .customer-app *::-webkit-scrollbar { width: 8px; height: 8px; }
 .customer-app *::-webkit-scrollbar-thumb { background: var(--line); border-radius: 999px; }
-@media (max-width: 767px) {
-  .customer-app .support-chat-form {
-    position: sticky; bottom: 84px; z-index: 5;
-    background: var(--surface); padding: 10px 0;
-  }
-}
 
 @media (prefers-reduced-motion: reduce) {
   .customer-app *, .customer-app { animation-duration: .01ms !important; transition-duration: .01ms !important; }
