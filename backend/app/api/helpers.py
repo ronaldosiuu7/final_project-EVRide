@@ -5,9 +5,7 @@ from __future__ import annotations
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 
-from app.core.responses import make_list_response
 from app.services import incident_finance
-from app.services import operations as ops_service
 from app.services import uow
 
 
@@ -51,19 +49,6 @@ def write_response(
     return JSONResponse(
         status_code=result.status_code,
         content=result.body,
-    )
-
-
-def paginated(db, query, page, page_size, *, is_staff=True):
-    rows, total = ops_service.list_page(
-        db, query, page, page_size, is_staff=is_staff
-    )
-
-    return make_list_response(
-        rows,
-        page=page,
-        page_size=page_size,
-        total=total,
     )
 
 
