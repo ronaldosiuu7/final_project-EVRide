@@ -12,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.core.errors import ServiceError
 from app.core.request_context import request_id_var
@@ -420,6 +420,124 @@ class UnitOfWorkTests(unittest.TestCase):
             record, status_code=201, response_body=result.body
         )
         db.commit.assert_called_once()
+
+    def test_run_write_supports_prepare_none_dynamic_status_and_serialize(self):
+        db = MagicMock()
+        record = SimpleNamespace(id=7, response_status=None, response_body=None)
+        captured = {}
+
+        def fake_execute(context, rec):
+            captured["context"] = context
+            captured["record"] = rec
+            return ("raw-item", True)
+
+        with (
+            patch.object(uow, "begin_idempotent_request", return_value=(record, None)),
+            patch.object(uow, "complete_idempotent_request") as mock_complete,
+        ):
+            result = uow.run_write(
+                db,
+                execute=fake_execute,
+                status_code=lambda raw: 201 if raw[1] else 200,
+                serialize=lambda raw: {"name": raw[0]},
+                idempotent=True,
+                actor_id=1,
+                method="POST",
+                path="/api/v1/claim",
+                key="idempotency-key-claim-1",
+                payload={},
+                pass_idempotency_record=True,
+            )
+
+        self.assertIsNone(captured["context"])
+        self.assertIs(captured["record"], record)
+        self.assertEqual(result.status_code, 201)
+        self.assertEqual(result.body["data"], {"name": "raw-item"})
+        mock_complete.assert_called_once_with(
+            record, status_code=201, response_body=result.body
+        )
+        db.commit.assert_called_once()
+
+    def test_run_write_retries_deadlock_and_merges_integrity_conflicts(self):
+        db = MagicMock()
+        attempts = {"n": 0}
+        rec1 = SimpleNamespace(id=1)
+        rec2 = SimpleNamespace(id=2)
+        deadlock = OperationalError(
+            "SELECT FOR UPDATE",
+            {},
+            _FakePgError("deadlock detected", sqlstate="40P01"),
+        )
+
+        def flaky_execute(_ctx, rec):
+            attempts["n"] += 1
+            if attempts["n"] == 1:
+                raise deadlock
+            return {"rec_id": rec.id}
+
+        with (
+            patch.object(
+                uow,
+                "begin_idempotent_request",
+                side_effect=[(rec1, None), (rec2, None)],
+            ),
+            patch.object(uow, "complete_idempotent_request") as mock_complete,
+            patch("app.services.tx_retry.time.sleep"),
+        ):
+            res = uow.run_write(
+                db,
+                execute=flaky_execute,
+                idempotent=True,
+                actor_id=1,
+                method="POST",
+                path="/api/v1/retry",
+                key="idempotency-key-retry-1",
+                payload={},
+                pass_idempotency_record=True,
+                retry_deadlock=True,
+            )
+
+        self.assertEqual(attempts["n"], 2)
+        self.assertEqual(res.body["data"], {"rec_id": 2})
+        db.rollback.assert_called_once()
+        mock_complete.assert_called_once_with(
+            rec2, status_code=200, response_body=res.body
+        )
+
+        # integrity_conflicts tùy chỉnh được gộp cùng KNOWN_INTEGRITY_CONFLICTS
+        db_conflict = MagicMock()
+        db_conflict.flush.side_effect = IntegrityError(
+            "INSERT",
+            {},
+            _FakePgError("dup", sqlstate="23505", constraint_name="promotions_code_key"),
+        )
+        with self.assertRaises(ServiceError) as ctx:
+            uow.run_write(
+                db_conflict,
+                execute=lambda _ctx: {"ok": True},
+                integrity_conflicts={
+                    "promotions_code_key": ("PROMOTION_CODE_EXISTS", "Mã đã tồn tại."),
+                },
+            )
+        self.assertEqual(ctx.exception.status_code, 409)
+        self.assertEqual(ctx.exception.code, "PROMOTION_CODE_EXISTS")
+        db_conflict.rollback.assert_called_once()
+
+        # KNOWN_INTEGRITY_CONFLICTS vẫn có hiệu lực khi truyền map riêng
+        db_known = MagicMock()
+        db_known.flush.side_effect = IntegrityError(
+            "INSERT",
+            {},
+            _FakePgError("dup", sqlstate="23505", constraint_name="uq_file_attachments_file"),
+        )
+        with self.assertRaises(ServiceError) as ctx_known:
+            uow.run_write(
+                db_known,
+                execute=lambda _ctx: {"ok": True},
+                integrity_conflicts={"other_key": ("OTHER", "Khác.")},
+            )
+        self.assertEqual(ctx_known.exception.code, "FILE_ALREADY_ATTACHED")
+        db_known.rollback.assert_called_once()
 
 
 class BatchABoundaryGuardTests(unittest.TestCase):
