@@ -1,0 +1,937 @@
+/* ── Customer station map (Bản đồ trạm) ──
+   Leaflet invariant: the frame/mapwrap below are ancestors of
+   .leaflet-container, so they never get transform/filter/perspective;
+   entrance motion lives only on the sheet itself (a sibling, never an
+   ancestor of the panes). Dark tiles come from swapping the tile URL
+   in StationMap; pins keep the semantic --pin-* tokens. */
+.customer-app .station-map-head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  flex-wrap: wrap; gap: 16px; margin-bottom: 20px;
+}
+.customer-app .station-map-head h1 { font-size: clamp(1.8rem, 3vw, 2.5rem); font-weight: 800; }
+.customer-app .station-map-head p { margin-top: 8px; color: var(--muted); max-width: 60ch; }
+.customer-app .station-map-locate { flex: 0 0 auto; }
+.customer-app .station-map-locate-spinner {
+  width: 14px; height: 14px; border-radius: 50%; flex: 0 0 auto;
+  border: 2px solid currentColor; border-top-color: transparent;
+  animation: customer-spin 0.8s linear infinite;
+}
+.customer-app .station-map-geo-error {
+  display: flex; align-items: center; gap: 8px; margin: 0 0 16px;
+  padding: 10px 14px; border-radius: var(--radius-sm);
+  background: var(--badge-warning-bg); color: var(--badge-warning-ink);
+  border: 1px solid var(--line); font-size: .875rem;
+}
+.customer-app .station-map-load-error {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+  margin-bottom: 16px; padding: 12px 16px; border-radius: var(--radius-sm);
+  background: var(--alert-bg); border: 1px solid var(--alert-line); color: var(--alert-ink);
+  font-size: .875rem;
+}
+.customer-app .station-map-frame {
+  position: relative;
+  display: flex;
+  border: 1px solid var(--line); border-radius: 16px; overflow: hidden;
+  min-height: clamp(540px, 68vh, 740px);
+  background: var(--surface);
+}
+.customer-app .station-map-mapwrap { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.customer-app .station-map-mapwrap .ev-map { height: 100%; min-height: 0; }
+.customer-app .station-map-frame .ev-map-controls { top: 12px; right: 12px; }
+
+.customer-app .station-map-controls {
+  position: absolute; top: 16px; left: 16px; z-index: 900;
+  display: grid; gap: 10px; width: min(400px, calc(100% - 32px));
+  min-width: 0;
+}
+.customer-app .station-map-search {
+  display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 8px 0 14px;
+  background: var(--bg-glass); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--line-input); border-radius: 12px; color: var(--muted);
+  box-shadow: var(--shadow-1);
+}
+.customer-app .station-map-search input { color: var(--ink); }
+.customer-app .station-map-search input::-webkit-search-cancel-button { display: none; }
+.customer-app .station-map-search kbd {
+  flex: 0 0 auto; padding: 2px 7px; border-radius: 6px; margin-right: 6px;
+  border: 1px solid var(--line); background: var(--surface-2);
+  color: var(--muted); font-family: var(--font-body); font-size: .6875rem; font-weight: 700;
+}
+.customer-app .station-map-search button {
+  flex: 0 0 auto; min-width: 44px; min-height: 44px; display: grid; place-items: center;
+  border: 0; border-radius: 9px; background: transparent; color: var(--muted); cursor: pointer;
+}
+.customer-app .station-map-pills {
+  display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none;
+}
+.customer-app .station-map-pills::-webkit-scrollbar { width: 0; height: 0; }
+.customer-app .station-map-pill {
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; padding: 8px 14px; border-radius: 999px; cursor: pointer;
+  background: var(--bg-glass); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--line); color: var(--muted);
+  font-size: .8125rem; font-weight: 700; white-space: nowrap;
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+[data-theme='dark'] .customer-app .station-map-pill.is-active, [data-theme='dark'] .customer-app .station-map-vehicle-tab.is-active {
+  background: var(--primary-soft); color: var(--primary); border-color: var(--primary);
+}
+.customer-app .station-map-hint {
+  position: absolute; left: 16px; bottom: 16px; z-index: 900;
+  max-width: min(360px, calc(100% - 96px)); margin: 0; padding: 8px 14px;
+  border-radius: 999px; background: var(--bg-glass);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--line); color: var(--ink-soft);
+  font-size: .8125rem; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* Station & vehicle sheet: right rail on desktop, bottom drawer on mobile. */
+@keyframes stationMapSheetIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.customer-app .station-map-sheet {
+  position: absolute; top: 16px; right: 16px; bottom: 16px; z-index: 950;
+  width: min(364px, calc(100% - 32px)); min-width: 0; min-height: 0;
+  overflow-y: auto; overscroll-behavior: contain;
+  padding: 16px; display: flex; flex-direction: column; gap: 10px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: var(--shadow-2);
+  animation: stationMapSheetIn 240ms var(--ease-out) backwards;
+}
+/* Sheet rows must never shrink: with overflow-y auto on the sheet, a
+   shrinkable row (the vehicle tabs) gets its height compressed and its
+   buttons clip into the rows above/below instead of scrolling. */
+.customer-app .station-map-sheet > * { flex-shrink: 0; }
+.customer-app .station-map-sheet-head { display: flex; align-items: flex-start; gap: 10px; }
+.customer-app .station-map-sheet-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex: 1; min-width: 0; }
+.customer-app .station-map-sheet-title h2 { font-size: 1.125rem; font-weight: 800; overflow-wrap: anywhere; }
+.customer-app .station-map-sheet-close {
+  flex: 0 0 auto; min-width: 44px; min-height: 44px; display: grid; place-items: center;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2);
+  color: var(--ink); cursor: pointer;
+}
+.customer-app .station-map-sheet-address {
+  display: flex; align-items: flex-start; gap: 6px; margin: 0;
+  color: var(--muted); font-size: .8125rem;
+}
+.customer-app .station-map-sheet-address .icon { flex: 0 0 auto; margin-top: 2px; }
+.customer-app .station-map-sheet-distance { margin: 0; color: var(--primary); font-size: .8125rem; font-weight: 700; }
+[data-theme='dark'] .customer-app .station-map-sheet-distance { color: var(--primary-soft-ink); }
+.customer-app .station-map-sheet-muted { margin: 0; color: var(--muted); font-size: .875rem; }
+.customer-app .station-map-vehicles {
+  display: flex; align-items: center; gap: 6px; min-height: 48px;
+  overflow-x: auto; padding: 2px 0 4px; scrollbar-width: none;
+}
+.customer-app .station-map-vehicles::-webkit-scrollbar { width: 0; height: 0; }
+.customer-app .station-map-vehicle-tab {
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; padding: 8px 12px; border-radius: 999px; cursor: pointer;
+  background: var(--surface); border: 1px solid var(--line-btn); color: var(--muted);
+  font-size: .75rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.customer-app .station-map-vehicle-tab:disabled { opacity: .45; cursor: not-allowed; }
+.customer-app .station-map-vehicle-preview {
+  flex: 0 0 auto;
+  display: grid; gap: 10px; padding: 10px; border-radius: 14px;
+  background: var(--surface-2); border: 1px solid var(--line-soft);
+}
+.customer-app .station-map-vehicle-media {
+  position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden;
+  background: var(--surface-3); color: var(--muted);
+  display: grid; place-items: center;
+}
+.customer-app .station-map-vehicle-media img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+}
+.customer-app .station-map-vehicle-body { display: grid; gap: 8px; min-width: 0; }
+.customer-app .station-map-vehicle-body > strong { font-size: .875rem; line-height: 1.3; overflow-wrap: anywhere; }
+.customer-app .station-map-chips span {
+  padding: 3px 8px; border-radius: 999px; font-size: .6875rem; font-weight: 700;
+  background: var(--surface); border: 1px solid var(--line-soft); color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.customer-app .station-map-actions { display: grid; gap: 10px; margin-top: auto; }
+.customer-app .station-map-reserve { width: 100%; }
+.customer-app .station-map-directions { width: 100%; }
+
+/* Alert dialog rides the shared Overlay portal (outside .customer-app),
+   mirroring the customer drawer panel above; tokens come from .overlay. */
+.overlay .station-map-alert { padding: 28px; display: grid; gap: 12px; justify-items: start; }
+.overlay .station-map-alert-icon {
+  display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px;
+  background: var(--badge-warning-bg); color: var(--badge-warning-ink);
+}
+.overlay .station-map-alert h2 { font-size: 1.25rem; font-weight: 800; }
+.overlay .station-map-alert p { color: var(--muted); font-size: .9375rem; }
+.overlay .station-map-alert-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+
+@media (max-width: 1023px) {
+  .customer-app .station-map-sheet { width: min(320px, calc(100% - 32px)); }
+}
+@media (max-width: 767px) {
+  .customer-app .station-map-frame { min-height: clamp(480px, 62dvh, 640px); }
+  .customer-app .station-map-controls { top: 12px; left: 12px; width: calc(100% - 24px); }
+  .customer-app .station-map-frame .ev-map-controls { top: auto; bottom: 12px; right: 12px; }
+  .customer-app .station-map-hint { left: 12px; bottom: 12px; max-width: calc(100% - 84px); }
+  .customer-app .station-map-sheet {
+    position: absolute; left: 12px; right: 12px; bottom: 12px; top: auto; z-index: 950;
+    width: auto; flex: none; max-height: min(62%, 520px);
+    background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+    box-shadow: var(--shadow-3);
+  }
+  .customer-app .station-map-locate { width: 100%; justify-content: center; }
+}
+
+
+/* ===== Ported from develop customer.css (merge Phase 3, T4) ===== */
+/* ===== Station Discovery Toolbar (Desktop-First Filter Panel) ===== */
+.station-filter-panel {
+  background: var(--cust-surface);
+  border: 1px solid var(--cust-border);
+  border-radius: var(--cust-radius-md);
+  padding: 18px 20px;
+  box-shadow: var(--cust-shadow-xs);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.station-filter-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 1.8fr) minmax(190px, 1fr) minmax(190px, 1fr) auto;
+  gap: 14px;
+  align-items: end;
+}
+.station-filter-grid .form-field {
+  min-width: 0;
+}
+.station-filter-grid .form-field label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--cust-ink);
+}
+.station-filter-grid .form-field input, .station-filter-grid .form-field select {
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: var(--cust-radius-sm);
+  border-color: var(--cust-border-strong);
+  font-size: 0.9rem;
+}
+.station-filter-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+}
+.station-quick-toggles {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid var(--cust-border);
+}
+.station-chip-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.station-chip-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--cust-muted);
+  margin-right: 2px;
+}
+.station-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--cust-border-strong);
+  background: var(--cust-surface);
+  color: var(--cust-body);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.station-filter-chip:hover {
+  background: var(--cust-subtle);
+  border-color: #94a3b8;
+}
+.station-filter-chip[aria-pressed="true"] {
+  background: var(--cust-mint-bg);
+  border-color: var(--cust-primary);
+  color: var(--cust-primary-hover);
+}
+/* ===== Cards, StationCard & Skeleton Grid ===== */
+.customer-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+.customer-card:hover {
+  transform: translateY(-2px);
+  border-color: #94a3b8;
+  box-shadow: var(--cust-shadow-md);
+}
+.customer-card-title {
+  font-size: 1.06rem;
+  font-weight: 700;
+  color: var(--cust-ink);
+  line-height: 1.35;
+}
+.customer-card-title-link {
+  color: inherit;
+  text-decoration: none;
+}
+.customer-card-title-link:hover {
+  color: var(--cust-primary);
+  text-decoration: none;
+}
+
+.customer-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: auto;
+  padding-top: 4px;
+}
+/* StationCard: bố cục sạch, dễ quét mắt trên desktop, không lồng nhiều hộp màu */
+.station-card {
+  gap: 14px;
+}
+/* ===== Cards, StationCard & Skeleton Grid ===== */
+.station-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.station-card-heading {
+  min-width: 0;
+  flex: 1;
+}
+.station-card-meta-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.station-card-address, .station-card-hours-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.875rem;
+  color: var(--cust-muted);
+  line-height: 1.45;
+}
+.station-card-hours-line strong {
+  color: var(--cust-body);
+  font-weight: 600;
+}
+.station-meta-icon {
+  color: var(--cust-primary);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.station-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  border-top: 1px solid var(--cust-border);
+  border-bottom: 1px solid var(--cust-border);
+  padding: 12px 0;
+  font-variant-numeric: tabular-nums;
+}
+.station-metric-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 12px;
+}
+.station-metric-box + .station-metric-box {
+  padding-right: 0;
+  padding-left: 14px;
+  border-left: 1px solid var(--cust-border);
+}
+.station-metric-number {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--cust-primary);
+}
+.station-metric-number.is-zero {
+  color: var(--cust-muted);
+  font-weight: 700;
+}
+.station-card .customer-card-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.customer-skeleton-card {
+  background: var(--cust-surface);
+  border: 1px solid var(--cust-border);
+  border-radius: var(--cust-radius-md);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.customer-skeleton-line {
+  height: 14px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #eef2f6 25%, #f8fafc 50%, #eef2f6 75%);
+  background-size: 200% 100%;
+  animation: custSkeletonShimmer 1.4s ease-in-out infinite;
+}
+.customer-skeleton-line.is-title {
+  height: 20px;
+  width: 68%;
+}
+.customer-skeleton-line.is-sub {
+  width: 88%;
+}
+.customer-skeleton-line.is-short {
+  width: 46%;
+}
+.customer-skeleton-metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--cust-border);
+  border-bottom: 1px solid var(--cust-border);
+}
+.customer-skeleton-btn-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.customer-skeleton-btn {
+  height: 34px;
+  border-radius: var(--cust-radius-sm);
+  background: #eef2f6;
+}
+/* ===== Station Detail, Vehicle Discovery & Vehicle Detail (Đợt 2) ===== */
+.station-card-hours {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background-color: var(--cust-mint-bg);
+  border: 1px solid #d1fae5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.station-detail-panel {
+  background: var(--cust-surface);
+  border: 1px solid var(--cust-border);
+  border-radius: var(--cust-radius-lg);
+  padding: 28px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  box-shadow: var(--cust-shadow-sm);
+}
+.station-detail-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.station-detail-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 360px;
+}
+.station-detail-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 10px 22px;
+  flex-wrap: wrap;
+  color: var(--cust-muted);
+  font-size: 0.9rem;
+}
+.station-detail-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.station-detail-stats-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0;
+  border-top: 1px solid var(--cust-border);
+  border-bottom: 1px solid var(--cust-border);
+  padding: 16px 0;
+  font-variant-numeric: tabular-nums;
+}
+.station-detail-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 18px;
+  border-left: 1px solid var(--cust-border);
+}
+.station-detail-stat:first-child {
+  padding-left: 0;
+  border-left: none;
+}
+.station-detail-stat-value {
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: var(--cust-ink);
+  line-height: 1.25;
+}
+.station-detail-stat-value.is-primary {
+  color: var(--cust-primary);
+}
+.station-detail-stat-value.is-zero {
+  color: var(--cust-muted);
+  font-weight: 700;
+}
+.station-detail-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+}
+.station-detail-stats .station-metric-box {
+  padding: 12px 14px;
+  border-radius: var(--cust-radius-sm);
+  background-color: var(--cust-subtle);
+  border: 1px solid var(--cust-border);
+}
+/* Vehicle Filter Toolbar (Desktop-first, đồng nhất với station-filter-panel) */
+.vehicle-filter-panel {
+  background: var(--cust-surface);
+  border: 1px solid var(--cust-border);
+  border-radius: var(--cust-radius-md);
+  padding: 16px 20px;
+  box-shadow: var(--cust-shadow-xs);
+}
+/* ===== Station Detail, Vehicle Discovery & Vehicle Detail (Đợt 2) ===== */
+.vehicle-filter-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(260px, 1.35fr) auto;
+  gap: 14px;
+  align-items: end;
+}
+.vehicle-filter-grid.is-single {
+  grid-template-columns: minmax(260px, 440px) auto;
+  justify-content: start;
+}
+.vehicle-filter-grid .form-field {
+  min-width: 0;
+}
+.vehicle-filter-grid .form-field label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--cust-ink);
+}
+.vehicle-filter-grid .form-field input, .vehicle-filter-grid .form-field select {
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: var(--cust-radius-sm);
+  border-color: var(--cust-border-strong);
+  font-size: 0.9rem;
+}
+/* VehicleCard & Skeleton */
+.vehicle-card {
+  padding: 0;
+  overflow: hidden;
+  gap: 0;
+}
+/* ===== Station Detail, Vehicle Discovery & Vehicle Detail (Đợt 2) ===== */
+.vehicle-card-visual {
+  position: relative;
+  background: linear-gradient(160deg, #f0fdfa 0%, #f8fafc 100%);
+  border-bottom: 1px solid var(--cust-border);
+}
+
+.vehicle-battery-pill {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+.vehicle-card-body {
+  padding: 18px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+}
+.vehicle-model-tag {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--cust-primary);
+  margin-bottom: 2px;
+}
+.vehicle-station-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--cust-muted);
+}
+.vehicle-station-line strong {
+  color: var(--cust-ink);
+  font-weight: 600;
+}
+.battery-meter-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.battery-meter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.8rem;
+  color: var(--cust-muted);
+}
+.battery-meter-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+.battery-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+.battery-meter-fill.tone-success {
+  background: linear-gradient(90deg, #0f766e, #10b981);
+}
+.battery-meter-fill.tone-warning {
+  background: #f59e0b;
+}
+.battery-meter-fill.tone-danger {
+  background: #ef4444;
+}
+.battery-meter-fill.tone-neutral {
+  background: #94a3b8;
+}
+.battery-meter-caption {
+  font-size: 0.79rem;
+  color: var(--cust-muted);
+  font-variant-numeric: tabular-nums;
+}
+.vehicle-pricing-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 14px;
+  border-radius: var(--cust-radius-sm);
+  background: var(--cust-subtle);
+  border: 1px solid var(--cust-border);
+  font-variant-numeric: tabular-nums;
+}
+.vehicle-pricing-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.875rem;
+}
+.vehicle-pricing-row dt {
+  color: var(--cust-muted);
+}
+.vehicle-pricing-row dd {
+  font-weight: 700;
+  color: var(--cust-ink);
+}
+.vehicle-pricing-row dd.price-highlight {
+  color: var(--cust-primary);
+  font-size: 1.02rem;
+  font-weight: 800;
+}
+.vehicle-pricing-row.is-total {
+  margin-top: 2px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--cust-border-strong);
+}
+.vehicle-card .customer-card-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding-top: 4px;
+}
+.vehicle-card .customer-card-actions.is-single {
+  grid-template-columns: 1fr;
+}
+.vehicle-detail-cta {
+  width: 100%;
+  justify-content: center;
+}
+.vehicle-skeleton-visual {
+  height: 152px;
+  border-radius: var(--cust-radius-sm);
+  background: linear-gradient(90deg, #eef2f6 25%, #f8fafc 50%, #eef2f6 75%);
+  background-size: 200% 100%;
+  animation: custSkeletonShimmer 1.4s ease-in-out infinite;
+}
+/* Vehicle Detail Editorial 2-Column Layout */
+.vehicle-detail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(350px, 0.92fr);
+  gap: 24px;
+  align-items: start;
+}
+/* ===== Station Detail, Vehicle Discovery & Vehicle Detail (Đợt 2) ===== */
+.vehicle-detail-main {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.vehicle-detail-card {
+  background: var(--cust-surface);
+  border: 1px solid var(--cust-border);
+  border-radius: var(--cust-radius-lg);
+  padding: 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  box-shadow: var(--cust-shadow-sm);
+}
+.vehicle-detail-showcase {
+  background: linear-gradient(160deg, #f0fdfa 0%, #f8fafc 100%);
+  border: 1px solid #d1fae5;
+  border-radius: var(--cust-radius-md);
+  padding: 18px;
+  position: relative;
+}
+.vehicle-booking-card {
+  position: sticky;
+  top: 88px;
+}
+.vehicle-booking-price-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--cust-border);
+}
+.vehicle-booking-headline-price {
+  font-size: 1.55rem;
+  font-weight: 800;
+  color: var(--cust-primary);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.vehicle-booking-headline-unit {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--cust-muted);
+}
+.vehicle-station-summary {
+  background: var(--cust-surface);
+  border: 1px solid var(--cust-border);
+  border-radius: var(--cust-radius-lg);
+  padding: 22px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: var(--cust-shadow-xs);
+}
+.vehicle-station-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.vehicle-station-summary-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--cust-ink);
+}
+.vehicle-reserve-note {
+  padding: 14px 16px;
+  border-radius: var(--cust-radius-sm);
+  background: var(--cust-mint-bg);
+  border: 1px solid var(--cust-mint-border);
+  color: #115e59;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+.vehicle-booking-guarantees {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--cust-border);
+  font-size: 0.84rem;
+  color: var(--cust-body);
+}
+.vehicle-booking-guarantee-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  line-height: 1.45;
+}
+.vehicle-booking-guarantee-item svg {
+  color: var(--cust-primary);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+/* ReserveVehicleModal layout */
+.reserve-vehicle-summary {
+  padding: 14px 16px;
+  border-radius: var(--cust-radius-md);
+  background: var(--cust-subtle);
+  border: 1px solid var(--cust-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* ===== Station Detail, Vehicle Discovery & Vehicle Detail (Đợt 2) ===== */
+.reserve-vehicle-summary-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.reserve-rules-box {
+  padding: 12px 14px;
+  border-radius: var(--cust-radius-sm);
+  background: var(--cust-mint-bg);
+  border: 1px solid var(--cust-mint-border);
+  color: #115e59;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.reserve-rules-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+@media (max-width: 1120px) {
+.customer-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+.station-filter-grid {
+    grid-template-columns: minmax(220px, 1.5fr) minmax(170px, 1fr) minmax(170px, 1fr);
+  }
+.station-filter-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 960px) {
+.vehicle-detail-layout, .faq-layout-grid, .wallet-overview-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 960px) {
+.vehicle-booking-card {
+    position: static;
+  }
+.vehicle-filter-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+.vehicle-filter-grid .station-filter-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 768px) {
+.station-filter-grid, .vehicle-filter-grid, .vehicle-filter-grid.is-single {
+    grid-template-columns: 1fr;
+  }
+.station-filter-actions {
+    justify-content: stretch;
+  }
+.station-detail-stats-strip {
+    grid-template-columns: 1fr 1fr;
+    gap: 14px 12px;
+  }
+.station-detail-stat {
+    padding: 0;
+    border-left: none;
+  }
+.customer-card-grid, .profile-layout-grid, .customer-footer-top {
+    grid-template-columns: 1fr;
+  }
+.station-detail-panel, .vehicle-detail-card, .vehicle-station-summary {
+    padding: 18px;
+  }
+}
+
+/* ===== Station Capacity Bar, Out-of-Stock Notice, Pickup/Return Guide & Rental Stepper ===== */
+.station-capacity-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.station-capacity-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--cust-muted);
+  font-variant-numeric: tabular-nums;
+}
+.station-capacity-track {
+  height: 6px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+.station-capacity-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--cust-emerald);
+  transition: width 0.25s ease;
+}
+.station-capacity-fill.is-tight {
+  background: #d97706;
+}
+.station-capacity-fill.is-full {
+  background: #dc2626;
+}
+.station-out-of-stock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--cust-radius-sm);
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+/* Tôn trọng tùy chọn giảm chuyển động của hệ điều hành (WCAG 2.2) */
+.customer-card:hover {
+    transform: none;
+  }
+}

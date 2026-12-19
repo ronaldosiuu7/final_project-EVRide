@@ -60,6 +60,9 @@ class SettingsTests(unittest.TestCase):
             LOGIN_BLOOM_ERROR_RATE="0.05",
             LOGIN_RATE_LIMIT_MAX_ATTEMPTS="7",
             REGISTER_RATE_LIMIT_MAX_ATTEMPTS="12",
+            WALLET_TOPUP_RATE_LIMIT_MAX_ATTEMPTS="8",
+            WALLET_TOPUP_RATE_LIMIT_WINDOW_SECONDS="90",
+            WALLET_TOPUP_MAX_PENDING="4",
             DEMO_PAYMENTS_ENABLED="true",
             DEMO_GPS_ENABLED="yes",
         ))
@@ -72,6 +75,9 @@ class SettingsTests(unittest.TestCase):
         self.assertAlmostEqual(cfg.login_bloom_error_rate, 0.05)
         self.assertEqual(cfg.login_rate_limit_max_attempts, 7)
         self.assertEqual(cfg.register_rate_limit_max_attempts, 12)
+        self.assertEqual(cfg.wallet_topup_rate_limit_max_attempts, 8)
+        self.assertEqual(cfg.wallet_topup_rate_limit_window_seconds, 90)
+        self.assertEqual(cfg.wallet_topup_max_pending, 4)
         self.assertIs(cfg.auth_cookie_secure, False)
         self.assertIs(cfg.demo_payments_enabled, True)
         self.assertIs(cfg.demo_gps_enabled, True)
@@ -163,4 +169,4 @@ class SettingsTests(unittest.TestCase):
         settings_fields = {f.name for f in fields(Settings)}
         missing = [k for k in keys if k.lower() not in settings_fields]
         self.assertEqual(missing, [], f"Thiếu field trong Settings cho các key .env.example: {missing}")
-        self.assertEqual(len(keys), 33)
+        self.assertEqual(len(keys), 36)

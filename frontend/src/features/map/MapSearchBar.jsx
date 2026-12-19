@@ -1,12 +1,23 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Icon } from '../../lib/icons.jsx';
-import { normalizeText } from './mapUtils.js';
+import { api } from '../../lib/api.js';
+import { useAsync } from '../../lib/useAsync.js';
+import { useDebouncedValue } from '../../lib/hooks.js';
+import {
+  normalizeStationFilter,
+  normalizeText,
+  searchStationsByText,
+} from '../catalog/stationCatalog.js';
 
+// Station/place search: local station matches are instant; external places
+// go through the shared debounce + useAsync pipeline (abort/sequence owned
+// by the hook — the previous hand-rolled setTimeout+AbortController, and
+// its empty-message flash during the debounce window, are gone).
 export default function MapSearchBar({ stations, filters, onFiltersChange, onSelectStation, onChoosePlace, hasReferencePoint }) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
-  const [places, setPlaces] = useState([]);
   const rootRef = useRef(null);
+  const listId = useId().replace(/:/g, '');
 
   useEffect(() => {
     const onDoc = (event) => { if (!rootRef.current?.contains(event.target)) setOpen(false); };
@@ -14,28 +25,22 @@ export default function MapSearchBar({ stations, filters, onFiltersChange, onSel
     return () => document.removeEventListener('click', onDoc);
   }, []);
 
-  useEffect(() => {
-    const term = query.trim();
-    if (!term) { setPlaces([]); return undefined; }
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      try {
-        const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=vn&limit=5&q=${encodeURIComponent(term)}`;
-        const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
-        if (!response.ok) return;
-        const data = await response.json();
-        setPlaces(Array.isArray(data) ? data : []);
-      } catch (error) {
-        if (error?.name !== 'AbortError') setPlaces([]); // silently ignore network/rate-limit errors
-      }
-    }, 400);
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [query]);
+  const debounced = useDebouncedValue(query.trim(), 400);
+  const placesQuery = useAsync(
+    ({ signal }) => api.searchPlaces(debounced, { signal }),
+    [debounced],
+    { enabled: Boolean(debounced) },
+  );
+  // External places are an enhancement over local matches: a failed/loading
+  // place search simply contributes nothing (no error surface, no flash of
+  // the empty message while the debounce is still pending).
+  const places = placesQuery.data ?? [];
+  const placesPending = Boolean(debounced) && placesQuery.loading && placesQuery.data == null;
 
   const term = normalizeText(query.trim());
-  const localMatches = term
-    ? stations.filter((station) => normalizeText(`${station.name || ''} ${station.address || ''}`).includes(term)).slice(0, 5)
-    : [];
+  const localMatches = term ? searchStationsByText(stations, term).slice(0, 5) : [];
+  const showDropdown = open && Boolean(term);
+  const showEmpty = showDropdown && !localMatches.length && !places.length && !placesPending;
 
   const chooseStation = (station) => {
     onSelectStation?.(station);
@@ -53,6 +58,22 @@ export default function MapSearchBar({ stations, filters, onFiltersChange, onSel
     setOpen(false);
   };
 
+  const normalized = normalizeStationFilter(filters);
+  // Single-select chips over the boolean model: 'available'/'return' each
+  // set exactly one boolean; both-set (set elsewhere) activates no chip.
+  const activeChip = normalized.hasAvailableVehicles && !normalized.hasReturnSpace
+    ? 'available'
+    : !normalized.hasAvailableVehicles && normalized.hasReturnSpace
+      ? 'return'
+      : !normalized.hasAvailableVehicles && !normalized.hasReturnSpace
+        ? 'all'
+        : null;
+  const chipFilter = (key) => ({
+    hasAvailableVehicles: key === 'available',
+    hasReturnSpace: key === 'return',
+    sortNearest: normalized.sortNearest,
+  });
+
   const chips = [
     { key: 'all', label: 'Tất cả trạm', icon: 'grid' },
     { key: 'available', label: 'Còn xe sẵn sàng', icon: 'bike' },
@@ -66,22 +87,26 @@ export default function MapSearchBar({ stations, filters, onFiltersChange, onSel
         <Icon name="search" size={18} />
         <input
           type="search"
+          role="combobox"
+          aria-expanded={showDropdown}
+          aria-controls={listId}
+          aria-autocomplete="list"
           value={query}
           placeholder="Tìm trạm hoặc địa điểm bất kỳ…"
           aria-label="Tìm trạm hoặc địa điểm"
           onChange={(event) => { setQuery(event.target.value); setOpen(true); }}
           onFocus={() => setOpen(true)}
         />
-        {query && <button type="button" aria-label="Xóa tìm kiếm" onClick={() => { setQuery(''); setPlaces([]); }}><Icon name="close" size={16} /></button>}
+        {query && <button type="button" aria-label="Xóa tìm kiếm" onClick={() => setQuery('')}><Icon name="close" size={16} /></button>}
       </div>
 
-      {open && term && (
-        <div className="ev-search-dropdown">
+      {showDropdown && (
+        <div className="ev-search-dropdown" role="listbox" id={listId}>
           {localMatches.length > 0 && (
             <div className="ev-search-group">
               <p className="ev-search-group-title">Trạm EVRide khớp từ khóa</p>
               {localMatches.map((station) => (
-                <button type="button" key={station.id} onClick={() => chooseStation(station)}>
+                <button type="button" role="option" aria-selected={false} key={station.id} onClick={() => chooseStation(station)}>
                   <Icon name="pin" size={16} />
                   <span><strong>{station.name}</strong><small>{station.address}</small></span>
                 </button>
@@ -92,14 +117,14 @@ export default function MapSearchBar({ stations, filters, onFiltersChange, onSel
             <div className="ev-search-group">
               <p className="ev-search-group-title">Địa điểm trên bản đồ</p>
               {places.map((place, index) => (
-                <button type="button" key={`${place.place_id || place.osm_id || index}`} onClick={() => choosePlace(place)}>
+                <button type="button" role="option" aria-selected={false} key={`${place.place_id || place.osm_id || index}`} onClick={() => choosePlace(place)}>
                   <Icon name="route" size={16} />
                   <span><strong>{place.display_name?.split(',')[0] || 'Địa điểm'}</strong><small>{place.display_name}</small></span>
                 </button>
               ))}
             </div>
           )}
-          {!localMatches.length && !places.length && <p className="ev-search-empty">Không tìm thấy trạm hoặc địa điểm phù hợp.</p>}
+          {showEmpty && <p className="ev-search-empty">Không tìm thấy trạm hoặc địa điểm phù hợp.</p>}
         </div>
       )}
 
@@ -108,11 +133,11 @@ export default function MapSearchBar({ stations, filters, onFiltersChange, onSel
           <button
             type="button"
             key={chip.key}
-            className={(chip.key === 'nearest' ? filters.sortNearest : filters.quick === chip.key) ? 'is-active' : ''}
+            className={(chip.key === 'nearest' ? normalized.sortNearest : activeChip === chip.key) ? 'is-active' : ''}
             disabled={chip.disabled}
             onClick={() => {
-              if (chip.key === 'nearest') onFiltersChange({ ...filters, sortNearest: !filters.sortNearest });
-              else onFiltersChange({ ...filters, quick: chip.key });
+              if (chip.key === 'nearest') onFiltersChange({ ...normalized, sortNearest: !normalized.sortNearest });
+              else onFiltersChange(chipFilter(chip.key));
             }}
           >
             <Icon name={chip.icon} size={15} /> {chip.label}

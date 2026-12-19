@@ -102,7 +102,10 @@ export default function AdminPromotionList() {
     {
       key: 'status',
       header: 'Trạng thái',
-      render: (p) => <StatusBadge domain="promotionStatus" value={p.status} />,
+      render: (p) => {
+        const isExhausted = p.status === 'ACTIVE' && p.usage_limit != null && Number(p.used_count) >= Number(p.usage_limit);
+        return <StatusBadge domain="promotionStatus" value={isExhausted ? 'EXHAUSTED' : p.status} />;
+      },
     },
     {
       key: 'actions',

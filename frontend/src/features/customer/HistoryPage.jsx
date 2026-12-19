@@ -1,58 +1,54 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { api, extractFieldErrors } from '../../lib/api.js';
+import { api } from '../../lib/api.js';
+import { useSubmit } from '../../lib/useSubmit.js';
+import { useInvoice, useRentalDetail, useRentals, useReview } from '../../lib/customerResources.js';
 import { formatDateTime, formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
 import { Overlay } from '../../lib/overlay.jsx';
-import { EmptyState, ErrorState } from '../landing/ui.jsx';
+import { EmptyState, ErrorState } from '../../lib/primitives.jsx';
+import { stationNameMap } from '../catalog/stationCatalog.js';
+import { useAllStations, useVehicleNameMap } from '../catalog/useCatalog.js';
+import { HISTORY_RENTALS_PAGE_SIZE, BreakdownList, InvoiceSummary, KpiRow, ModalHead, PageHead, StatusBadge, invoiceStatusLabel, paginationFor, stationLabel, vehicleLabel } from './shared.jsx';
+import { buildMonthOptions, csvCell, currentMonthValue, formatDuration, formatKm, isInMonth, monthRange, tripDistanceKm } from './historyLib.js';
+import { ListShell } from './listShell.jsx';
+import { buildInvoiceBreakdown } from '../../lib/billing.js';
+import { resolveStatus } from '../../lib/statusVocabulary.js';
 
-const STATUS_LABELS = {
-  RESERVED: 'Đã giữ xe', IN_RENT: 'Đang thuê', RETURN_PENDING: 'Chờ trả xe',
-  COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy', EXPIRED: 'Hết hạn giữ',
-  STOLEN: 'Sự cố', INCIDENT_PENDING: 'Sự cố chờ xử lý', CLOSED_INCIDENT: 'Sự cố đã đóng',
-};
-
-const FILTERS = [
-  { value: '', label: 'Tất cả chuyến' },
-  { value: 'COMPLETED', label: 'Hoàn tất' },
-  { value: 'CANCELLED', label: 'Đã hủy' },
-  { value: 'EXPIRED', label: 'Hết hạn' },
+const STATUS_TABS = [
+  { value: '', label: 'Tất cả' },
+  { value: 'COMPLETED', label: resolveStatus('rental', 'COMPLETED').label },
+  { value: 'CANCELLED', label: resolveStatus('rental', 'CANCELLED').label },
 ];
 
 function ReviewBlock({ rentalId }) {
-  const [review, setReview] = useState(null);
-  const [loading, setLoading] = useState(true);
+  // A failed load falls back to the review form, same as having no review yet.
+  const reviewQuery = useReview(rentalId);
+  const [submittedReview, setSubmittedReview] = useState(null);
+  const review = submittedReview ?? reviewQuery.data;
+  const loading = reviewQuery.loading;
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [errors, setErrors] = useState({});
   const [notice, setNotice] = useState('');
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    api.getReview(rentalId)
-      .then(({ data }) => { if (active) { setReview(data); setLoading(false); } })
-      .catch(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [rentalId]);
-
-  const submit = async () => {
-    if (busy || review) return;
-    if (!rating) { setErrors({ rating: 'Chọn số sao từ 1 đến 5.' }); return; }
-    setBusy(true);
-    setErrors({});
-    try {
-      const { data } = await api.createReview(rentalId, { rating, comment: comment.trim() || null });
-      setReview(data);
-      setNotice('Đã gửi đánh giá. Cảm ơn bạn!');
-    } catch (error) {
-      const fields = extractFieldErrors(error);
-      if (Object.keys(fields).length) setErrors(fields);
-      else setNotice(error?.message || 'Không gửi được đánh giá.');
-    } finally {
-      setBusy(false);
-    }
+  const form = useSubmit(
+    () => api.createReview(rentalId, { rating, comment: comment.trim() || null }),
+    {
+      onSuccess: ({ data }) => {
+        // No invalidateReview here: a missing review is a 404 and errors are
+        // not cached, so the next mount refetches; submittedReview covers
+        // this mount (invalidating would flash the loading text over it).
+        setSubmittedReview(data);
+        setNotice('Đã gửi đánh giá. Cảm ơn bạn!');
+      },
+      messageForError: (error, fields) => (Object.keys(fields).length ? null : (error?.message || 'Không gửi được đánh giá.')),
+    },
+  );
+  const { busy, fieldErrors: errors } = form;
+  const submit = () => {
+    if (review) return undefined;
+    if (!rating) { form.setFieldErrors({ rating: 'Chọn số sao từ 1 đến 5.' }); return undefined; }
+    return form.submit();
   };
 
   if (loading) return <p className="wal-hint">Đang tải đánh giá…</p>;
@@ -82,7 +78,7 @@ function ReviewBlock({ rentalId }) {
             aria-pressed={rating === star}
             aria-label={`${star} sao`}
             className={rating === star ? 'is-active' : ''}
-            onClick={() => { setRating(star); setErrors((current) => ({ ...current, rating: undefined })); }}
+            onClick={() => { setRating(star); form.clearFieldError('rating'); }}
           >
             ★
           </button>
@@ -95,57 +91,118 @@ function ReviewBlock({ rentalId }) {
         {busy ? 'Đang gửi…' : 'Gửi đánh giá'}
       </button>
       {notice && <p className="wal-alert" role="alert">{notice}</p>}
+      {form.formError && <p className="wal-alert" role="alert">{form.formError}</p>}
     </div>
   );
 }
 
-function RentalDetail({ rentalId, onClose }) {
-  const [rental, setRental] = useState(null);
-  const [invoice, setInvoice] = useState(null);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    let active = true;
-    api.getRental(rentalId)
-      .then(({ data }) => { if (active) setRental(data); })
-      .catch((err) => { if (active) setError(err); });
-    api.getInvoice(rentalId)
-      .then(({ data }) => { if (active) setInvoice(data); })
-      .catch(() => { if (active) setInvoice(null); });
-    return () => { active = false; };
-  }, [rentalId]);
+function RentalDetail({ rentalId, onClose, stationNames = {}, vehicleNames = {} }) {
+  const rentalQuery = useRentalDetail(rentalId);
+  // Invoice is a supplementary panel: its absence (incl. load failure) just hides it.
+  const invoiceQuery = useInvoice(rentalId);
+  const rental = rentalQuery.data;
+  const invoice = invoiceQuery.data;
+  const error = rentalQuery.error;
 
   return (
     <Overlay open onClose={onClose} label="Chi tiết chuyến đi">
       <div className="hist-detail">
-        <div className="modal-head">
-          <h2>Chuyến {rentalId}</h2>
-          <button className="btn btn-icon btn-ghost" type="button" onClick={onClose} aria-label="Đóng chi tiết"><Icon name="close" size={20} /></button>
-        </div>
+        <ModalHead title={`Chuyến ${rentalId}`} onClose={onClose} closeLabel="Đóng chi tiết" iconSize={20} />
         {error && <ErrorState error={error} />}
         {rental && (
           <>
-            <p><strong>{STATUS_LABELS[rental.status] || rental.status}</strong></p>
+            <p><StatusBadge status={rental.status} /></p>
             <dl>
-              <div><dt>Xe</dt><dd>{rental.vehicle_name || rental.vehicle_id}</dd></div>
-              <div><dt>Trạm nhận</dt><dd>{rental.pickup_station_id}</dd></div>
+              <div><dt>Xe</dt><dd>{vehicleLabel(rental, vehicleNames)}</dd></div>
+              <div><dt>Trạm nhận</dt><dd>{stationLabel(rental.pickup_station_id, stationNames)}</dd></div>
+              {rental.actual_return_station_id && (
+                <div><dt>Trạm trả</dt><dd>{stationLabel(rental.actual_return_station_id, stationNames)}</dd></div>
+              )}
               <div><dt>Bắt đầu</dt><dd>{formatDateTime(rental.actual_start_time)}</dd></div>
               <div><dt>Kết thúc</dt><dd>{formatDateTime(rental.actual_end_time)}</dd></div>
-              <div><dt>Thời gian thuê</dt><dd>{rental.elapsed_seconds ?? '—'} giây</dd></div>
+              <div><dt>Thời gian thuê</dt><dd>{formatDuration(rental.elapsed_seconds) || '—'}</dd></div>
               <div><dt>Cọc đã giữ</dt><dd>{formatMoney(rental.deposit_held)}</dd></div>
-              <div><dt>Tổng cước backend</dt><dd>{formatMoney(rental.total_price)}</dd></div>
+              <div><dt>Tổng cước</dt><dd>{formatMoney(rental.total_price)}</dd></div>
             </dl>
           </>
         )}
-        {invoice && (
-          <div className="hist-card">
-            <h3>Hóa đơn</h3>
-            <p>Mã: <strong>{invoice.id}</strong> · {invoice.status}</p>
-            <p>Tổng thanh toán: <strong>{formatMoney(invoice.total_amount)}</strong></p>
-            <p className="wal-hint">Lập lúc {formatDateTime(invoice.created_at)}</p>
-          </div>
-        )}
+        <InvoiceSummary invoice={invoice} variant="history" />
         {rental?.status === 'COMPLETED' && <ReviewBlock rentalId={rentalId} />}
+      </div>
+    </Overlay>
+  );
+}
+
+function InvoiceDialog({ rentalId, onClose, stationNames = {}, stationsById = {}, vehicleNames = {} }) {
+  // Same rentalDetail/invoice entries as RentalDetail: opening one dialog
+  // after the other serves the cache instead of refetching both reads.
+  const rentalQuery = useRentalDetail(rentalId);
+  const invoiceQuery = useInvoice(rentalId);
+  const rental = rentalQuery.data;
+  const invoice = invoiceQuery.data;
+  const loading = rentalQuery.loading && !rental;
+  const error = rentalQuery.error;
+  const breakdown = buildInvoiceBreakdown(rental);
+  const distanceKm = tripDistanceKm(rental, stationsById);
+  const duration = formatDuration(rental?.elapsed_seconds);
+
+  return (
+    <Overlay open onClose={onClose} label="Hóa đơn điện tử" className="hist-invoice-panel">
+      <div className="hist-invoice">
+        <ModalHead
+          title="Hóa đơn điện tử"
+          sub={<p className="wal-hint">Mã chuyến {rentalId}{invoice ? ` · Mã hóa đơn ${invoice.id}` : ''}</p>}
+          onClose={onClose}
+          closeLabel="Đóng hóa đơn"
+          iconSize={20}
+          closeClassName="btn btn-icon btn-ghost hist-invoice-close"
+        />
+        {loading && <div role="status" aria-label="Đang tải hóa đơn"><span className="skeleton-line" /><span className="skeleton-line short" /></div>}
+        {error && <ErrorState error={error} onRetry={() => { rentalQuery.reload(); invoiceQuery.reload(); }} />}
+        {rental && (
+          <>
+            <dl className="hist-invoice-summary">
+              <div><dt>Xe</dt><dd>{vehicleLabel(rental, vehicleNames)}</dd></div>
+              <div><dt>Hành trình</dt><dd>{stationLabel(rental.pickup_station_id, stationNames)} → {stationLabel(rental.actual_return_station_id, stationNames)}</dd></div>
+              <div><dt>Thời gian thuê</dt><dd>{formatDateTime(rental.actual_start_time)} — {formatDateTime(rental.actual_end_time)}{duration ? ` (${duration})` : ''}</dd></div>
+              <div><dt>Quãng đường ước tính</dt><dd>{formatKm(distanceKm)}</dd></div>
+            </dl>
+            <BreakdownList
+              className="hist-invoice-lines"
+              items={[
+                { key: 'base', label: 'Cước cơ bản (30 phút đầu)', amount: breakdown?.baseFare },
+                {
+                  key: 'extra',
+                  label: 'Phí phát sinh theo thời gian',
+                  amount: breakdown?.extraFee,
+                  extraMinutes: breakdown?.extraMinutes,
+                  perMinute: rental.extra_minute_price_snapshot,
+                },
+                {
+                  key: 'discount',
+                  label: 'Giảm giá (voucher)',
+                  amountText: breakdown?.discount ? `−${formatMoney(breakdown.discount)}` : formatMoney(breakdown?.discount),
+                },
+                { key: 'total', label: 'Tổng thanh toán', amount: invoice?.total_amount ?? rental.total_price },
+                {
+                  key: 'method',
+                  label: 'Phương thức thanh toán',
+                  amountText: `Ví EVRide${invoice ? ` · ${invoiceStatusLabel(invoice.status)}` : ''}`,
+                },
+              ]}
+              formatAmount={(item) => (item.key === 'extra' && item.extraMinutes != null
+                ? `${formatMoney(item.amount)} (${item.extraMinutes} phút phát sinh × ${formatMoney(item.perMinute)}/phút)`
+                : formatMoney(item.amount))}
+            />
+            <p className="wal-hint">Quãng đường ước tính theo tọa độ trạm nhận/trả; cước được tính theo thời gian thuê như máy chủ đã áp dụng.</p>
+          </>
+        )}
+        <div className="wal-modal-actions hist-invoice-actions">
+          <button type="button" className="btn btn-outline" onClick={onClose}>Đóng</button>
+          <button type="button" className="btn btn-primary" disabled={!rental} onClick={() => window.print()}>
+            <Icon name="download" size={16} /> Tải hóa đơn PDF
+          </button>
+        </div>
       </div>
     </Overlay>
   );
@@ -154,66 +211,307 @@ function RentalDetail({ rentalId, onClose }) {
 export default function HistoryPage() {
   const [searchParams] = useSearchParams();
   const [status, setStatus] = useState('');
+  const [month, setMonth] = useState(() => currentMonthValue());
+  const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  const [items, setItems] = useState([]);
-  const [meta, setMeta] = useState({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
   const [openId, setOpenId] = useState(searchParams.get('rentalId') || null);
-  const [reloadKey, setReloadKey] = useState(0);
+  const [invoiceId, setInvoiceId] = useState(null);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    api.getRentals({ status: status || undefined, page, page_size: 10 })
-      .then(({ data, meta: responseMeta }) => {
-        if (!active) return;
-        setItems(data || []); setMeta(responseMeta || {}); setLoading(false); setError(null);
-      })
-      .catch((err) => { if (active) { setError(err); setLoading(false); } });
-    return () => { active = false; };
-  }, [status, page, reloadKey]);
+  const stationsQuery = useAllStations();
+  const vehicleNamesQuery = useVehicleNameMap();
+  const stations = stationsQuery.data ?? [];
+  const stationNames = useMemo(() => stationNameMap(stations), [stations]);
+  const stationsById = useMemo(
+    () => Object.fromEntries(stations.map((station) => [String(station.id), station])),
+    [stations],
+  );
+  const vehicleNames = vehicleNamesQuery.data ?? {};
+
+  const range = monthRange(month);
+  const rentalsQuery = useRentals({ status: status || undefined, ...range, page, page_size: HISTORY_RENTALS_PAGE_SIZE });
+  const items = rentalsQuery.data ?? [];
+  const meta = rentalsQuery.meta ?? {};
+  const loading = rentalsQuery.loading;
+  const error = rentalsQuery.error;
+  const hasData = rentalsQuery.data != null;
+
+  // Live per-tab counts for the selected period (page_size 1: only meta.total matters).
+  const allCountQuery = useRentals({ ...range, page: 1, page_size: 1 });
+  const completedCountQuery = useRentals({ ...range, status: 'COMPLETED', page: 1, page_size: 1 });
+  const cancelledCountQuery = useRentals({ ...range, status: 'CANCELLED', page: 1, page_size: 1 });
+  const tabCounts = {
+    '': allCountQuery.meta?.total,
+    COMPLETED: completedCountQuery.meta?.total,
+    CANCELLED: cancelledCountQuery.meta?.total,
+  };
+
+  // CSV source only: first 100 rentals (API page cap). Aggregates over a
+  // capped page would silently lie for heavier users, so KPIs below use
+  // server totals (meta) or an honest '—' instead. Export enables only
+  // when this capped set is provably the complete history.
+  const exportQuery = useRentals({ page: 1, page_size: 100 });
+  const allTrips = exportQuery.data ?? [];
+  const canExportComplete = exportQuery.data != null
+    && Number(exportQuery.meta?.total ?? allTrips.length) <= allTrips.length;
+
+  const matchesSearch = useCallback((item, needle) => {
+    if (!needle) return true;
+    return [
+      String(item.id ?? ''),
+      vehicleLabel(item, vehicleNames),
+      stationLabel(item.pickup_station_id, stationNames),
+      stationLabel(item.actual_return_station_id, stationNames),
+      resolveStatus('rental', item.status).label,
+    ].join(' ').toLowerCase().includes(needle);
+  }, [stationNames, vehicleNames]);
+
+  // Search runs over the loaded page, same as the Wallet history table.
+  const needle = search.trim().toLowerCase();
+  const visibleItems = useMemo(
+    () => items.filter((item) => matchesSearch(item, needle)),
+    [items, matchesSearch, needle],
+  );
 
   const close = useCallback(() => setOpenId(null), []);
-  const totalPages = Math.max(1, Math.ceil(Number(meta.total || 0) / 10));
+  const total = Number(meta.total ?? 0);
+  const hasActiveFilter = Boolean(status || needle || month !== 'all');
+
+  const resetFilters = () => {
+    setStatus('');
+    setSearch('');
+    setMonth('all');
+    setPage(1);
+  };
+
+  const exportCsv = () => {
+    const rows = allTrips.filter((item) => {
+      if (status && item.status !== status) return false;
+      if (month !== 'all' && !isInMonth(item.created_at, month)) return false;
+      return matchesSearch(item, needle);
+    });
+    if (!rows.length) return;
+    const lines = [
+      ['Mã chuyến', 'Xe', 'Trạm nhận', 'Trạm trả', 'Thời gian', 'Quãng đường (km)', 'Tổng cước (đ)', 'Trạng thái']
+        .map(csvCell).join(','),
+      ...rows.map((item) => [
+        item.id,
+        vehicleLabel(item, vehicleNames),
+        stationLabel(item.pickup_station_id, stationNames),
+        stationLabel(item.actual_return_station_id, stationNames),
+        formatDateTime(item.actual_start_time || item.created_at),
+        tripDistanceKm(item, stationsById)?.toFixed(1).replace('.', ',') ?? '',
+        item.total_price ?? '',
+        resolveStatus('rental', item.status).label,
+      ].map(csvCell).join(',')),
+    ];
+    const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = month === 'all' ? 'evride-lich-su-chuyen-di.csv' : `evride-lich-su-${month}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
 
   return (
-    <div className="customer-page wal-grid ev-stagger">
-      <header className="customer-page-head">
-        <h1>Lịch sử thuê & hóa đơn</h1>
-        <p>Xem lại các chuyến đi, hóa đơn và gửi đánh giá cho chuyến đã hoàn tất.</p>
-      </header>
-      <section className="hist-card">
-        <div className="wal-filters">
-          <select aria-label="Lọc trạng thái chuyến" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
-            {FILTERS.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}
-          </select>
-          <button type="button" className="hist-primary" onClick={() => setReloadKey((n) => n + 1)}>Tải lại</button>
+    <div className="customer-page wal-grid hist-page ev-stagger">
+      <PageHead
+        className="customer-page-head dash-head"
+        title="Lịch sử & hóa đơn"
+        sub="Theo dõi toàn bộ chuyến đi đã thực hiện, chi tiết quãng đường và tải hóa đơn điện tử"
+        actions={(
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            disabled={!canExportComplete || !allTrips.length}
+            onClick={exportCsv}
+            title={canExportComplete ? undefined : 'Sao kê đầy đủ chỉ khả dụng khi toàn bộ lịch sử nằm trong 100 chuyến gần nhất'}
+          >
+            <Icon name="download" size={16} /> Xuất sao kê (CSV)
+          </button>
+        )}
+      />
+
+      <KpiRow
+        ariaLabel="Tổng quan lịch sử chuyến đi"
+        items={[
+          {
+            label: 'Tổng chuyến đi',
+            value: allCountQuery.meta?.total ?? '—',
+            detail: month === 'all' ? 'Tất cả thời gian' : `Kỳ ${month}`,
+            spotlight: true,
+          },
+          {
+            label: 'Tổng quãng đường',
+            value: '—',
+            detail: 'Chưa có số liệu tổng hợp',
+            spotlight: true,
+          },
+          {
+            label: 'Tổng chi tiêu',
+            value: '—',
+            detail: 'Chưa có số liệu tổng hợp',
+            modifier: 'balance',
+            spotlight: true,
+          },
+          {
+            label: 'Hóa đơn điện tử',
+            value: completedCountQuery.meta?.total ?? '—',
+            detail: 'Sẵn sàng tải PDF',
+            spotlight: true,
+          },
+        ]}
+      />
+
+      <section
+        className={`wal-card hist-card wal-history-card hist-frame${loading && hasData ? ' is-refetching' : ''}`}
+        aria-label="Danh sách chuyến đi & hóa đơn"
+        aria-busy={loading || undefined}
+      >
+        <h2>Danh sách chuyến đi &amp; hóa đơn</h2>
+        <div className="hist-toolbar">
+          <div className="wal-segmented is-filter hist-tabs" role="group" aria-label="Lọc trạng thái chuyến">
+            {STATUS_TABS.map((item) => (
+              <button
+                type="button"
+                key={item.value}
+                className={status === item.value ? 'is-active' : ''}
+                aria-pressed={status === item.value}
+                onClick={() => { setStatus(item.value); setPage(1); }}
+              >
+                {item.label}{' '}
+                <span className="hist-seg-count">{tabCounts[item.value] ?? '—'}</span>
+              </button>
+            ))}
+          </div>
+          <div className="hist-toolbar-controls">
+            <select
+              className="hist-month-select"
+              aria-label="Chọn kỳ sao kê"
+              value={month}
+              onChange={(event) => { setMonth(event.target.value); setPage(1); }}
+            >
+              {buildMonthOptions().map((item) => (
+                <option value={item.value} key={item.value}>{item.label}</option>
+              ))}
+            </select>
+            <input
+              type="search"
+              className="wal-search hist-search"
+              value={search}
+              placeholder="Tìm trong trang này: mã chuyến, trạm…"
+              aria-label="Tìm mã chuyến hoặc trạm trong trang hiện tại"
+              onChange={(event) => { setSearch(event.target.value); setPage(1); }}
+            />
+          </div>
         </div>
-        {loading && <p className="wal-hint">Đang tải lịch sử…</p>}
-        {error && <ErrorState error={error} onRetry={() => setReloadKey((n) => n + 1)} />}
-        {!loading && !error && items.length === 0 && <EmptyState title="Chưa có chuyến nào" text="Các chuyến thuê của bạn sẽ xuất hiện tại đây." />}
-        <div className="wal-list ev-stagger">
-          {items.map((item) => (
-            <button type="button" className="hist-item" key={item.id} onClick={() => setOpenId(item.id)}>
-              <span className="hist-item-main">
-                <strong>{item.vehicle_name || item.vehicle_id} · {STATUS_LABELS[item.status] || item.status}</strong>
-                <small>{formatDateTime(item.created_at)} · {item.pickup_station_id}</small>
-              </span>
-              <span className="wal-row-amount">{formatMoney(item.total_price)} <Icon name="chevronRight" size={16} /></span>
-            </button>
-          ))}
-        </div>
-        <div className="wal-pagination">
-          <span>Trang {page} / {totalPages} · {meta.total ?? 0} chuyến</span>
-          <span>
-            <button type="button" disabled={page <= 1} onClick={() => setPage((n) => n - 1)}>Trước</button>
-            {' '}
-            <button type="button" disabled={page >= totalPages} onClick={() => setPage((n) => n + 1)}>Sau</button>
-          </span>
-        </div>
+
+        <ListShell
+          loading={loading}
+          error={error}
+          hasData={hasData}
+          isEmpty={visibleItems.length === 0}
+          onRetry={() => rentalsQuery.reload()}
+          skeletonVariant="bare"
+          skeletonLabel="Đang tải lịch sử"
+          empty={hasActiveFilter ? (
+            <div className="state-block">
+              <span className="state-icon"><Icon name="search" size={22} /></span>
+              <p className="state-title">Không tìm thấy chuyến đi phù hợp</p>
+              <p className="state-text">Thử thay đổi từ khóa, trạng thái hoặc kỳ sao kê để xem các chuyến khác.</p>
+              <button type="button" className="btn btn-outline btn-sm" onClick={resetFilters}>Đặt lại bộ lọc</button>
+            </div>
+          ) : (
+            <EmptyState title="Chưa có chuyến nào" text="Các chuyến thuê của bạn sẽ xuất hiện tại đây." />
+          )}
+          pagination={total > HISTORY_RENTALS_PAGE_SIZE
+            ? paginationFor(meta, HISTORY_RENTALS_PAGE_SIZE, page, setPage, 'chuyến')
+            : null}
+        >
+          <>
+            <div className="wal-table-wrap hist-table-wrap">
+              <table className="wal-table hist-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Mã chuyến</th>
+                    <th scope="col">Hành trình</th>
+                    <th scope="col">Thời gian</th>
+                    <th scope="col" className="is-numeric">Quãng đường</th>
+                    <th scope="col" className="is-numeric">Tổng cước</th>
+                    <th scope="col">Trạng thái</th>
+                    <th scope="col">Hóa đơn</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleItems.map((item) => {
+                    const completed = item.status === 'COMPLETED';
+                    const duration = formatDuration(item.elapsed_seconds);
+                    return (
+                      <tr key={item.id}>
+                        <td>
+                          <button
+                            type="button"
+                            className="hist-trip-id"
+                            aria-haspopup="dialog"
+                            onClick={() => setOpenId(item.id)}
+                          >
+                            #{item.id}
+                          </button>
+                        </td>
+                        <td>
+                          <span className="wal-tx-content hist-route">
+                            <strong>{stationLabel(item.pickup_station_id, stationNames)}{item.actual_return_station_id ? ` → ${stationLabel(item.actual_return_station_id, stationNames)}` : ''}</strong>
+                            <small>{vehicleLabel(item, vehicleNames)}</small>
+                          </span>
+                        </td>
+                        <td>
+                          <span className="wal-tx-content hist-route">
+                            <strong>{formatDateTime(item.actual_start_time || item.created_at)}</strong>
+                            {duration && <small>{duration}</small>}
+                          </span>
+                        </td>
+                        <td className="wal-amount">{completed ? formatKm(tripDistanceKm(item, stationsById)) : '—'}</td>
+                        <td className="wal-amount">{formatMoney(item.total_price)}</td>
+                        <td>
+                          <StatusBadge status={item.status} />
+                        </td>
+                        <td>
+                          {completed ? (
+                            <button
+                              type="button"
+                              className="hist-invoice-link"
+                              aria-haspopup="dialog"
+                              onClick={() => setInvoiceId(item.id)}
+                            >
+                              Xem hóa đơn <Icon name="chevronRight" size={14} />
+                            </button>
+                          ) : (
+                            <span className="hist-invoice-dash" aria-label="Không có hóa đơn">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p className="wal-hint hist-table-note">Quãng đường ước tính theo tọa độ trạm nhận/trả khi có trạm trả.</p>
+          </>
+        </ListShell>
       </section>
-      {openId && <RentalDetail rentalId={openId} onClose={close} />}
+
+      {openId && <RentalDetail rentalId={openId} onClose={close} stationNames={stationNames} vehicleNames={vehicleNames} />}
+      {invoiceId && (
+        <InvoiceDialog
+          rentalId={invoiceId}
+          onClose={() => setInvoiceId(null)}
+          stationNames={stationNames}
+          stationsById={stationsById}
+          vehicleNames={vehicleNames}
+        />
+      )}
     </div>
   );
 }

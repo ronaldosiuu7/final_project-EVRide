@@ -8,6 +8,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.settings import get_settings
 from app.models import (
     AuditLog,
     Promotion,
@@ -300,6 +301,27 @@ def create_topup_request(
         raise ServiceError(404, "NOT_FOUND", "Ví không tồn tại.")
     if wallet.status != "ACTIVE":
         raise ServiceError(409, "WALLET_UNAVAILABLE", "Ví không ở trạng thái ACTIVE.")
+
+    # Đếm PENDING trong cùng khóa user -> wallet (FOR UPDATE ở trên) nên không
+    # có race tạo vượt trần pending khi hai request đồng thời.
+    pending_count = (
+        session.scalar(
+            select(func.count())
+            .select_from(WalletTopupRequest)
+            .where(
+                WalletTopupRequest.wallet_id == wallet.id,
+                WalletTopupRequest.status == "PENDING",
+            )
+        )
+        or 0
+    )
+    if pending_count >= get_settings().wallet_topup_max_pending:
+        raise ServiceError(
+            409,
+            "TOPUP_PENDING_LIMIT_EXCEEDED",
+            "Bạn đã có quá nhiều yêu cầu nạp tiền đang chờ xử lý. "
+            "Vui lòng chờ xử lý xong rồi thử lại.",
+        )
 
     now = _clock(session)
     topup_request = WalletTopupRequest(

@@ -378,6 +378,7 @@ async def upload_file(
         max_requests=env_int("UPLOAD_RATE_LIMIT_MAX_ATTEMPTS", 20),
         window_seconds=env_int("UPLOAD_RATE_LIMIT_WINDOW_SECONDS", 60),
         message="Bạn tải tệp lên quá nhiều lần. Vui lòng thử lại sau.",
+        dimensions=("pair", "user", "ip"),
     )
     if file.content_type not in ALLOWED_CONTENT_TYPES:
         raise ServiceError(

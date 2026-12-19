@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 
 import {
   ApiError,
-  configurePlatformApi,
   resetPlatformApi,
 } from '../src/integrations/apiClient.js';
+import { applyGrant } from '../src/lib/session.js';
 import {
   claimPromotion,
   listAvailablePromotions,
@@ -116,7 +116,7 @@ test('promotion formatting & state evaluation avoid raw enums/JSON and classify 
 test('claim promotion, return-quote non-consumption, promotion error codes, and quote expiry behave per backend contract', async () => {
   const originalFetch = globalThis.fetch;
   resetPlatformApi();
-  configurePlatformApi({ getAccessToken: () => 'customer-token' });
+  applyGrant({ access_token: 'customer-token', session_id: 'test-session', user: { id: '1', role: 'CUSTOMER' } }, false);
 
   let claimCalls = 0;
   let claimedUnused = false;
@@ -271,7 +271,7 @@ test('invoice 404 is treated as not-issued (distinct from 500 API error) and 0.0
   // 3. Real API error propagation on getRentalInvoice / listRentalTransactions
   const originalFetch = globalThis.fetch;
   resetPlatformApi();
-  configurePlatformApi({ getAccessToken: () => 'customer-token' });
+  applyGrant({ access_token: 'customer-token', session_id: 'test-session', user: { id: '1', role: 'CUSTOMER' } }, false);
 
   globalThis.fetch = async (url) => {
     if (String(url).includes('/invoice')) {

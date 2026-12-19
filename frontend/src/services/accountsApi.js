@@ -1,5 +1,5 @@
 import { apiRequest, encodeEntityId } from '../integrations/apiClient.js';
-import { registerPrivateCacheCleaner } from '../integrations/authSession.js';
+import { onSessionReset } from '../lib/session.js';
 
 export function getMyProfile({ signal } = {}) {
   return apiRequest('/users/me', { signal });
@@ -12,18 +12,6 @@ export function updateMyProfile(payload) {
   });
 }
 
-export function changeMyPassword(payload) {
-  return apiRequest('/users/me/change-password', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-EVRide-CSRF': '1',
-    },
-    body: payload,
-    credentials: 'include',
-  });
-}
-
 const EMPLOYEES_CACHE_TTL_MS = 60 * 1000;
 let activeEmployeesCache = null;
 
@@ -32,7 +20,7 @@ export function invalidateActiveEmployeesCache() {
 }
 
 // Tự động dọn cache danh sách nhân sự nội bộ khi người dùng đăng xuất hoặc chuyển tài khoản.
-registerPrivateCacheCleaner(invalidateActiveEmployeesCache);
+onSessionReset(invalidateActiveEmployeesCache);
 
 export function listUsers(params = {}, { signal } = {}) {
   return apiRequest('/users', { query: params, signal });

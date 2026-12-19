@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 
 import {
   ApiError,
-  configurePlatformApi,
   resetPlatformApi,
 } from '../src/integrations/apiClient.js';
+import { applyGrant } from '../src/lib/session.js';
 import {
   createCustomerTopupRequest,
   getMyWallet,
@@ -33,7 +33,7 @@ function makeJsonResponse(payload, status = 200) {
 test('creating PENDING top-up never increases wallet balance or fakes TOPUP SUCCESS; APPROVED reloads balance/tx; REJECTED exposes reason only', async () => {
   const originalFetch = globalThis.fetch;
   resetPlatformApi();
-  configurePlatformApi({ getAccessToken: () => 'customer-token' });
+  applyGrant({ access_token: 'customer-token', session_id: 'test-session', user: { id: '1', role: 'CUSTOMER' } }, false);
 
   // Simulate authoritative backend state per merged PR #40 (b52ef8f / 142451c9f9631b35c1fbc6be512d12a70ad51772)
   let serverBalance = '50000.00';
@@ -322,7 +322,7 @@ test('amount validation, frozen/locked wallet gate, and incompatible pre-PR-40 b
 test('idempotency preserves key on timeout retry, rotates key for new request with identical amount after success, supports pagination, and cleans up polling', async () => {
   const originalFetch = globalThis.fetch;
   resetPlatformApi();
-  configurePlatformApi({ getAccessToken: () => 'customer-token' });
+  applyGrant({ access_token: 'customer-token', session_id: 'test-session', user: { id: '1', role: 'CUSTOMER' } }, false);
 
   const tracker = createIdempotencyTracker();
   const seenKeys = [];

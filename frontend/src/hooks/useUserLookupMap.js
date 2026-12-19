@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { registerPrivateCacheCleaner } from '../integrations/authSession.js';
+import { onSessionReset } from '../lib/session.js';
 import { getUser, listUsers } from '../services/accountsApi.js';
 import { buildIdMap } from '../utils/entityDisplay.js';
 import { isPositiveIdString } from '../utils/validation.js';
@@ -8,7 +8,7 @@ import useApiQuery from './useApiQuery.js';
 const resolvedUsersCache = new Map();
 const failedUsersCache = new Set();
 
-registerPrivateCacheCleaner(() => {
+onSessionReset(() => {
   resolvedUsersCache.clear();
   failedUsersCache.clear();
 });

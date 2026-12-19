@@ -116,7 +116,7 @@ export default function PromotionCreateModal({ onClose, onSuccess }) {
       }
     >
       <div className="alert alert-info">
-        Theo hợp đồng API, sau khi tạo mã khuyến mãi chỉ có thể bật/tắt trạng thái (<code>ACTIVE / DISABLED</code>), không chỉnh sửa điều kiện áp dụng.
+        Sau khi tạo, mã khuyến mãi chỉ có thể bật/tắt trạng thái (Đang áp dụng / Tạm tắt), không chỉnh sửa điều kiện áp dụng.
       </div>
 
       <form id="promo-create-form" onSubmit={handleSubmit} className="stack-md">

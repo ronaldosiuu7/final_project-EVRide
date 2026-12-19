@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import {
   ApiError,
   apiRequest,
-  configurePlatformApi,
   extractPagination,
   isAbortError,
   resetPlatformApi,
@@ -12,6 +11,7 @@ import {
   stringifyJsonBody,
 } from '../src/integrations/apiClient.js';
 import { downloadPrivateFileBlob, uploadEvidenceFile } from '../src/integrations/fileBridge.js';
+import { applyGrant, clearSession, getAccessToken } from '../src/lib/session.js';
 import {
   addMoneyStrings,
   compareMoneyStrings,
@@ -304,33 +304,47 @@ test('apiRequest distinguishes network error, timeout, caller AbortSignal, and s
   }
 });
 
-test('apiClient prepares Step 2 TOKEN_EXPIRED single-retry hook and never auto-retries mutations on timeout/500', async () => {
+test('apiClient refreshes once on TOKEN_EXPIRED for non-POST and never auto-retries mutations on timeout/500', async () => {
   const originalFetch = globalThis.fetch;
 
   try {
-    let tokenState = 'expired_jwt';
+    // lib/session tolerates a missing BroadcastChannel; Node's keeps the loop alive.
+    delete globalThis.BroadcastChannel;
     let refreshCalls = 0;
-    let authInvalidCalls = 0;
+    let refreshCsrfHeader = null;
+    let mode = 'ok-after-refresh';
     const seenHeaders = [];
+    const grantExpired = () => {
+      clearSession(false);
+      applyGrant({ access_token: 'expired_jwt', session_id: 'test-session', user: { id: '1', role: 'CUSTOMER' } }, false);
+    };
+    grantExpired();
 
-    configurePlatformApi({
-      getAccessToken: () => tokenState,
-      onTokenExpired: async () => {
+    // Single token source is lib/session: refresh goes through
+    // POST /auth/refresh (CSRF + session cookie) and applies the new grant.
+    globalThis.fetch = async (url, options) => {
+      const target = String(url);
+      if (target.endsWith('/auth/refresh')) {
         refreshCalls += 1;
-        tokenState = 'fresh_jwt_gen_1';
-        return tokenState;
-      },
-      onAuthInvalid: () => {
-        authInvalidCalls += 1;
-      },
-    });
-
-    globalThis.fetch = async (_url, options) => {
+        refreshCsrfHeader = options.headers['X-EVRide-CSRF'];
+        return new Response(
+          JSON.stringify({
+            data: { access_token: 'fresh_jwt_gen_1', session_id: 'test-session', user: { id: '1', role: 'CUSTOMER' } },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
       seenHeaders.push({
         auth: options.headers.Authorization,
         idem: options.headers['Idempotency-Key'],
       });
-      if (options.headers.Authorization === 'Bearer expired_jwt') {
+      if (mode === 'always-revoked') {
+        return new Response(
+          JSON.stringify({ error: { code: 'SESSION_REVOKED', message: 'Phiên đã thu hồi.' } }),
+          { status: 401, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (mode === 'always-expired' || options.headers.Authorization === 'Bearer expired_jwt') {
         return new Response(
           JSON.stringify({
             error: { code: 'TOKEN_EXPIRED', message: 'Access token đã hết hạn.' },
@@ -344,49 +358,62 @@ test('apiClient prepares Step 2 TOKEN_EXPIRED single-retry hook and never auto-r
       );
     };
 
-    const res = await apiRequest('/wallets/me/topups', {
-      method: 'POST',
-      body: { amount: '150000.00' },
-      idempotencyKey: 'idem-topup-token-expired-0001',
-    });
+    // Non-POST: refresh once on TOKEN_EXPIRED, then retry exactly once.
+    const res = await apiRequest('/wallets/me');
 
     assert.equal(res.data.status, 'PENDING');
     assert.equal(refreshCalls, 1);
-    assert.equal(authInvalidCalls, 0);
+    assert.equal(refreshCsrfHeader, '1');
+    assert.equal(getAccessToken(), 'fresh_jwt_gen_1');
     assert.equal(seenHeaders.length, 2);
-    assert.equal(seenHeaders[0].idem, 'idem-topup-token-expired-0001');
-    assert.equal(seenHeaders[1].idem, 'idem-topup-token-expired-0001');
+    assert.equal(seenHeaders[0].auth, 'Bearer expired_jwt');
     assert.equal(seenHeaders[1].auth, 'Bearer fresh_jwt_gen_1');
 
-    // If retry STILL returns TOKEN_EXPIRED, must stop after 1 retry (no infinite loop) and call onAuthInvalid
+    // POST is never blind-retried after TOKEN_EXPIRED: no refresh, one attempt,
+    // and the (non-terminal) token is retained — only TERMINAL_AUTH_ERROR_CODES
+    // in src/lib/transport.js clear the session (TOKEN_EXPIRED is not one).
+    grantExpired();
     refreshCalls = 0;
-    globalThis.fetch = async () =>
-      new Response(
-        JSON.stringify({ error: { code: 'TOKEN_EXPIRED', message: 'Expired again' } }),
-        { status: 401, headers: { 'content-type': 'application/json' } }
-      );
+    seenHeaders.length = 0;
+    mode = 'always-expired';
+    await assert.rejects(
+      () =>
+        apiRequest('/wallets/me/topups', {
+          method: 'POST',
+          body: { amount: '150000.00' },
+          idempotencyKey: 'idem-topup-token-expired-0001',
+        }),
+      (err) => err instanceof ApiError && err.code === 'TOKEN_EXPIRED'
+    );
+    assert.equal(refreshCalls, 0);
+    assert.equal(seenHeaders.length, 1);
+    assert.equal(seenHeaders[0].idem, 'idem-topup-token-expired-0001');
+    assert.equal(seenHeaders[0].auth, 'Bearer expired_jwt');
+    assert.equal(getAccessToken(), 'expired_jwt');
+
+    // If retry STILL returns TOKEN_EXPIRED, must stop after 1 retry (no infinite
+    // loop); TOKEN_EXPIRED is non-terminal, so the refreshed token is retained.
+    grantExpired();
+    refreshCalls = 0;
 
     await assert.rejects(
       () => apiRequest('/wallets/me'),
       (err) => err instanceof ApiError && err.code === 'TOKEN_EXPIRED'
     );
     assert.equal(refreshCalls, 1);
-    assert.equal(authInvalidCalls, 1);
+    assert.equal(getAccessToken(), 'fresh_jwt_gen_1');
 
-    // Non-recoverable 401 SESSION_REVOKED must NOT call onTokenExpired
+    // Non-recoverable 401 SESSION_REVOKED must NOT trigger a refresh
+    grantExpired();
     refreshCalls = 0;
-    globalThis.fetch = async () =>
-      new Response(
-        JSON.stringify({ error: { code: 'SESSION_REVOKED', message: 'Phiên đã thu hồi.' } }),
-        { status: 401, headers: { 'content-type': 'application/json' } }
-      );
+    mode = 'always-revoked';
 
     await assert.rejects(
       () => apiRequest('/wallets/me'),
       (err) => err instanceof ApiError && err.code === 'SESSION_REVOKED'
     );
     assert.equal(refreshCalls, 0);
-    assert.equal(authInvalidCalls, 2);
+    assert.equal(getAccessToken(), null);
 
     // Mutation on 500 or network error must NEVER auto-retry
     let mutationCalls = 0;
@@ -407,6 +434,7 @@ test('apiClient prepares Step 2 TOKEN_EXPIRED single-retry hook and never auto-r
     assert.equal(mutationCalls, 1);
   } finally {
     globalThis.fetch = originalFetch;
+    clearSession(false);
     resetPlatformApi();
   }
 });
@@ -522,10 +550,11 @@ test('authenticated client rejects foreign absolute URLs before sending bearer c
   const previousFetch = globalThis.fetch;
   let calls = 0;
   resetPlatformApi();
-  configurePlatformApi({ getAccessToken: () => 'private-token' });
+  clearSession(false);
+  applyGrant({ access_token: 'private-token', session_id: 'test-session', user: { id: '1', role: 'CUSTOMER' } }, false);
   globalThis.fetch = async () => { calls++; throw new Error('Must not send'); };
   try {
     await assert.rejects(() => apiRequest('https://untrusted.example/files/1/download'), (error) => error.code === 'INVALID_REQUEST');
     assert.equal(calls, 0);
-  } finally { globalThis.fetch = previousFetch; resetPlatformApi(); }
+  } finally { globalThis.fetch = previousFetch; clearSession(false); resetPlatformApi(); }
 });

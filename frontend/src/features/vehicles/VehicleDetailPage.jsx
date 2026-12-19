@@ -9,7 +9,7 @@ import {
   Tabs,
 } from '../../components/ui';
 import useApiQuery from '../../hooks/useApiQuery';
-import { useAuth } from '../../integrations/authBridge';
+import { useAuth } from '../../lib/auth.jsx';
 import { listActiveEmployees } from '../../services/accountsApi';
 import {
   getVehicle,
@@ -21,15 +21,15 @@ import { buildIdMap, getStationDisplayName, getUserDisplay } from '../../utils/e
 import { formatDateTimeVN, formatVnd } from '../../utils/format';
 import { isPositiveIdString } from '../../utils/validation';
 import PriceCreateModal from '../prices/PriceCreateModal';
-import VehicleBatteryModal from './VehicleBatteryModal';
-import VehicleFormModal from './VehicleFormModal';
-import VehicleMoveModal from './VehicleMoveModal';
-import VehicleStatusModal from './VehicleStatusModal';
+import VehicleBatteryModal from '../admin/VehicleBatteryModal.jsx';
+import VehicleFormModal from '../admin/VehicleFormModal.jsx';
+import VehicleMoveModal from '../admin/VehicleMoveModal.jsx';
+import VehicleStatusModal from '../admin/VehicleStatusModal.jsx';
 
 export default function VehicleDetailPage() {
   const { vehicleId } = useParams();
-  const { hasRole } = useAuth();
-  const isManager = hasRole('MANAGER');
+  const { user } = useAuth();
+  const isManager = user?.role === 'MANAGER';
 
   const [activeTab, setActiveTab] = useState('prices');
   const [pricePage, setPricePage] = useState(1);

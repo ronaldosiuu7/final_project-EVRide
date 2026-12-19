@@ -49,6 +49,7 @@ def hash_rate_limit_subject(value: str) -> str:
 
 
 def client_ip(request: Request) -> str:
+    # Uvicorn already resolves the client address for trusted proxies.
     if request.client and request.client.host:
         return request.client.host.strip()
     return "unknown"
@@ -322,16 +323,29 @@ def enforce_user_rate_limit(
     window_seconds: int,
     message: str = "Bạn gửi quá nhiều yêu cầu. Vui lòng thử lại sau.",
     limiter: EndpointRateLimiter | None = None,
+    dimensions: tuple[str, ...] = ("pair",),
 ) -> None:
-    """Kiểm tra giới hạn tần suất theo cặp (user_id, IP) cho endpoint đã đăng nhập."""
+    """Kiểm tra giới hạn tần suất cho endpoint đã đăng nhập.
+
+    Mặc định chỉ bucket cặp (user_id, IP) như trước. Caller truyền thêm
+    "user"/"ip" sẽ chặn cả bucket theo user và theo IP độc lập, chống
+    kẻ tấn công xoay IP (hoặc nhiều tài khoản cùng IP) thoát giới hạn.
+    """
     active = limiter or endpoint_rate_limiter
-    active.enforce(
-        scope,
-        f"user:{user_id}|ip:{client_ip(request)}",
-        max_requests=max_requests,
-        window_seconds=window_seconds,
-        message=message,
-    )
+    ip = client_ip(request)
+    subjects = {
+        "pair": f"user:{user_id}|ip:{ip}",
+        "user": f"user:{user_id}",
+        "ip": f"ip:{ip}",
+    }
+    for dimension in dimensions:
+        active.enforce(
+            scope,
+            subjects[dimension],
+            max_requests=max_requests,
+            window_seconds=window_seconds,
+            message=message,
+        )
 
 
 # Khởi tạo mặc định; sẽ được gắn chung redis_client từ login_guard sau khi import.

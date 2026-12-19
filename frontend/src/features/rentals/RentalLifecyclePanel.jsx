@@ -9,6 +9,7 @@ import {
   useToast,
 } from '../../components/ui';
 import useIdempotentMutation from '../../hooks/useIdempotentMutation';
+import { captureIdentity, isSameIdentity } from '../../lib/api.js';
 import {
   cancelOperationalRental,
   createReturnQuote,
@@ -26,13 +27,15 @@ import {
 } from '../../utils/format';
 
 const STALE_RENTAL_ERROR_CODES = new Set(['INVALID_RENTAL_STATE', 'CONCURRENT_STATE_CHANGED']);
+const SESSION_CHANGED_MSG = 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.';
 
 export default function RentalLifecyclePanel({ rental, stations = [], onUpdated }) {
   const toast = useToast();
   const activeStations = stations.filter((s) => s.status === 'ACTIVE');
   const stationMap = buildIdMap(stations);
 
-  const syncIfStaleState = (err) => {
+  const syncIfStaleState = (err, identity) => {
+    if (identity && !isSameIdentity(identity)) return;
     if (err?.code && STALE_RENTAL_ERROR_CODES.has(err.code)) {
       toast.info('Trạng thái chuyến thuê vừa thay đổi, hệ thống đã tự động tải lại dữ liệu mới nhất.');
       onUpdated?.();
@@ -108,6 +111,7 @@ export default function RentalLifecyclePanel({ rental, stations = [], onUpdated 
   );
 
   const handlePickup = async () => {
+    const identity = captureIdentity();
     setPickupConfirm(false);
     try {
       await pickupMutation.execute(`pickup_${rental.id}`, {
@@ -115,28 +119,34 @@ export default function RentalLifecyclePanel({ rental, stations = [], onUpdated 
         battery_percent: Number(pickupBattery),
         note: pickupNote.trim() || null,
       });
+      if (!isSameIdentity(identity)) { toast.error(SESSION_CHANGED_MSG); return; }
       toast.success(`Đã bàn giao nhận xe cho chuyến #${rental.id} (thu cọc thành công).`);
       onUpdated();
     } catch (err) {
-      syncIfStaleState(err);
+      if (!isSameIdentity(identity)) { toast.error(SESSION_CHANGED_MSG); return; }
+      syncIfStaleState(err, identity);
     }
   };
 
   const handleOpCancel = async () => {
+    const identity = captureIdentity();
     setCancelConfirm(false);
     try {
       await cancelMutation.execute(`op_cancel_${rental.id}`, {
         reason: cancelReason,
         note: cancelNote.trim(),
       });
+      if (!isSameIdentity(identity)) { toast.error(SESSION_CHANGED_MSG); return; }
       toast.success(`Đã hủy chuyến #${rental.id} và miễn trừ hạn mức 3 lần/ngày cho khách.`);
       onUpdated();
     } catch (err) {
-      syncIfStaleState(err);
+      if (!isSameIdentity(identity)) { toast.error(SESSION_CHANGED_MSG); return; }
+      syncIfStaleState(err, identity);
     }
   };
 
   const handleInitiateReturn = async () => {
+    const identity = captureIdentity();
     setInitiateConfirm(false);
     try {
       await initiateMutation.execute(`initiate_return_${rental.id}`, {
@@ -145,16 +155,19 @@ export default function RentalLifecyclePanel({ rental, stations = [], onUpdated 
         vehicle_condition: vehicleCondition,
         note: returnNote.trim() || null,
       });
+      if (!isSameIdentity(identity)) { toast.error(SESSION_CHANGED_MSG); return; }
       toast.success(
         `Đã tiếp nhận xe tại trạm và dừng tính cước cho chuyến #${rental.id}.`
       );
       onUpdated();
     } catch (err) {
-      syncIfStaleState(err);
+      if (!isSameIdentity(identity)) { toast.error(SESSION_CHANGED_MSG); return; }
+      syncIfStaleState(err, identity);
     }
   };
 
   const handleCreateQuote = async (event) => {
+    const identity = captureIdentity();
     event?.preventDefault();
     setQuoteLoading(true);
     setQuoteError(null);
@@ -166,17 +179,20 @@ export default function RentalLifecyclePanel({ rental, stations = [], onUpdated 
         body.promotion_code = promoCode.trim().toUpperCase();
       }
       const res = await createReturnQuote(rental.id, body);
+      if (!isSameIdentity(identity)) { toast.error(SESSION_CHANGED_MSG); return; }
       setQuote(res.data);
       toast.info('Đã tạo báo giá trả xe có hiệu lực trong 10 phút.');
     } catch (err) {
+      if (!isSameIdentity(identity)) { toast.error(SESSION_CHANGED_MSG); return; }
       setQuoteError(err);
-      syncIfStaleState(err);
+      syncIfStaleState(err, identity);
     } finally {
       setQuoteLoading(false);
     }
   };
 
   const handleSettle = async () => {
+    const identity = captureIdentity();
     setSettleConfirm(false);
     if (!quote?.quote_token) return;
     try {
@@ -184,10 +200,12 @@ export default function RentalLifecyclePanel({ rental, stations = [], onUpdated 
       await settleMutation.execute(`settle_${rental.id}_${quote.quote_token}`, {
         quote_token: quote.quote_token,
       });
+      if (!isSameIdentity(identity)) { toast.error(SESSION_CHANGED_MSG); return; }
       toast.success(`Đã quyết toán xong chuyến #${rental.id} và phát hành hóa đơn.`);
       onUpdated();
     } catch (err) {
-      syncIfStaleState(err);
+      if (!isSameIdentity(identity)) { toast.error(SESSION_CHANGED_MSG); return; }
+      syncIfStaleState(err, identity);
     }
   };
 

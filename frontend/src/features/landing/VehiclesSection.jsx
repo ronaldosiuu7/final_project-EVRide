@@ -1,94 +1,90 @@
 import React from 'react';
 import { formatMoney } from '../../lib/format.js';
 import { Icon } from '../../lib/icons.jsx';
-import { photoForVehicle } from './photos.js';
-import { EmptyState, ErrorState, Photo, SectionHeading, Skeleton, StatusBadge } from './ui.jsx';
-import { useVehicleGate } from './gate.js';
-import { ExpandToggle, useExpandableList } from './expandable.jsx';
+import { photoForVehicle, VEHICLE_FALLBACK_PHOTO } from '../catalog/stationCatalog.js';
+import { labelForVehicleStatus } from '../../lib/statusVocabulary.js';
+import { BatteryMeter, isLowBattery, Photo, ToneBadge } from '../../lib/primitives.jsx';
+import { CatalogSection } from './ui.jsx';
+import { useVehicleGate } from '../catalog/vehicleGate.js';
+import { cardPointerFx } from '../../lib/pointerFx.js';
+import Marquee from './Marquee.jsx';
 
-const STATUS_LABELS = {
-  AVAILABLE: 'Sẵn sàng',
-  RESERVED: 'Đã giữ xe',
-  IN_RENT: 'Đang thuê',
-  RETURN_PENDING: 'Chờ trả xe',
-  MAINTENANCE: 'Đang bảo trì',
-  INCIDENT_PENDING: 'Sự cố chờ xử lý',
-};
-
-export default function VehiclesSection({ state, stationNames, onRetry }) {
-  const chooseVehicle = useVehicleGate();
-  const list = useExpandableList(state.data, 'vehicles-grid');
+function VehicleCard({ vehicle, stationNames, onChoose, isClone = false }) {
+  const lowBattery = isLowBattery(vehicle.battery_percent);
+  const available = vehicle.status === 'AVAILABLE';
 
   return (
-    <section className="section section-tint" aria-label="Dàn xe điện sẵn sàng" ref={list.sectionRef}>
-      <div className="container">
-        <SectionHeading
-          id="vehicles"
-          title="Dàn xe điện sẵn sàng"
-          description="Mỗi xe đều được kiểm tra pin và trạng thái trước khi đưa vào danh sách. Chọn xe để bắt đầu hành trình của bạn."
-        />
-        <div className="grid-cards" id="vehicles-grid">
-          {state.loading && <Skeleton count={3} />}
-          {state.error && <ErrorState error={state.error} onRetry={onRetry} />}
-          {!state.loading && !state.error && state.data.length === 0 && (
-            <EmptyState title="Chưa có xe để hiển thị" text="Vui lòng quay lại sau hoặc chọn trạm xe khác." />
-          )}
-          {list.visibleItems.map((vehicle, index) => {
-            const lowBattery = Number(vehicle.battery_percent) < 40;
-            const available = vehicle.status === 'AVAILABLE';
-            return (
-              <article
-                className={`card ${list.extraItemClass(index)}`}
-                key={vehicle.id}
-                {...list.itemReveal(index)}
-                style={list.itemStyle(index, { '--reveal-delay': `${Math.min(index, 6) * 55}ms` })}
-              >
-                <div className="card-media">
-                  <Photo src={photoForVehicle(vehicle)} alt="" />
-                  <div className="card-badges">
-                    <StatusBadge tone={available ? 'success' : 'warning'}>
-                      {STATUS_LABELS[vehicle.status] || vehicle.status}
-                    </StatusBadge>
-                    <StatusBadge tone={lowBattery ? 'warning' : 'success'}>PIN {vehicle.battery_percent}%</StatusBadge>
-                  </div>
-                </div>
-                <div className="card-body">
-                  <h3 className="card-title">{vehicle.name}</h3>
-                  <div className="card-meta-row">
-                    <span className={`battery ${lowBattery ? 'low' : ''}`}>
-                      <Icon name="battery" size={16} />
-                      <span className="battery-track"><span className={`battery-fill ${lowBattery ? 'low' : ''}`} style={{ '--pct': `${Math.min(100, Math.max(0, Number(vehicle.battery_percent) || 0)) / 100}` }} /></span>
-                      <span className="battery-num">{vehicle.battery_percent}%</span>
-                    </span>
-                    <span><Icon name="route" size={15} /> {vehicle.model}</span>
-                  </div>
-                  <div className="card-meta">
-                    <Icon name="pin" size={16} />
-                    <span>{stationNames[vehicle.current_station_id] || 'Đang cập nhật trạm'}</span>
-                  </div>
-                  <div className="card-footer">
-                    <span className="card-price">
-                      <strong>{formatMoney(vehicle.first_30_minutes_price)}</strong>
-                      <small>30 phút đầu · +{formatMoney(vehicle.extra_minute_price)}/phút · cọc {formatMoney(vehicle.deposit_amount)}</small>
-                    </span>
-                    <button className="btn btn-teal btn-sm" type="button" disabled={!available} onClick={() => chooseVehicle(vehicle)}>
-                      {available ? 'Chọn xe' : 'Tạm không khả dụng'} <Icon name={available ? 'arrowUpRight' : 'info'} size={16} />
-                    </button>
-                  </div>
-                </div>
-              </article>
-            );
-          })}
+    <article className="card vehicles-marquee-card" {...cardPointerFx}>
+      <div className="card-media">
+        <Photo src={photoForVehicle(vehicle)} fallbackSrc={VEHICLE_FALLBACK_PHOTO} alt="" />
+        <div className="card-badges">
+          <ToneBadge tone={available ? 'success' : 'warning'}>
+            {labelForVehicleStatus(vehicle.status)}
+          </ToneBadge>
         </div>
-        <ExpandToggle
-          show={list.showMore}
-          expanded={list.ariaExpanded}
-          labelExpanded={list.expanded || list.isCollapsing}
-          gridId={list.gridId}
-          buttonRef={list.buttonRef}
-          onClick={list.toggle}
-        />
       </div>
-    </section>
+      <div className="card-body">
+        <h3 className="card-title">{vehicle.name}</h3>
+        <div className="card-meta-row">
+          <BatteryMeter batteryPercent={vehicle.battery_percent} />
+          <span><Icon name="route" size={15} /> {vehicle.model}</span>
+        </div>
+        <div className="card-meta">
+          <Icon name="pin" size={16} />
+          <span>{stationNames[vehicle.current_station_id] || 'Đang cập nhật trạm'}</span>
+        </div>
+        <div className="card-meta card-subline">
+          <span>+{formatMoney(vehicle.extra_minute_price)}/phút · Cọc {formatMoney(vehicle.deposit_amount)}</span>
+        </div>
+        <div className="card-footer">
+          <span className="card-price">
+            <strong>{formatMoney(vehicle.first_30_minutes_price)}</strong>
+            <small>30 phút đầu</small>
+          </span>
+          {!available && !isClone && (
+            <span className="sr-only" id={`veh-reason-${vehicle.id}`}>
+              Không giữ được xe này: {labelForVehicleStatus(vehicle.status)}{lowBattery ? ', pin thấp dưới mức cho thuê' : ''}.
+            </span>
+          )}
+          <button
+            className="btn btn-teal btn-sm"
+            type="button"
+            disabled={!available}
+            aria-describedby={!available && !isClone ? `veh-reason-${vehicle.id}` : undefined}
+            tabIndex={isClone ? -1 : undefined}
+            onClick={() => onChoose(vehicle)}
+          >
+            {available ? 'Giữ xe này' : 'Tạm không khả dụng'} <Icon name={available ? 'arrowUpRight' : 'info'} size={16} />
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+export default function VehiclesSection({ query, stationNames, onRetry }) {
+  const chooseVehicle = useVehicleGate();
+
+  return (
+    <CatalogSection
+      className="section section-tint vehicles-section" label="Dàn xe điện sẵn sàng"
+      id="vehicles" title="Dàn xe điện sẵn sàng"
+      description="Giá hiển thị gồm tiền thuê 30 phút đầu, giá mỗi phút thêm và tiền cọc của từng xe. Số phần trăm pin lấy theo dữ liệu xe hiện tại."
+      query={query} onRetry={onRetry}
+      emptyTitle="Chưa có xe để hiển thị" emptyText="Vui lòng quay lại sau hoặc chọn trạm xe khác."
+    >
+      {(vehicles) => (
+        <Marquee
+          items={vehicles}
+          viewportClassName="vehicles-marquee"
+          trackClassName="vehicles-marquee-track"
+          groupClassName="vehicles-marquee-group"
+          cardSelector=".vehicles-marquee-card"
+          renderCard={(vehicle, isClone) => (
+            <VehicleCard vehicle={vehicle} stationNames={stationNames} onChoose={chooseVehicle} isClone={isClone} />
+          )}
+        />
+      )}
+    </CatalogSection>
   );
 }

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 
 import {
   ApiError,
-  configurePlatformApi,
   resetPlatformApi,
 } from '../src/integrations/apiClient.js';
+import { applyGrant } from '../src/lib/session.js';
 import {
   cancelRental,
   createRental,
@@ -57,7 +57,7 @@ test('reserve vehicle enforces string IDs, exact upfront deposit+block math, reu
   //    terminal conflict (VEHICLE_UNAVAILABLE) rotates key on next vehicle selection
   const originalFetch = globalThis.fetch;
   resetPlatformApi();
-  configurePlatformApi({ getAccessToken: () => 'customer-token' });
+  applyGrant({ access_token: 'customer-token', session_id: 'test-session', user: { id: '1', role: 'CUSTOMER' } }, false);
 
   const tracker = createIdempotencyTracker();
   const seenRequests = [];
@@ -180,7 +180,7 @@ test('reservation countdown uses server_time offset, never mutates status client
   const originalFetch = globalThis.fetch;
   resetPlatformApi();
   resetServerTimeOffset();
-  configurePlatformApi({ getAccessToken: () => 'customer-token' });
+  applyGrant({ access_token: 'customer-token', session_id: 'test-session', user: { id: '1', role: 'CUSTOMER' } }, false);
 
   // Simulate client clock being 10 MINUTES AHEAD of server clock!
   const realServerMs = Date.parse('2026-11-25T10:00:00Z');
@@ -293,7 +293,7 @@ test('GPS staleness warning, handover labels, server return-quote, and unresolve
   // 3. Server return-quote & handovers/gps endpoints
   const originalFetch = globalThis.fetch;
   resetPlatformApi();
-  configurePlatformApi({ getAccessToken: () => 'customer-token' });
+  applyGrant({ access_token: 'customer-token', session_id: 'test-session', user: { id: '1', role: 'CUSTOMER' } }, false);
 
   let quoteRequestBody = null;
   globalThis.fetch = async (url, init) => {

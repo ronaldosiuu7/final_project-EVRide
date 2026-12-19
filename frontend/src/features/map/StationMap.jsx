@@ -1,31 +1,80 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import '../../styles/map.css';
-import { pinCount, pinTone, toLatLng } from './mapUtils.js';
+import { formatDistance, haversine, pinCount, pinTone, toLatLng } from './mapUtils.js';
+import { useTheme } from '../../lib/theme.jsx';
+import { ToneBadge } from '../../lib/primitives.jsx';
+import { directionsUrlForStation } from '../catalog/stationCatalog.js';
+import { getStationPinState } from '../../utils/mapHelpers.js';
+import {
+  formatCountDisplay,
+  formatStationHours,
+  getStationOpenStatus,
+  getStationRentableCount,
+  getStationReturnSpaceCount,
+} from '../../utils/fleetDisplay.js';
 
 const DEFAULT_CENTER = [21.0285, 105.8542];
+const TILE_LAYERS = {
+  light: {
+    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: '&copy; OpenStreetMap contributors',
+  },
+  dark: {
+    // CARTO's raster basemaps now demand an API key (watermark tiles), so the
+    // dark layer uses Esri's keyless Dark Gray Canvas raster instead.
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri &mdash; Source: Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
+  },
+};
 
 export default function StationMap({
   stations = [],
   mode = 'pickup',
-  selectedId = null,
+  selectedId,
   onSelectStation,
   onUserPosition,
   focusPosition = null,
   userPosition = null,
   destination = null,
-  originStation = null,
-  currentPosition = null,
-  routePoints = [],
   className = '',
   height,
   viewMode = null,
+  // Develop-surface aliases (customer list/detail, admin): mode discriminates
+  // the surface, so pickup/return callers keep the bare map unchanged.
+  selectedStationId,
+  userLocation = null,
+  onUserLocationChange = null,
+  onEditStation = null,
+  singleStation = false,
+  heightVariant = 'default',
+  ariaLabel = 'Bản đồ vị trí các trạm xe máy điện EVRide',
 }) {
+  const isDevelopSurface = mode === 'customer' || mode === 'admin';
+  const [internalId, setInternalId] = useState(null);
+  const effectiveSelectedId = selectedId != null
+    ? selectedId
+    : selectedStationId != null
+      ? selectedStationId
+      : (selectedId === undefined && selectedStationId === undefined ? internalId : null);
+  const loc = userPosition ?? userLocation;
+  const locLat = loc ? Number(Array.isArray(loc) ? loc[0] : loc.lat) : NaN;
+  const locLng = loc ? Number(Array.isArray(loc) ? loc[1] : loc.lng) : NaN;
+  const userLatLng = useMemo(
+    () => (Number.isFinite(locLat) && Number.isFinite(locLng) ? [locLat, locLng] : null),
+    [locLat, locLng],
+  );
+  const selectedStation = singleStation
+    ? (stations.find((s) => toLatLng(s)) || null)
+    : (stations.find((s) => String(s.id) === String(effectiveSelectedId)) || null);
+  const { resolvedTheme } = useTheme();
   const containerRef = useRef(null);
   const mapRef = useRef(null);
+  const tileLayerRef = useRef(null);
+  const tileThemeRef = useRef(null);
   const markerLayerRef = useRef(null);
-  const trackingLayerRef = useRef(null);
   const userMarkerRef = useRef(null);
   const destinationMarkerRef = useRef(null);
   const fittedRef = useRef(false);
@@ -38,32 +87,48 @@ export default function StationMap({
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return undefined;
-    const map = L.map(containerRef.current, { zoomControl: false }).setView(DEFAULT_CENTER, 13);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const map = L.map(containerRef.current, {
+      zoomControl: false,
+      scrollWheelZoom: !isDevelopSurface,
+    }).setView(DEFAULT_CENTER, 13);
+    if (isDevelopSurface) {
+      map.on('focus click', () => map.scrollWheelZoom.enable());
+      map.on('mouseout', () => map.scrollWheelZoom.disable());
+    }
+    const initialTiles = TILE_LAYERS[resolvedTheme] || TILE_LAYERS.light;
+    tileLayerRef.current = L.tileLayer(initialTiles.url, {
       maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors',
+      attribution: initialTiles.attribution,
     }).addTo(map);
+    tileThemeRef.current = resolvedTheme;
     markerLayerRef.current = L.layerGroup().addTo(map);
-    trackingLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
     const observer = new ResizeObserver(() => map.invalidateSize());
     observer.observe(containerRef.current);
-    // The route-stage fade finishes around 280-340ms; re-measure once it settles.
-    const settle = setTimeout(() => map.invalidateSize(), 340);
-
     return () => {
-      clearTimeout(settle);
       observer.disconnect();
       map.remove();
+      tileLayerRef.current = null;
+      tileThemeRef.current = null;
       mapRef.current = null;
       markerLayerRef.current = null;
-      trackingLayerRef.current = null;
       userMarkerRef.current = null;
       destinationMarkerRef.current = null;
       fittedRef.current = false;
     };
   }, []);
+
+  // Swap only the tile URL on theme change — never recreate the map, so the
+  // current view, markers and any in-flight flyTo survive the toggle.
+  useEffect(() => {
+    const layer = tileLayerRef.current;
+    if (!layer || tileThemeRef.current === resolvedTheme) return;
+    const next = TILE_LAYERS[resolvedTheme] || TILE_LAYERS.light;
+    layer.setUrl(next.url);
+    layer.options.attribution = next.attribution;
+    tileThemeRef.current = resolvedTheme;
+  }, [resolvedTheme]);
 
   useEffect(() => {
     const layer = markerLayerRef.current;
@@ -72,19 +137,37 @@ export default function StationMap({
     stations.forEach((station) => {
       const latlng = toLatLng(station);
       if (!latlng) return;
-      const active = String(station.id) === String(selectedId);
-      const count = pinCount(station, mode);
-      const icon = L.divIcon({
-        className: 'ev-pin-wrap',
-        html: `<div class="ev-pin ev-pin--${pinTone(station, mode)}${active ? ' is-active' : ''}"><span>${count}</span></div>`,
-        iconSize: [40, 40],
-        iconAnchor: [20, 20],
-      });
+      const active = singleStation || String(station.id) === String(effectiveSelectedId);
+      let icon;
+      let tooltipText = `${station.name || 'Trạm EVRide'}${station.address ? ` — ${station.address}` : ''}`;
+      if (isDevelopSurface) {
+        const pinState = getStationPinState(station, mode);
+        icon = L.divIcon({
+          className: 'ev-map-pin-wrapper',
+          html: `<div class="ev-map-pin ev-map-pin--${pinState.tone}${active ? ' is-selected' : ''}">${pinState.badgeText}</div>`,
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
+        });
+        tooltipText = `${station.name || 'Trạm EVRide'} — ${pinState.statusText}`;
+      } else {
+        const count = pinCount(station, mode);
+        icon = L.divIcon({
+          className: 'ev-pin-wrap',
+          html: `<div class="ev-pin ev-pin--${pinTone(station, mode)}${active ? ' is-active' : ''}"><span>${count}</span></div>`,
+          iconSize: [44, 44],
+          iconAnchor: [22, 22],
+        });
+      }
       const marker = L.marker(latlng, { icon, zIndexOffset: active ? 1000 : 0 });
       const tooltip = document.createElement('div');
-      tooltip.textContent = `${station.name || 'Trạm EVRide'}${station.address ? ` — ${station.address}` : ''}`;
-      marker.bindTooltip(tooltip, { direction: 'top', offset: [0, -16] });
+      tooltip.textContent = tooltipText;
+      marker.bindTooltip(tooltip, {
+        direction: 'top',
+        offset: isDevelopSurface ? [0, -34] : [0, -16],
+        ...(isDevelopSurface ? { className: 'ev-map-tooltip' } : {}),
+      });
       marker.on('click', () => {
+        setInternalId(String(station.id));
         mapRef.current?.flyTo(latlng, 16, { duration: 0.6 });
         selectRef.current?.(station);
       });
@@ -93,52 +176,32 @@ export default function StationMap({
 
     if (!fittedRef.current && !focusPosition) {
       const points = stations.map(toLatLng).filter(Boolean);
-      if (points.length && mapRef.current) {
+      if (singleStation && points.length === 1 && mapRef.current) {
+        mapRef.current.setView(points[0], 16);
+        fittedRef.current = true;
+      } else if (points.length && mapRef.current) {
         mapRef.current.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 15 });
         fittedRef.current = true;
       }
     }
-  }, [stations, mode, selectedId, focusPosition]);
+  }, [stations, mode, effectiveSelectedId, focusPosition, isDevelopSurface, singleStation]);
 
   useEffect(() => {
     if (!focusPosition || !mapRef.current) return;
     mapRef.current.flyTo(focusPosition, 16, { duration: 0.6 });
   }, [focusPosition]);
 
-  // Mobile map/list switch: re-measure right after the panel becomes visible.
+  // Develop surfaces pan to a caller-selected station (e.g. list "focus" action).
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !viewMode) return undefined;
-    let timer = 0;
-    const frame = requestAnimationFrame(() => {
-      map.invalidateSize();
-      timer = setTimeout(() => map.invalidateSize(), 320);
-    });
-    return () => { cancelAnimationFrame(frame); if (timer) clearTimeout(timer); };
-  }, [viewMode]);
-
-  useEffect(() => {
-    const layer = trackingLayerRef.current;
-    if (!layer) return;
-    layer.clearLayers();
-    if (mode !== 'tracking') return;
-
-    const origin = originStation ? toLatLng(originStation) : null;
-    if (origin) {
-      L.marker(origin, {
-        icon: L.divIcon({ className: 'ev-pin-wrap', html: '<div class="ev-origin-pin">A</div>', iconSize: [34, 34], iconAnchor: [17, 17] }),
-        zIndexOffset: 700,
-      }).addTo(layer);
-    }
-    if (currentPosition) {
-      L.marker(currentPosition, {
-        icon: L.divIcon({ className: 'ev-pin-wrap', html: '<div class="ev-moving-dot"></div>', iconSize: [24, 24], iconAnchor: [12, 12] }),
-        zIndexOffset: 1000,
-      }).addTo(layer);
-    }
-    const points = (routePoints || []).filter(Boolean);
-    if (points.length > 1) L.polyline(points, { color: '#0F766E', weight: 4, opacity: 0.85 }).addTo(layer);
-  }, [mode, originStation, currentPosition, routePoints]);
+    if (!isDevelopSurface || singleStation || !map || !selectedStation) return;
+    const target = toLatLng(selectedStation);
+    if (!target) return;
+    const reduced = typeof window !== 'undefined'
+      && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    map.panTo(target, { animate: !reduced });
+    if (map.getZoom() < 14) map.setZoom(14);
+  }, [isDevelopSurface, singleStation, selectedStation?.id]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -147,13 +210,13 @@ export default function StationMap({
       map.removeLayer(userMarkerRef.current);
       userMarkerRef.current = null;
     }
-    if (userPosition) {
-      userMarkerRef.current = L.marker(userPosition, {
+    if (userLatLng) {
+      userMarkerRef.current = L.marker(userLatLng, {
         icon: L.divIcon({ className: 'ev-pin-wrap', html: '<div class="ev-user-dot"></div>', iconSize: [22, 22], iconAnchor: [11, 11] }),
         zIndexOffset: 900,
       }).addTo(map);
     }
-  }, [userPosition]);
+  }, [userLatLng]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -174,6 +237,7 @@ export default function StationMap({
     const map = mapRef.current;
     if (!map) return;
     const points = stations.map(toLatLng).filter(Boolean);
+    if (userLatLng) points.push(userLatLng);
     if (!points.length) {
       setMessage('Chưa có trạm hợp lệ để hiển thị.');
       return;
@@ -192,6 +256,7 @@ export default function StationMap({
       (position) => {
         const latlng = [position.coords.latitude, position.coords.longitude];
         positionRef.current?.(latlng);
+        onUserLocationChange?.({ lat: latlng[0], lng: latlng[1] });
         mapRef.current?.flyTo(latlng, 15, { duration: 0.7 });
       },
       (error) => {
@@ -203,8 +268,13 @@ export default function StationMap({
     );
   };
 
-  return (
-    <div className={`ev-map ${className}`} style={height ? { height } : undefined}>
+  const canvas = (
+    <div
+      className={`ev-map ${className}`}
+      style={height || isDevelopSurface
+        ? { height: height ?? '100%', ...(isDevelopSurface ? { minHeight: 0 } : null) }
+        : undefined}
+    >
       <div className="ev-map-canvas" ref={containerRef} />
       <div className="ev-map-controls">
         <button type="button" aria-label="Phóng to" onClick={() => mapRef.current?.zoomIn()}>＋</button>
@@ -213,6 +283,132 @@ export default function StationMap({
         <button type="button" onClick={locate}>Định vị của tôi</button>
       </div>
       {message && <p className="ev-map-notice" role="status">{message}</p>}
+    </div>
+  );
+
+  if (!isDevelopSurface) return canvas;
+
+  if (!stations.some((s) => toLatLng(s))) {
+    return (
+      <div className="ev-map-shell">
+        <div className="ev-map-notice">Chưa có tọa độ trạm hợp lệ để hiển thị trên bản đồ.</div>
+      </div>
+    );
+  }
+
+  const legend = mode === 'admin'
+    ? [
+      ['is-available', 'Hoạt động ổn định'],
+      ['is-return-only', 'Sắp đầy (≤ 1 chỗ)'],
+      ['is-full', 'Đã đầy chỗ đỗ'],
+      ['is-unavailable', 'Ngừng hoạt động'],
+    ]
+    : [
+      ['is-available', 'Có xe sẵn sàng'],
+      ['is-return-only', 'Hết xe · Còn chỗ trả'],
+      ['is-unavailable', 'Ngoài giờ / Hết chỗ'],
+      ...(userLatLng ? [['is-user', 'Vị trí của bạn']] : []),
+    ];
+  const directionsUrl = selectedStation ? directionsUrlForStation(selectedStation) : null;
+  const distanceText = selectedStation && userLatLng
+    ? formatDistance(haversine(userLatLng, toLatLng(selectedStation)))
+    : null;
+  const openStatus = selectedStation ? getStationOpenStatus(selectedStation) : null;
+
+  return (
+    <div className="ev-map-shell">
+      <div className="ev-map-toolbar">
+        <div className="ev-map-legend" aria-label="Chú thích trạng thái trạm trên bản đồ">
+          {legend.map(([tone, label]) => (
+            <span key={tone + label} className="ev-map-legend-item">
+              <span className={`ev-map-legend-dot ${tone}`} />
+              <span>{label}</span>
+            </span>
+          ))}
+        </div>
+        {singleStation && directionsUrl && (
+          <div className="ev-map-actions">
+            <a href={directionsUrl} target="_blank" rel="noopener noreferrer" className="btn btn-sm btn-primary">
+              Chỉ đường Google Maps
+            </a>
+          </div>
+        )}
+      </div>
+      {message && <div className="ev-map-notice is-warning" role="status">{message}</div>}
+      <div
+        className={`ev-map-viewport${heightVariant === 'compact' ? ' is-compact' : ''}`}
+        role="region"
+        aria-label={ariaLabel}
+      >
+        {canvas}
+        {!singleStation && (
+          <div className="ev-map-hint-pill" aria-hidden="true">
+            Nhấn vào bản đồ để thu phóng · Chọn ghim xem chi tiết
+          </div>
+        )}
+      </div>
+      {!singleStation && selectedStation && (
+        <div className="ev-map-selected-card" role="status" aria-live="polite">
+          <div className="ev-map-selected-info">
+            <div className="ev-map-selected-title-row">
+              <h3 className="ev-map-selected-title">{selectedStation.name}</h3>
+              {mode === 'admin' ? (
+                <ToneBadge tone={selectedStation.status === 'ACTIVE' ? 'success' : 'danger'}>
+                  {selectedStation.status === 'ACTIVE' ? 'Đang hoạt động' : 'Ngừng hoạt động'}
+                </ToneBadge>
+              ) : (
+                <ToneBadge tone={openStatus.tone}>{openStatus.label}</ToneBadge>
+              )}
+              {distanceText && <ToneBadge tone="neutral">{`Cách ${distanceText}`}</ToneBadge>}
+            </div>
+            <div className="ev-map-selected-meta">
+              <span>{selectedStation.address || 'Chưa cập nhật địa chỉ'}</span>
+              <span>· Giờ mở cửa: {formatStationHours(selectedStation.opens_at, selectedStation.closes_at)}</span>
+            </div>
+            <div className="ev-map-selected-metrics">
+              <span>
+                Xe sẵn sàng:{' '}
+                <strong>{formatCountDisplay(getStationRentableCount(selectedStation), 'xe')}</strong>
+              </span>
+              <span>
+                Chỗ trả trống:{' '}
+                <strong>{formatCountDisplay(getStationReturnSpaceCount(selectedStation), 'chỗ')}</strong>
+              </span>
+            </div>
+          </div>
+          <div className="ev-map-selected-actions">
+            {mode === 'admin' ? (
+              <>
+                <Link
+                  to={`/admin/vehicles?station_id=${encodeURIComponent(String(selectedStation.id))}`}
+                  className="btn btn-sm btn-primary"
+                >
+                  Xem xe tại trạm
+                </Link>
+                {onEditStation && (
+                  <button type="button" className="btn btn-sm btn-secondary" onClick={() => onEditStation(selectedStation)}>
+                    Sửa trạm
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <Link
+                  to="/map"
+                  className="btn btn-sm btn-primary"
+                >
+                  Xem xe &amp; Đặt giữ chỗ
+                </Link>
+                {directionsUrl && (
+                  <a href={directionsUrl} target="_blank" rel="noopener noreferrer" className="btn btn-sm btn-secondary">
+                    Chỉ đường
+                  </a>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -32,6 +32,7 @@ def _enforce_analytics_limit(request: Request, actor_id: int) -> None:
         max_requests=env_int("ANALYTICS_RATE_LIMIT_MAX_ATTEMPTS", 30),
         window_seconds=env_int("ANALYTICS_RATE_LIMIT_WINDOW_SECONDS", 60),
         message="Bạn truy vấn báo cáo quá nhiều lần. Vui lòng thử lại sau.",
+        dimensions=("pair", "user", "ip"),
     )
 
 

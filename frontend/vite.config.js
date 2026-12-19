@@ -28,5 +28,17 @@ export default defineConfig(({ mode }) => {
     build: {
       sourcemap: false,
     },
+    test: {
+      // Preserve Vitest's default excludes and skip the node:test suite in
+      // tests/*.test.mjs (run separately via `npm run test:node`).
+      exclude: [
+        '**/node_modules/**',
+        '**/dist/**',
+        '**/cypress/**',
+        '**/.{idea,git,cache,output,temp}/**',
+        '**/{karma,rollup,webpack,vite,vitest,jest,ava,babel,nyc,cypress,tsup,build,eslint,prettier}.config.*',
+        'tests/**',
+      ],
+    },
   };
 });

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 
 import {
   ApiError,
-  configurePlatformApi,
   resetPlatformApi,
 } from '../src/integrations/apiClient.js';
+import { applyGrant } from '../src/lib/session.js';
 import {
   attachFileToTicket,
   createRentalReview,
@@ -44,7 +44,7 @@ test('tickets enforce eligible rental statuses, string attachment IDs, permissio
 
   const originalFetch = globalThis.fetch;
   resetPlatformApi();
-  configurePlatformApi({ getAccessToken: () => 'customer-token' });
+  applyGrant({ access_token: 'customer-token', session_id: 'test-session', user: { id: '1', role: 'CUSTOMER' } }, false);
 
   let attachedBody = null;
   globalThis.fetch = async (url, init) => {
@@ -134,7 +134,7 @@ test('incident finance summary distinguishes null vs 0.00 vs positive external c
 
   const originalFetch = globalThis.fetch;
   resetPlatformApi();
-  configurePlatformApi({ getAccessToken: () => 'customer-token' });
+  applyGrant({ access_token: 'customer-token', session_id: 'test-session', user: { id: '1', role: 'CUSTOMER' } }, false);
 
   let reviewCalls = 0;
   globalThis.fetch = async (url) => {
@@ -201,7 +201,7 @@ test('incident finance summary distinguishes null vs 0.00 vs positive external c
 test('FAQ search, text/plain source parsing, unavailable 503 source, and unmatched chatbot guidance follow backend contract', async () => {
   const originalFetch = globalThis.fetch;
   resetPlatformApi();
-  configurePlatformApi({ getAccessToken: () => 'customer-token' });
+  applyGrant({ access_token: 'customer-token', session_id: 'test-session', user: { id: '1', role: 'CUSTOMER' } }, false);
 
   globalThis.fetch = async (url, init) => {
     const target = String(url);

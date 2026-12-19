@@ -56,6 +56,7 @@ export const ERROR_MESSAGES_BY_CODE = {
   INVALID_VEHICLE_STATE: 'Trạng thái xe hiện tại không cho phép thao tác này.',
   PICKUP_STATION_MISMATCH: 'Trạm nhận xe không khớp với trạm đã giữ chỗ.',
   WALLET_UNAVAILABLE: 'Ví đang bị đóng băng hoặc tạm khóa, chưa thể thực hiện giao dịch.',
+  TOPUP_PENDING_LIMIT_EXCEEDED: 'Bạn đã đạt giới hạn yêu cầu nạp tiền đang chờ duyệt. Vui lòng đợi nhân viên xử lý trước khi gửi thêm.',
   INSUFFICIENT_BALANCE: 'Số dư ví không đủ để thực hiện giao dịch.',
   WALLET_LIMIT_EXCEEDED: 'Số dư sau giao dịch vượt hạn mức tối đa cho phép.',
   PROMOTION_INVALID: 'Mã khuyến mãi không hợp lệ hoặc chưa đủ điều kiện áp dụng.',

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import '../../styles/map.css';
 import { Button } from '../ui/index.js';
-import { loadLeaflet } from './loadLeaflet.js';
+import { loadLeaflet } from '../../features/map/loadLeaflet.js';
 import { formatDateTimeVN } from '../../utils/format.js';
 import {
   DEFAULT_MAP_CENTER,

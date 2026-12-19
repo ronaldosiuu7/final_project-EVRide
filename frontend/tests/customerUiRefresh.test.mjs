@@ -6,13 +6,37 @@ import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
+// Node's BroadcastChannel keeps the test process alive; lib/session is
+// single-tab when it is absent.
+delete globalThis.BroadcastChannel;
+
+// lib/session persists only non-secret session metadata in localStorage;
+// provide an in-memory Web Storage implementation for the Node test runner.
+function createMemoryStorage() {
+  const map = new Map();
+  return {
+    getItem: (key) => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => map.set(key, String(value)),
+    removeItem: (key) => map.delete(key),
+    clear: () => map.clear(),
+  };
+}
+if (typeof globalThis.localStorage === 'undefined') {
+  globalThis.localStorage = createMemoryStorage();
+}
+if (typeof globalThis.sessionStorage === 'undefined') {
+  globalThis.sessionStorage = createMemoryStorage();
+}
+
 const compiled = await build({
   stdin: {
     contents: `
-      export { AuthProvider, RequireRole } from './src/integrations/authBridge.jsx';
-      export { AuthProvider as PortalAuthProvider } from './src/lib/auth.jsx';
-      export { applyGrant, clearSession } from './src/lib/api.js';
+      export { AuthProvider, isStaffOrManager } from './src/lib/auth.jsx';
+      export { applyGrant, clearSession } from './src/lib/session.js';
+      export { default as RoleGuard } from './src/lib/RoleGuard.jsx';
+      export { ThemeProvider } from './src/lib/theme.jsx';
       export { ToastProvider } from './src/components/ui/ToastProvider.jsx';
+      export { default as Tabs } from './src/components/ui/Tabs.jsx';
       export { default as AdminLayout } from './src/layouts/AdminLayout.jsx';
       export { default as Navbar } from './src/features/landing/Navbar.jsx';
       export { default as OperationalAnalyticsPage } from './src/features/analytics/OperationalAnalyticsPage.jsx';
@@ -27,26 +51,52 @@ const compiled = await build({
   write: false,
   platform: 'node',
   format: 'cjs',
-  jsx: 'automatic',
   loader: { '.css': 'empty' },
-  external: ['react', 'react/jsx-runtime', 'react-dom', 'react-router-dom'],
+  external: ['react', 'react-dom', 'react-router-dom', 'leaflet'],
+  define: {
+    'import.meta.env': '{"VITE_API_BASE_URL":"http://localhost:8000/api/v1","PROD":false,"DEV":true,"MODE":"test"}',
+  },
   logLevel: 'silent',
 });
 
 const mod = { exports: {} };
-new Function('require', 'module', 'exports', compiled.outputFiles[0].text)(
-  createRequire(import.meta.url),
+const realRequire = createRequire(import.meta.url);
+function createChainableStub() {
+  const target = function leafletStub() {};
+  const proxy = new Proxy(target, {
+    get(_target, prop) {
+      if (prop === 'then') return undefined;
+      if (prop === Symbol.toPrimitive || prop === 'valueOf') return () => 0;
+      if (prop === 'toString') return () => '';
+      return proxy;
+    },
+    apply() {
+      return proxy;
+    },
+  });
+  return proxy;
+}
+const leafletStub = createChainableStub();
+const bundleRequire = (id) => {
+  if (id.endsWith('.css')) return {};
+  return id === 'leaflet' ? { __esModule: true, default: leafletStub } : realRequire(id);
+};
+new Function('require', 'module', 'exports', 'React', compiled.outputFiles[0].text)(
+  bundleRequire,
   mod,
-  mod.exports
+  mod.exports,
+  React
 );
 
 const {
   AuthProvider,
-  RequireRole,
-  PortalAuthProvider,
+  isStaffOrManager,
   applyGrant,
   clearSession,
+  RoleGuard,
+  ThemeProvider,
   ToastProvider,
+  Tabs,
   AdminLayout,
   Navbar,
   OperationalAnalyticsPage,
@@ -58,6 +108,13 @@ const {
 const h = React.createElement;
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
+function jsonResponse(payload, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
 function extractVisibleText(node) {
   if (node == null) return '';
   if (typeof node === 'string' || typeof node === 'number') return String(node);
@@ -66,6 +123,31 @@ function extractVisibleText(node) {
 }
 
 test('AdminLayout and /admin route guard render active public map link (/map) without dead /stations link', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalDocument = globalThis.document;
+  globalThis.document = {
+    documentElement: {
+      dataset: {},
+      style: {},
+      classList: { add() {}, remove() {} },
+    },
+    querySelector: () => null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  const managerGrant = {
+    access_token: 'mgr-token',
+    session_id: 'sid-mgr',
+    user: { id: '2', name: 'Quản lý Vận hành', role: 'MANAGER' },
+  };
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith('/auth/refresh')) return jsonResponse({ data: managerGrant });
+    if (u.endsWith('/users/me')) return jsonResponse({ data: managerGrant.user });
+    return jsonResponse({ data: null });
+  };
+  applyGrant(managerGrant, false);
+
   let root;
   try {
     await act(async () => {
@@ -74,40 +156,41 @@ test('AdminLayout and /admin route guard render active public map link (/map) wi
           MemoryRouter,
           { initialEntries: ['/admin'] },
           h(
-            AuthProvider,
-            {
-              sessionManager: { getState: () => ({}) },
-              externalAuth: {
-                isAuthenticated: true,
-                isBootstrapping: false,
-                user: { id: '2', name: 'Quản lý Vận hành', role: 'MANAGER' },
-                accessToken: 'mgr-token',
-                sessionId: 'sid-mgr',
-              },
-            },
+            ThemeProvider,
+            null,
             h(
-              ToastProvider,
+              AuthProvider,
               null,
               h(
-                Routes,
+                ToastProvider,
                 null,
                 h(
-                  Route,
-                  {
-                    path: '/admin',
-                    element: h(
-                      RequireRole,
-                      { allowedRoles: ['STAFF', 'MANAGER'] },
-                      h(AdminLayout)
-                    ),
-                  },
-                  h(Route, { index: true, element: h('div', null, 'Tổng quan quản trị #16') })
+                  Routes,
+                  null,
+                  h(
+                    Route,
+                    {
+                      path: '/admin',
+                      element: h(
+                        RoleGuard,
+                        {
+                          allow: isStaffOrManager,
+                          forbiddenMessage: 'Tài khoản của bạn không có quyền truy cập khu vực quản trị.',
+                          anonymousAction: 'login',
+                          returnToPrefix: '/admin',
+                        },
+                        h(AdminLayout)
+                      ),
+                    },
+                    h(Route, { index: true, element: h('div', null, 'Tổng quan quản trị #16') })
+                  )
                 )
               )
             )
           )
         )
       );
+      await flush();
       await flush();
     });
 
@@ -126,27 +209,48 @@ test('AdminLayout and /admin route guard render active public map link (/map) wi
     );
   } finally {
     act(() => root?.unmount());
+    clearSession(false);
     resetPlatformApi();
+    globalThis.fetch = originalFetch;
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
   }
 });
 
-test('Landing Navbar routes STAFF/MANAGER account chip to /admin and CUSTOMER account chip to /app', () => {
+test('Landing Navbar routes STAFF/MANAGER account chip to /admin and CUSTOMER account chip to /app', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalDocument = globalThis.document;
+  globalThis.document = {
+    documentElement: {
+      dataset: {},
+      style: {},
+      classList: { add() {}, remove() {} },
+    },
+    querySelector: () => null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+
+  let activeGrant = {
+    access_token: 'staff-ram-token',
+    session_id: 'sid-staff-nav',
+    user: { id: '5', name: 'Nhân viên Trạm', role: 'STAFF' },
+  };
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith('/auth/refresh')) return jsonResponse({ data: activeGrant });
+    if (u.endsWith('/users/me')) return jsonResponse({ data: activeGrant.user });
+    return jsonResponse({ data: null });
+  };
+
   let root;
   try {
-    act(() => {
-      applyGrant(
-        {
-          access_token: 'staff-ram-token',
-          session_id: 'sid-staff-nav',
-          generation: 1,
-          user: { id: '5', name: 'Nhân viên Trạm', role: 'STAFF' },
-        },
-        false,
-        { skipNextRestore: true }
-      );
+    applyGrant(activeGrant, false);
+    await act(async () => {
       root = TestRenderer.create(
-        h(MemoryRouter, null, h(PortalAuthProvider, null, h(Navbar)))
+        h(MemoryRouter, null, h(ThemeProvider, null, h(AuthProvider, null, h(Navbar))))
       );
+      await flush();
     });
 
     const staffChip = root.root
@@ -154,17 +258,14 @@ test('Landing Navbar routes STAFF/MANAGER account chip to /admin and CUSTOMER ac
       .find((a) => a.props.className === 'nav-user');
     assert.equal(staffChip?.props.href, '/admin');
 
-    act(() => {
-      applyGrant(
-        {
-          access_token: 'customer-ram-token',
-          session_id: 'sid-cust-nav',
-          generation: 1,
-          user: { id: '9', name: 'Khách Hàng', role: 'CUSTOMER' },
-        },
-        false,
-        { skipNextRestore: true }
-      );
+    activeGrant = {
+      access_token: 'customer-ram-token',
+      session_id: 'sid-cust-nav',
+      user: { id: '9', name: 'Khách Hàng', role: 'CUSTOMER' },
+    };
+    await act(async () => {
+      applyGrant(activeGrant, false);
+      await flush();
     });
 
     const customerChip = root.root
@@ -174,6 +275,10 @@ test('Landing Navbar routes STAFF/MANAGER account chip to /admin and CUSTOMER ac
   } finally {
     act(() => root?.unmount());
     clearSession(false);
+    resetPlatformApi();
+    globalThis.fetch = originalFetch;
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
   }
 });
 
@@ -186,20 +291,7 @@ test('LoginPage and RegisterPage render split desktop shell with linked labels a
         h(
           MemoryRouter,
           { initialEntries: ['/login'] },
-          h(
-            AuthProvider,
-            {
-              sessionManager: { getState: () => ({}) },
-              externalAuth: {
-                isAuthenticated: false,
-                isBootstrapping: false,
-                user: null,
-                accessToken: null,
-                sessionId: null,
-              },
-            },
-            h(LoginPage)
-          )
+          h(AuthProvider, null, h(LoginPage))
         )
       );
 
@@ -207,20 +299,7 @@ test('LoginPage and RegisterPage render split desktop shell with linked labels a
         h(
           MemoryRouter,
           { initialEntries: ['/register'] },
-          h(
-            AuthProvider,
-            {
-              sessionManager: { getState: () => ({}) },
-              externalAuth: {
-                isAuthenticated: false,
-                isBootstrapping: false,
-                user: null,
-                accessToken: null,
-                sessionId: null,
-              },
-            },
-            h(ToastProvider, null, h(RegisterPage))
-          )
+          h(AuthProvider, null, h(ToastProvider, null, h(RegisterPage)))
         )
       );
       await flush();
@@ -246,14 +325,26 @@ test('LoginPage and RegisterPage render split desktop shell with linked labels a
   } finally {
     act(() => loginRoot?.unmount());
     act(() => regRoot?.unmount());
+    clearSession(false);
     resetPlatformApi();
   }
 });
 
-test('OperationalAnalyticsPage shows honest unconnected status without mock/fixture strings', async () => {
+test('Tabs renders items prop and OperationalAnalyticsPage shows honest unconnected status without mock/fixture strings', async () => {
+  let tabsRoot;
   let opsRoot;
   try {
     await act(async () => {
+      tabsRoot = TestRenderer.create(
+        h(Tabs, {
+          items: [
+            { key: 'one', label: 'Một' },
+            { key: 'two', label: 'Hai' },
+          ],
+          activeKey: 'one',
+          onChange: () => {},
+        })
+      );
       opsRoot = TestRenderer.create(
         h(
           MemoryRouter,
@@ -264,10 +355,16 @@ test('OperationalAnalyticsPage shows honest unconnected status without mock/fixt
       await flush();
     });
 
+    const tabs = tabsRoot.root.findAllByProps({ role: 'tab' });
+    assert.equal(tabs.length, 2, 'Tabs must render items prop tabs');
+
     const opsText = extractVisibleText(opsRoot.toJSON());
     assert.match(opsText, /Chưa kết nối dữ liệu trực tiếp/);
     assert.doesNotMatch(opsText, /Q3|Q5|Q8|RANK|as_of_date|OBSERVED_|demo|mock|fixture/i);
   } finally {
+    act(() => tabsRoot?.unmount());
     act(() => opsRoot?.unmount());
+    clearSession(false);
+    resetPlatformApi();
   }
 });

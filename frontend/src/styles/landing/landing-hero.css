@@ -1,0 +1,101 @@
+/* ---------- Hero ---------- */
+/* Full-bleed pixel backdrop with left-aligned copy over the open sky;
+   the solar EV station sits right and stays unobstructed. */
+.landing .hero {
+  position: relative; isolation: isolate;
+  /* Full-viewport hero at every browser zoom (like the Cofounder reference):
+     an 860px cap left the pale next section visible inside the first screen
+     whenever the CSS viewport grew taller than the cap (zoom-out ≤67%…). */
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex; align-items: center;
+  padding: 148px 0 96px; overflow: hidden;
+  background: var(--hero-sky);
+}
+.landing .hero-bg { position: absolute; inset: 0; z-index: -2; }
+.landing .hero-bg-photo { height: 100%; }
+.landing .hero-bg-photo img { width: 100%; height: 100%; object-fit: cover; object-position: 62% center; }
+/* Directional scrim: darkens only the left/top copy zone so white type
+   clears 4.5:1 over sky and meadow without dimming the station on the right. */
+.landing .hero-scrim {
+  position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: var(--hero-scrim);
+}
+.landing .hero-sentinel { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; }
+.landing .hero-inner { position: relative; z-index: 1; }
+.landing .hero-copy { max-width: 560px; }
+.landing .hero-title {
+  color: #FFFFFF;
+  text-shadow: 0 2px 18px rgba(8, 28, 48, .22);
+  font-size: clamp(2.6rem, 5.2vw, 4.5rem);
+  font-weight: 800;
+  letter-spacing: -.05em;
+  line-height: 1.05;
+}
+.landing .hero-title em { font-style: normal; color: #D9FF7A; }
+.landing .hero-subtitle {
+  margin-top: 24px; font-size: clamp(1.05rem, 1.6vw, 1.25rem);
+  color: #F1F7FC; max-width: 48ch;
+  text-shadow: 0 1px 10px rgba(8, 28, 48, .18);
+}
+.landing .hero-actions { margin-top: 36px; display: flex; flex-wrap: wrap; gap: 12px; }
+.landing .hero-actions .btn { border-radius: 999px; min-height: 52px; padding: 12px 26px; }
+.landing .hero-actions .btn-primary {
+  background: var(--brand-lime); border-color: var(--brand-lime); color: var(--accent-on-accent);
+  box-shadow: 0 10px 30px rgba(8, 26, 46, .28);
+}
+.landing .hero-actions .btn-outline {
+  background: rgba(255, 255, 255, .16); color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, .34);
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+}
+.landing .hero-eyebrow {
+  display: inline-flex; align-items: center; gap: 8px;
+  margin: 0 0 20px; padding: 7px 13px;
+  border: 1px solid rgba(255, 255, 255, .28); border-radius: 999px;
+  background: rgba(255, 255, 255, .16); color: #FFFFFF;
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  font-size: .72rem; font-weight: 700; letter-spacing: .13em; line-height: 1.2;
+  text-transform: uppercase; white-space: nowrap;
+}
+.landing .hero-eyebrow::before { content: ''; flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: #D9FF7A; }
+/* Masked title lines: padding expands the clip window for Vietnamese diacritics,
+   negative margins cancel it so line spacing stays at the title's 1.05 line-height. */
+.hero-title-mask { display: block; overflow: hidden; padding: .1em 0 .14em; margin: -.1em 0 -.14em; }
+.hero-title-rise { display: block; }
+/* Text-loop stage (Motion Primitives TextLoop pattern): fixed mask window,
+   phrases absolutely stacked so the outgoing one can exit while the next
+   enters. The 1.45em line box gives stacked Vietnamese diacritics headroom;
+   negative margins keep the layout advance at the title's 1.05 line-height. */
+.hero-rotator-mask { height: 1.45em; padding: 0; margin: -.2em 0; }
+.hero-loop-stage { position: relative; display: block; height: 1.45em; }
+.hero-loop-item { position: absolute; inset: 0; height: 1.45em; line-height: 1.45; white-space: nowrap; }
+.cta-roll { display: inline-block; height: 1.6em; overflow: hidden; line-height: 1.6; vertical-align: middle; }
+.cta-roll-track { display: flex; flex-direction: column; transition: transform 280ms var(--ease-out); }
+.cta-layer { display: block; height: 1.6em; line-height: 1.6; white-space: nowrap; }
+/* Backdrop image replaces the old framed .hero-visual column. */
+
+/* Hero entrance — staggered reveal, only transform/opacity. Never on .site-header. */
+@keyframes heroRise { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: none; } }
+@keyframes heroNavIn { from { transform: translateY(-8px); } to { transform: none; } }
+@keyframes heroImageSettle { from { transform: scale(1.08); } to { transform: none; } }
+@keyframes heroMaskRise { from { transform: translate3d(0, 115%, 0); } to { transform: translate3d(0, 0, 0); } }
+@keyframes heroSubtitleIn { from { opacity: 0; transform: translate3d(0, 10px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes heroLoopEnter { from { opacity: 0; transform: translate3d(0, 20px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+.landing .nav-inner { animation: heroNavIn 420ms var(--ease-out) both; }
+.landing .hero-title-rise--line1 { animation: heroMaskRise 640ms var(--ease-out) 80ms both; }
+.landing .hero-title-rise--line2 { animation: heroMaskRise 640ms var(--ease-out) 160ms both; }
+.landing .hero-loop-enter { animation: heroLoopEnter 300ms var(--ease-out) both; }
+.landing .hero-subtitle { animation: heroSubtitleIn 560ms var(--ease-out) 200ms both; }
+.landing .hero-actions { animation: heroRise 600ms var(--ease-out) 310ms both; }
+.landing .cta-arrow { transition: transform 220ms var(--ease-out); }
+.landing .hero-bg-photo img { animation: heroImageSettle 900ms cubic-bezier(.22, 1, .36, 1) 140ms both; }
+@media (hover: hover) and (pointer: fine) {
+  .landing .btn-primary:hover .cta-arrow { transform: translateX(4px); }
+  .landing .btn-primary:hover .cta-roll-track,
+  .landing .btn-outline:hover .cta-roll-track { transform: translate3d(0, -1.6em, 0); }
+}
+.landing .btn-primary:focus-visible .cta-roll-track,
+.landing .btn-outline:focus-visible .cta-roll-track { transform: translate3d(0, -1.6em, 0); }

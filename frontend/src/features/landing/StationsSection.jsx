@@ -1,74 +1,110 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useAsync } from '../../lib/useAsync.js';
 import { Icon } from '../../lib/icons.jsx';
-import { photoForStation } from './photos.js';
-import { EmptyState, ErrorState, Photo, SectionHeading, Skeleton, StatusBadge } from './ui.jsx';
-import { ExpandToggle, useExpandableList } from './expandable.jsx';
+import { fetchStationPage, photoForStation, STATION_FALLBACK_PHOTO } from '../catalog/stationCatalog.js';
+import { formatStationOperatingHours, Photo, StationSpacesBadge, StationVehicleBadge } from '../../lib/primitives.jsx';
+import { CatalogSection } from './ui.jsx';
+import { cardPointerFx } from '../../lib/pointerFx.js';
+import Marquee from './Marquee.jsx';
 
-export default function StationsSection({ state, onOpen, onRetry, total }) {
-  const list = useExpandableList(state.data, 'stations-grid');
+function StationCard({ station, onOpen, isClone = false }) {
   return (
-    <section className="section" aria-label="Trạm xe gần bạn" ref={list.sectionRef}>
-      <div className="container">
-        <SectionHeading
-          id="stations"
-          title="Trạm xe gần bạn"
-          description="Chọn điểm xuất phát hoặc điểm trả xe — thông tin sức chứa, giờ mở cửa và số xe sẵn sàng được cập nhật trực tiếp từ hệ thống."
-          action={(
-            <div className="section-actions-row">
-              {total ? <span className="badge badge-neutral">{total} trạm tìm thấy</span> : null}
-              <Link className="btn btn-outline btn-sm" to="/map"><Icon name="pin" size={16} /> Xem trên bản đồ tương tác</Link>
-            </div>
-          )}
-        />
-        <div className="grid-cards" id="stations-grid">
-          {state.loading && <Skeleton count={3} />}
-          {state.error && <ErrorState error={state.error} onRetry={onRetry} />}
-          {!state.loading && !state.error && state.data.length === 0 && (
-            <EmptyState title="Không tìm thấy trạm phù hợp" text="Thử bỏ bớt bộ lọc hoặc đổi từ khóa tìm kiếm." />
-          )}
-          {list.visibleItems.map((station, index) => (
-            <article
-              className={`card ${list.extraItemClass(index)}`}
-              key={station.id}
-              {...list.itemReveal(index)}
-              style={list.itemStyle(index, { '--reveal-delay': `${Math.min(index, 6) * 55}ms` })}
-            >
-              <div className="card-media">
-                <Photo src={photoForStation(station)} alt="" />
-                <div className="card-badges">
-                  <StatusBadge tone={station.available_vehicle_count > 0 ? 'success' : 'warning'}>
-                    {station.available_vehicle_count > 0 ? `Còn ${station.available_vehicle_count} xe` : 'Tạm hết xe'}
-                  </StatusBadge>
-                  {station.available_spaces > 0 && <StatusBadge tone="accent">Có chỗ trả</StatusBadge>}
-                </div>
-                <span className="card-overlay-text"><Icon name="pin" size={15} /> {station.address}</span>
-              </div>
-              <div className="card-body">
-                <h3 className="card-title">{station.name}</h3>
-                <div className="card-meta-row">
-                  <span><Icon name="bike" size={15} /> {station.capacity ?? '—'} chỗ</span>
-                  <span><Icon name="clock" size={15} /> {station.opens_at && station.closes_at ? `${station.opens_at.slice(0, 5)}–${station.closes_at.slice(0, 5)}` : '24/7'}</span>
-                </div>
-                <div className="card-footer">
-                  <span className="card-price"><strong>{station.rentable_vehicles ?? '—'} xe thuê được</strong><small>{station.available_spaces ?? '—'} chỗ trả trống</small></span>
-                  <button className="btn btn-outline btn-sm" type="button" onClick={() => onOpen(station.id)}>
-                    Xem chi tiết <Icon name="chevronRight" size={16} />
-                  </button>
-                </div>
-              </div>
-            </article>
-          ))}
+    <article className="card stations-marquee-card" {...cardPointerFx}>
+      <div className="card-media">
+        <Photo src={photoForStation(station)} fallbackSrc={STATION_FALLBACK_PHOTO} alt="" />
+        <div className="card-badges">
+          <StationVehicleBadge station={station} />
+          <StationSpacesBadge station={station} />
         </div>
-        <ExpandToggle
-          show={list.showMore}
-          expanded={list.ariaExpanded}
-          labelExpanded={list.expanded || list.isCollapsing}
-          gridId={list.gridId}
-          buttonRef={list.buttonRef}
-          onClick={list.toggle}
-        />
+        <span className="card-overlay-text"><Icon name="pin" size={15} /> {station.address}</span>
       </div>
-    </section>
+      <div className="card-body">
+        <h3 className="card-title">{station.name}</h3>
+        <div className="card-meta-row">
+          <span><Icon name="bike" size={15} /> {station.capacity ?? '—'} chỗ</span>
+          <span><Icon name="clock" size={15} /> {formatStationOperatingHours(station)}</span>
+          <span>{station.rentable_vehicles ?? '—'} xe thuê được</span>
+        </div>
+        <div className="card-footer">
+          <span className="card-price"><small>{station.available_spaces ?? '—'} chỗ trống</small></span>
+          <button
+            className="btn btn-outline btn-sm"
+            type="button"
+            tabIndex={isClone ? -1 : undefined}
+            onClick={() => onOpen(station.id)}
+          >
+            Xem chi tiết <Icon name="chevronRight" size={16} />
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+export default function StationsSection({ query, onOpen, onRetry, total }) {
+  return (
+    <CatalogSection
+      className="section stations-section" label="Trạm xe gần bạn"
+      id="stations" title="Trạm xe gần bạn"
+      description="Chọn điểm xuất phát hoặc điểm trả xe. Số xe thuê được và chỗ trả trống lấy theo thời điểm bạn mở trang."
+      action={(
+        <div className="section-actions-row">
+          {total ? <span className="badge badge-neutral">{total} trạm tìm thấy</span> : null}
+          <Link className="btn btn-outline btn-sm" to="/map"><Icon name="pin" size={16} /> Xem trên bản đồ tương tác</Link>
+        </div>
+      )}
+      query={query} onRetry={onRetry}
+      emptyTitle="Không tìm thấy trạm phù hợp" emptyText="Thử bỏ bớt bộ lọc hoặc đổi từ khóa tìm kiếm."
+    >
+      {(stations) => (
+        <Marquee
+          items={stations}
+          viewportClassName="stations-marquee"
+          trackClassName="stations-marquee-track"
+          groupClassName="stations-marquee-group"
+          cardSelector=".stations-marquee-card"
+          renderCard={(station, isClone) => (
+            <StationCard station={station} onOpen={onOpen} isClone={isClone} />
+          )}
+        />
+      )}
+    </CatalogSection>
+  );
+}
+
+// Station finder + list: owns the query state (seeded from ?q= and driven
+// by the navbar search through LandingPage prop state — no window event
+// bus), its URL sync, and the paged station query. The old
+// available/return URL booleans had no UI left that set them, so the
+// plumbing (and the params) are deleted rather than kept as dead filters.
+export function StationsExplorer({ onOpenStation, search = { q: '', nonce: 0 } }) {
+  const [q, setQ] = useState(() => new URLSearchParams(window.location.search).get('q') || '');
+
+  useEffect(() => {
+    if (search.nonce === 0) return;
+    setQ(search.q);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- nonce triggers explicit reset even when search.q stays ''
+  }, [search.nonce]);
+
+  useEffect(() => {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    const search = params.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`);
+  }, [q]);
+
+  const stationsQuery = useAsync(
+    ({ signal }) => fetchStationPage({ q, signal }),
+    [q],
+  );
+
+  return (
+    <StationsSection
+      query={stationsQuery}
+      total={stationsQuery.meta?.total}
+      onOpen={onOpenStation}
+      onRetry={() => stationsQuery.reload()}
+    />
   );
 }

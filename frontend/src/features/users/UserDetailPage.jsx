@@ -12,7 +12,7 @@ import {
   useToast,
 } from '../../components/ui';
 import useApiQuery from '../../hooks/useApiQuery';
-import { useAuth } from '../../integrations/authBridge';
+import { useAuth } from '../../lib/auth.jsx';
 import {
   getUser,
   getUserWallet,
@@ -33,8 +33,8 @@ const WALLET_TX_TYPE_OPTIONS = Object.keys(STATUS_CONFIG.walletTransactionType).
 export default function UserDetailPage() {
   const { userId } = useParams();
   const toast = useToast();
-  const { hasRole } = useAuth();
-  const isManager = hasRole('MANAGER');
+  const { user } = useAuth();
+  const isManager = user?.role === 'MANAGER';
 
   const [editing, setEditing] = useState(false);
   const [nextWalletStatus, setNextWalletStatus] = useState('');

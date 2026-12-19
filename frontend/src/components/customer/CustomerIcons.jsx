@@ -59,18 +59,6 @@ export function SearchIcon(props) {
   );
 }
 
-export function ScooterIcon(props) {
-  return (
-    <SvgBase {...props}>
-      <circle cx="6.5" cy="17.5" r="2.5" />
-      <circle cx="17.5" cy="17.5" r="2.5" />
-      <path d="M9 17.5h5l2-7.5h-2.5" />
-      <path d="M15.5 6.5h2.5l1.5 6" />
-      <path d="M6.5 15c0-2.5 2-4 5-4h1.5" />
-    </SvgBase>
-  );
-}
-
 export function UserIcon(props) {
   return (
     <SvgBase {...props}>
@@ -163,15 +151,6 @@ export function ArrowRightIcon(props) {
   );
 }
 
-export function ArrowLeftIcon(props) {
-  return (
-    <SvgBase {...props}>
-      <path d="M19 12H5" />
-      <path d="M11 6l-6 6 6 6" />
-    </SvgBase>
-  );
-}
-
 export function BatteryIcon(props) {
   return (
     <SvgBase {...props}>
@@ -182,30 +161,11 @@ export function BatteryIcon(props) {
   );
 }
 
-export function CompassIcon(props) {
-  return (
-    <SvgBase {...props}>
-      <circle cx="12" cy="12" r="9" />
-      <polygon points="15.5 8.5 13.4 13.4 8.5 15.5 10.6 10.6 15.5 8.5" />
-    </SvgBase>
-  );
-}
-
 export function ShieldCheckIcon(props) {
   return (
     <SvgBase {...props}>
       <path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3Z" />
       <path d="M9.5 12l1.8 1.8 3.6-3.8" />
-    </SvgBase>
-  );
-}
-
-export function InfoIcon(props) {
-  return (
-    <SvgBase {...props}>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 16v-4" />
-      <path d="M12 8h.01" />
     </SvgBase>
   );
 }
@@ -228,20 +188,4 @@ export function WalletIcon(props) {
   );
 }
 
-export function TagIcon(props) {
-  return (
-    <SvgBase {...props}>
-      <path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V4h9l8.6 8.6a1.1 1.1 0 0 1 0 1.6Z" />
-      <circle cx="8" cy="8.5" r="1.2" />
-    </SvgBase>
-  );
-}
 
-export function ReceiptIcon(props) {
-  return (
-    <SvgBase {...props}>
-      <path d="M5 3v18l2.5-1.5L10 21l2-1.5L14 21l2.5-1.5L19 21V3H5Z" />
-      <path d="M9 8h6M9 12h6M9 16h4" />
-    </SvgBase>
-  );
-}

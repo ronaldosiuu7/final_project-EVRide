@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
 import { Button, ConfirmDialog, Modal, SelectField, TextField, useToast } from '../../components/ui';
-import { useAuth } from '../../integrations/authBridge';
+import { useAuth } from '../../lib/auth.jsx';
+import { captureIdentity, isSameIdentity } from '../../lib/api.js';
 import { updateUser } from '../../services/accountsApi';
 import { getApiErrorMessage } from '../../utils/errorMessages';
 import { mapApiFieldErrors } from '../../utils/validation';
 
 export default function UserEditModal({ user, onClose, onSuccess }) {
   const toast = useToast();
-  const { user: currentUser, logout, updateSessionUser } = useAuth();
+  const { user: currentUser, signOut, setUser } = useAuth();
   const isCustomer = user.role === 'CUSTOMER';
 
   const [name, setName] = useState(user.name || '');
@@ -33,24 +34,30 @@ export default function UserEditModal({ user, onClose, onSuccess }) {
   };
 
   const executeUpdate = async (payload) => {
+    const identity = captureIdentity();
     setSubmitting(true);
     setFieldErrors({});
     setFormError('');
     try {
       const res = await updateUser(user.id, payload);
+      if (!isSameIdentity(identity)) { setFormError('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.'); return; }
       toast.success(`Đã cập nhật tài khoản #${user.id}.`);
       const isSelf = String(currentUser?.id) === String(user.id);
       if (isSelf && payload.status && payload.status !== 'ACTIVE') {
-        await logout();
+        await signOut();
         return;
       }
       if (isSelf && res?.data) {
-        updateSessionUser?.(res.data);
+        setUser?.(res.data);
       }
       onSuccess(res.data);
     } catch (err) {
-      setFieldErrors(mapApiFieldErrors(err));
-      setFormError(getApiErrorMessage(err));
+      if (!isSameIdentity(identity)) {
+        setFormError('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.');
+      } else {
+        setFieldErrors(mapApiFieldErrors(err));
+        setFormError(getApiErrorMessage(err));
+      }
     } finally {
       setSubmitting(false);
     }
