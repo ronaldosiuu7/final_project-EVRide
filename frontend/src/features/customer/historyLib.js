@@ -47,19 +47,22 @@ export function buildMonthOptions(now = new Date()) {
   return options;
 }
 
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+
 export function monthRange(value) {
   if (!value || value === 'all') return {};
   const [year, month] = value.split('-').map(Number);
   return {
-    created_from: new Date(Date.UTC(year, month - 1, 1)).toISOString(),
-    created_to: new Date(Date.UTC(year, month, 1)).toISOString(),
+    created_from: new Date(Date.UTC(year, month - 1, 1) - VN_OFFSET_MS).toISOString(),
+    created_to: new Date(Date.UTC(year, month, 1) - VN_OFFSET_MS).toISOString(),
   };
 }
 
 export function isInMonth(value, monthValue) {
   const date = new Date(value || '');
   if (Number.isNaN(date.getTime())) return false;
-  return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}` === monthValue;
+  const vnDate = new Date(date.getTime() + VN_OFFSET_MS);
+  return `${vnDate.getUTCFullYear()}-${pad2(vnDate.getUTCMonth() + 1)}` === monthValue;
 }
 
 export function csvCell(value) {

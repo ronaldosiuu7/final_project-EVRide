@@ -1,57 +1,105 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { EmptyState, StatusBadge, Tabs } from '../../components/ui';
+import {
+  DataTable,
+  DateRangeFilter,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  StatusBadge,
+} from '../../components/ui';
+import useApiQuery from '../../hooks/useApiQuery';
+import { getOperationsReport } from '../../services/analyticsApi';
+import { formatDateTimeVN } from '../../utils/format';
+import PeakHoursChart from './PeakHoursChart';
 
-const MODULE_INFO = {
-  utilization: {
-    title: 'Mức sử dụng trạm & Giờ cao điểm',
-    description:
-      'Bản đồ nhiệt lượt thuê theo từng trạm trong 24 giờ và thống kê thời gian xe chờ trung bình tại trạm sẽ tự động hiển thị ngay khi nguồn dữ liệu phân tích trực tiếp được kết nối.',
-    nextSteps: [
-      'Theo dõi số chỗ trống và số xe sẵn sàng hiện tại của từng trạm trong mục Trạm xe máy điện.',
-      'Xem tổng hợp doanh thu và số chuyến thực tế theo tháng trong mục Báo cáo doanh thu.',
-    ],
-  },
-  routes: {
-    title: 'Tuyến di chuyển phổ biến theo tháng',
-    description:
-      'Bảng xếp hạng các cặp trạm nhận – trả xe được sử dụng nhiều nhất mỗi tháng hiện đang chờ kết nối nguồn dữ liệu thống kê trực tiếp từ hệ thống.',
-    nextSteps: [
-      'Tra cứu trạm nhận và trạm trả thực tế của từng chuyến trong mục Lượt giữ & chuyến thuê.',
-      'Kiểm tra các trạm sắp đầy chỗ đỗ trên màn hình Tổng quan vận hành để điều chuyển xe kịp thời.',
-    ],
-  },
-  inactive: {
-    title: 'Nhóm khách hàng chưa phát sinh chuyến gần đây',
-    description:
-      'Danh sách khách hàng đang hoạt động có số dư ví nhưng chưa phát sinh chuyến đi trong 14–90 ngày hiện chưa kết nối dữ liệu tổng hợp trực tiếp.',
-    nextSteps: [
-      'Tra cứu tài khoản khách hàng và kiểm tra lịch sử chuyến thuê trong mục Tài khoản.',
-      'Theo dõi kết quả doanh thu thực tế theo kỳ trong mục Báo cáo doanh thu.',
-    ],
-  },
-  overview: {
-    title: 'Chỉ số tổng quan mở rộng theo kỳ',
-    description:
-      'Các chỉ số tổng hợp nâng cao (thời lượng chuyến trung bình, số khách duy nhất theo kỳ) hiện đang chờ kết nối nguồn dữ liệu trực tiếp để đảm bảo tính chính xác tuyệt đối.',
-    nextSteps: [
-      'Sử dụng màn hình Tổng quan vận hành để theo dõi đội xe, trạm, kiểm tra 24 giờ và tổng hợp tài chính hiện tại.',
-      'Mở Báo cáo doanh thu để xem số liệu doanh thu và chi tiết từng hóa đơn đã quyết toán.',
-    ],
-  },
-};
+function getCurrentMonthRangeVN() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  const today = `${map.year}-${map.month}-${map.day}`;
+  const firstDay = `${map.year}-${map.month}-01`;
+  return { from_date: firstDay, to_date: today };
+}
 
 export default function OperationalAnalyticsPage() {
-  const [activeTab, setActiveTab] = useState('utilization');
-  const current = MODULE_INFO[activeTab] || MODULE_INFO.utilization;
+  const [range, setRange] = useState(getCurrentMonthRangeVN);
+
+  const opsQuery = useApiQuery(
+    ({ signal }) => getOperationsReport(range, { signal }),
+    [range.from_date, range.to_date]
+  );
+
+  const report = opsQuery.data;
+  const summary = report?.summary;
+  const current = report?.current;
+  const stations = report?.stations || [];
+  const peakHours = report?.peak_hours || [];
+  const topRoutes = report?.top_routes || [];
+
+  const stationColumns = [
+    {
+      key: 'station_name',
+      header: 'Trạm xe',
+      render: (s) => (
+        <Link to={`/admin/stations`}>{s.station_name}</Link>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Trạng thái',
+      render: (s) => <StatusBadge domain="stationStatus" value={s.status} />,
+    },
+    { key: 'capacity', header: 'Sức chứa', align: 'right' },
+    {
+      key: 'vehicles_present',
+      header: 'Xe tại trạm',
+      align: 'right',
+      render: (s) => (
+        <span>
+          <strong>{s.vehicles_present}</strong> <span className="muted">(Sẵn sàng: {s.available_vehicles})</span>
+        </span>
+      ),
+    },
+    {
+      key: 'occupancy_percent',
+      header: 'Tỷ lệ lấp đầy',
+      align: 'right',
+      render: (s) => `${s.occupancy_percent}%`,
+    },
+    { key: 'pickups', header: 'Lượt nhận xe', align: 'right' },
+    { key: 'returns', header: 'Lượt trả xe', align: 'right' },
+  ];
+
+  const routeColumns = [
+    {
+      key: '_rank',
+      header: 'Hạng',
+      render: (r) => `#${r._rank}`,
+    },
+    { key: 'pickup_station_name', header: 'Trạm nhận xe' },
+    { key: 'return_station_name', header: 'Trạm trả xe' },
+    {
+      key: 'rental_count',
+      header: 'Số chuyến hoàn tất',
+      align: 'right',
+      render: (r) => <strong>{r.rental_count}</strong>,
+    },
+  ];
+
+  const totalHoursRentals = peakHours.reduce((acc, row) => acc + Number(row.rental_count || 0), 0);
 
   return (
     <div className="stack-lg">
       <div className="page-header">
         <div>
-          <h2>Phân tích vận hành mở rộng</h2>
+          <h2>Phân tích vận hành</h2>
           <p className="muted">
-            Khu vực chuyên sâu dành cho biểu đồ giờ cao điểm, tuyến phổ biến, thời gian xe chờ tại trạm và phân nhóm khách hàng.
+            Thống kê trực tiếp từ cơ sở dữ liệu về lượt thuê, công suất trạm, khung giờ cao điểm, tuyến phổ biến và tình trạng đội xe.
           </p>
         </div>
         <div className="page-header-actions">
@@ -64,54 +112,161 @@ export default function OperationalAnalyticsPage() {
         </div>
       </div>
 
-      <div className="alert alert-info" role="status">
-        <strong>Trạng thái dữ liệu:</strong> Các báo cáo phân tích mở rộng dưới đây hiện chưa được kết nối nguồn dữ liệu trực tiếp nên hệ thống không hiển thị số liệu ước lượng. Để theo dõi số liệu vận hành và tài chính thực tế, vui lòng sử dụng{' '}
-        <Link to="/admin/reports">Báo cáo doanh thu</Link> hoặc{' '}
-        <Link to="/admin">Tổng quan vận hành</Link>.
-      </div>
+      <DateRangeFilter label="Khoảng ngày phân tích" value={range} onChange={setRange} />
 
-      <Tabs
-        activeKey={activeTab}
-        onChange={setActiveTab}
-        ariaLabel="Danh mục phân tích vận hành mở rộng"
-        tabs={[
-          { key: 'utilization', label: 'Mức sử dụng trạm' },
-          { key: 'routes', label: 'Tuyến phổ biến' },
-          { key: 'inactive', label: 'Khách lâu không đi' },
-          { key: 'overview', label: 'Chỉ số tổng quan mở rộng' },
-        ]}
-      />
-
-      <div className="card stack-md">
-        <div className="card-header">
-          <h3>{current.title}</h3>
-          <StatusBadge label="Chưa kết nối dữ liệu trực tiếp" tone="neutral" />
-        </div>
-
+      {opsQuery.loading ? (
+        <LoadingState message="Đang tổng hợp dữ liệu vận hành..." />
+      ) : opsQuery.error ? (
+        <ErrorState error={opsQuery.error} onRetry={opsQuery.reload} />
+      ) : !report ? (
         <EmptyState
-          title="Chưa có dữ liệu phân tích trực tiếp cho mục này"
-          hint={current.description}
-          action={
-            <div className="row-wrap" style={{ justifyContent: 'center' }}>
-              <Link to="/admin/reports" className="btn btn-primary btn-sm">
-                Mở Báo cáo doanh thu
-              </Link>
-              <Link to="/admin/stations" className="btn btn-sm">
-                Xem tình trạng trạm
-              </Link>
-            </div>
-          }
+          title="Chưa có dữ liệu báo cáo vận hành"
+          hint="Thử chọn khoảng ngày khác hoặc xóa bộ lọc ngày để xem toàn bộ dữ liệu."
         />
+      ) : (
+        <div className="stack-lg">
+          <div>
+            <div className="page-header">
+              <h3 className="section-title">1. Chỉ số vận hành trong kỳ &amp; hiện tại</h3>
+              {report.generated_at && (
+                <span className="muted">Cập nhật lúc {formatDateTimeVN(report.generated_at)}</span>
+              )}
+            </div>
+            <div className="stats-grid">
+              <div className="stat-card">
+                <h4>Lượt thuê trong kỳ</h4>
+                <p>{summary?.trip_count ?? 0}</p>
+                <small>Hoàn tất: {summary?.completed_trip_count ?? 0} chuyến</small>
+              </div>
+              <div className="stat-card">
+                <h4>Thời lượng chuyến trung bình</h4>
+                <p>
+                  {summary?.average_trip_minutes !== null && summary?.average_trip_minutes !== undefined
+                    ? `${summary.average_trip_minutes} phút`
+                    : '—'}
+                </p>
+                <small>Tính trên chuyến hoàn tất trong kỳ</small>
+              </div>
+              <div className="stat-card">
+                <h4>Khách hàng tham gia</h4>
+                <p>{summary?.customer_count ?? 0}</p>
+                <small>
+                  Hủy: {summary?.cancelled_count ?? 0} · Hết hạn giữ: {summary?.expired_count ?? 0}
+                </small>
+              </div>
+              <div className="stat-card">
+                <h4>Chuyến đang diễn ra (hiện tại)</h4>
+                <p>
+                  {(current?.active_rentals?.in_rent ?? 0) +
+                    (current?.active_rentals?.return_pending ?? 0) +
+                    (current?.active_rentals?.reserved ?? 0)}
+                </p>
+                <small>
+                  Đang thuê: {current?.active_rentals?.in_rent ?? 0} · Chờ quyết toán:{' '}
+                  {current?.active_rentals?.return_pending ?? 0} · Giữ chỗ:{' '}
+                  {current?.active_rentals?.reserved ?? 0}
+                </small>
+              </div>
+              <div className="stat-card">
+                <h4>Kiểm tra 24h &amp; cảnh báo mở</h4>
+                <p>{current?.check_ins_due ?? 0}</p>
+                <small>
+                  Sự cố mở: {current?.open_incidents ?? 0} · Bảo trì mở: {current?.open_maintenance ?? 0}
+                </small>
+              </div>
+              <div className="stat-card">
+                <h4>Pin đội xe (hiện tại)</h4>
+                <p>
+                  {current?.average_battery_percent !== null && current?.average_battery_percent !== undefined
+                    ? `${current.average_battery_percent}%`
+                    : '—'}
+                </p>
+                <small>
+                  Tổng xe: {current?.vehicle_count ?? 0} · Pin dưới 20% (sẵn sàng): {current?.low_battery_count ?? 0}
+                </small>
+              </div>
+            </div>
+          </div>
 
-        <div className="stack-sm">
-          <strong>Gợi ý thao tác hiện tại:</strong>
-          <ul className="checklist">
-            {current.nextSteps.map((step, idx) => (
-              <li key={idx}>• {step}</li>
-            ))}
-          </ul>
+          <div className="grid-2">
+            <div className="card stack-md">
+              <h3>2. Phân bổ trạng thái đội xe (hiện tại)</h3>
+              <div className="row-wrap" style={{ gap: '12px' }}>
+                {(current?.vehicles_by_status || []).map((item) => (
+                  <div key={item.status} className="row-wrap" style={{ gap: '6px' }}>
+                    <StatusBadge domain="vehicleStatus" value={item.status} />
+                    <strong>{item.count}</strong>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="card stack-md">
+              <h3>3. Bảo trì, sự cố &amp; hỗ trợ trong kỳ</h3>
+              <dl className="detail-grid">
+                <div className="detail-item">
+                  <dt>Phiếu bảo trì</dt>
+                  <dd>
+                    Mở mới: <strong>{report.maintenance?.opened ?? 0}</strong> · Hoàn tất:{' '}
+                    <strong>{report.maintenance?.completed ?? 0}</strong> · Đã hủy:{' '}
+                    <strong>{report.maintenance?.cancelled ?? 0}</strong>
+                  </dd>
+                </div>
+                <div className="detail-item">
+                  <dt>Hồ sơ sự cố</dt>
+                  <dd>
+                    Tiếp nhận: <strong>{report.incidents?.reported ?? 0}</strong> · Xác nhận:{' '}
+                    <strong>{report.incidents?.confirmed ?? 0}</strong> · Bác bỏ:{' '}
+                    <strong>{report.incidents?.dismissed ?? 0}</strong>
+                  </dd>
+                </div>
+                <div className="detail-item">
+                  <dt>Yêu cầu hỗ trợ</dt>
+                  <dd>
+                    Tạo mới: <strong>{report.tickets?.created ?? 0}</strong> · Đã xử lý:{' '}
+                    <strong>{report.tickets?.resolved ?? 0}</strong> · Đang mở:{' '}
+                    <strong>{current?.open_tickets ?? 0}</strong>
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+
+          <div className="stack-md">
+            <h3 className="section-title">4. Hiệu suất theo trạm</h3>
+            <DataTable
+              columns={stationColumns}
+              rows={stations}
+              rowKey="station_id"
+              emptyTitle="Chưa có dữ liệu trạm"
+              emptyHint="Các trạm sẽ hiển thị tại đây khi có dữ liệu trong hệ thống."
+            />
+          </div>
+
+          <div className="stack-md">
+            <h3 className="section-title">5. Khung giờ cao điểm</h3>
+            {totalHoursRentals === 0 ? (
+              <EmptyState
+                title="Chưa có lượt bắt đầu thuê trong khoảng ngày này"
+                hint="Thử chọn 'Xóa lọc' để xem phân bổ khung giờ trên toàn bộ lịch sử."
+              />
+            ) : (
+              <PeakHoursChart items={peakHours} />
+            )}
+          </div>
+
+          <div className="stack-md">
+            <h3 className="section-title">6. Tuyến di chuyển phổ biến (Top 10)</h3>
+            <DataTable
+              columns={routeColumns}
+              rows={topRoutes.map((item, idx) => ({ ...item, _rank: idx + 1 }))}
+              rowKey={(r) => `${r.pickup_station_id}-${r.return_station_id}`}
+              emptyTitle="Chưa có chuyến hoàn tất trong khoảng ngày này"
+              emptyHint="Các tuyến nhận – trả phổ biến sẽ hiển thị khi có chuyến hoàn tất."
+            />
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

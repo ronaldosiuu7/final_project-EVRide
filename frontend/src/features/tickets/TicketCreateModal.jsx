@@ -74,7 +74,7 @@ export default function TicketCreateModal({ initialRentalId = '', onClose, onSuc
           required
           value={rentalId}
           error={fieldErrors.rental_id}
-          hint="Áp dụng cho chuyến đang IN_RENT, RETURN_PENDING, STOLEN, INCIDENT_PENDING hoặc COMPLETED."
+          hint="Áp dụng cho chuyến đang thuê, chờ quyết toán, mất xe, đang xử lý sự cố hoặc đã hoàn tất."
           onChange={(e) => setRentalId(e.target.value)}
         />
         <TextField

@@ -36,7 +36,7 @@ export default function VehicleFormModal({ vehicle = null, stations = [], onClos
       payload = { name, model };
     } else {
       if (!form.current_station_id) {
-        errors.current_station_id = 'Vui lòng chọn trạm ACTIVE còn chỗ đỗ.';
+        errors.current_station_id = 'Vui lòng chọn trạm đang hoạt động còn chỗ đỗ.';
       }
       const battery = Number(form.battery_percent);
       if (!Number.isInteger(battery) || battery < 0 || battery > 100) {

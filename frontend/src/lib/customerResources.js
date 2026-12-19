@@ -150,7 +150,11 @@ export function createCustomerResourceStore(fetchers) {
   }
 
   const useWallet = ({ enabled = true } = {}) => useEntry('wallet', undefined, { enabled });
+  const useWalletSummary = ({ enabled = true } = {}) => useEntry('walletSummary', undefined, { enabled });
+  const useMyTopups = (params = { status: 'PENDING', page: 1, page_size: 20 }, { enabled = true } = {}) =>
+    useEntry('walletTopups', params, { enabled });
   const useRentals = (params = { page: 1, page_size: 20 }, { enabled = true } = {}) => useEntry('rentals', params, { enabled });
+  const useRentalSummary = (params = {}, { enabled = true } = {}) => useEntry('rentalSummary', params, { enabled });
   const useDocuments = (params = { page: 1, page_size: 100 }, { enabled = true } = {}) => useEntry('documents', params, { enabled });
   const useWalletTransactions = (params = { page: 1, page_size: 20 }, { enabled = true } = {}) => useEntry('walletTransactions', params, { enabled });
   const useTickets = (params = { page: 1, page_size: 20 }, { enabled = true } = {}) => useEntry('tickets', params, { enabled });
@@ -192,10 +196,10 @@ export function createCustomerResourceStore(fetchers) {
   // never throw into a page's already-committed success path. Known
   // events return true.
   const DOMAIN_EVENT_RESOURCES = {
-    'rental-created': ['rentals', 'wallet'],
-    'rental-cancelled': ['rentals', 'wallet'],
-    'rental-expired': ['rentals', 'wallet'],
-    'wallet-topped-up': ['wallet', 'walletTransactions'],
+    'rental-created': ['rentals', 'rentalSummary', 'wallet', 'walletSummary'],
+    'rental-cancelled': ['rentals', 'rentalSummary', 'wallet', 'walletSummary'],
+    'rental-expired': ['rentals', 'rentalSummary', 'wallet', 'walletSummary'],
+    'wallet-topped-up': ['wallet', 'walletSummary', 'walletTopups', 'walletTransactions'],
     'ticket-created': ['tickets'],
     'document-submitted': ['documents'],
   };
@@ -208,7 +212,10 @@ export function createCustomerResourceStore(fetchers) {
 
   return {
     useWallet,
+    useWalletSummary,
+    useMyTopups,
     useRentals,
+    useRentalSummary,
     useDocuments,
     useWalletTransactions,
     useRentalDetail,
@@ -246,7 +253,10 @@ export function createCustomerResourceStore(fetchers) {
 // factory's internals (fetchEntry/subscribe/setOwner) stay test seams.
 const customerResources = createCustomerResourceStore({
   wallet: (_params, { signal }) => api.getWallet({ signal }),
+  walletSummary: (_params, { signal }) => api.getWalletSummary({ signal }),
+  walletTopups: (params, { signal }) => api.getMyTopups(params, { signal }),
   rentals: (params, { signal }) => api.getRentals(params, { signal }),
+  rentalSummary: (params, { signal }) => api.getRentalSummary(params, { signal }),
   documents: (params, { signal }) => api.getDocuments(params, { signal }),
   walletTransactions: (params, { signal }) => api.getWalletTransactions(params, { signal }),
   rentalDetail: (params, { signal }) => api.getRental(params.id, { signal }),
@@ -261,7 +271,10 @@ customerResources.setOwner(getSnapshot().user?.id ?? null);
 subscribe((snapshot) => customerResources.setOwner(snapshot.user?.id ?? null));
 
 export const useWallet = customerResources.useWallet;
+export const useWalletSummary = customerResources.useWalletSummary;
+export const useMyTopups = customerResources.useMyTopups;
 export const useRentals = customerResources.useRentals;
+export const useRentalSummary = customerResources.useRentalSummary;
 export const useDocuments = customerResources.useDocuments;
 export const useWalletTransactions = customerResources.useWalletTransactions;
 export const useRentalDetail = customerResources.useRentalDetail;

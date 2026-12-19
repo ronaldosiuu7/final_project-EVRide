@@ -63,7 +63,7 @@ export default function PriceCreateModal({ initialVehicle = null, onClose, onSuc
       <Modal
         open
         size="sm"
-        title="Áp dụng phiên bản giá / cọc mới (MANAGER)"
+        title="Áp dụng phiên bản giá / cọc mới (dành cho Quản lý)"
         onClose={onClose}
         closeDisabled={mutation.loading}
         footer={

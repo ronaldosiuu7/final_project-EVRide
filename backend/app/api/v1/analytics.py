@@ -95,3 +95,22 @@ def get_revenue_details(
     )
 
     return report_response(response, data)
+
+
+@router.get("/operations")
+def get_operations(
+    request: Request,
+    response: Response,
+    db: DB,
+    actor: Staff,
+    from_date: date | None = Query(None),
+    to_date: date | None = Query(None),
+):
+    _enforce_analytics_limit(request, actor.id)
+    data = service.operations_report(
+        db,
+        from_date=from_date,
+        to_date=to_date,
+    )
+
+    return report_response(response, data)

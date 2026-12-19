@@ -195,9 +195,15 @@
   body:has(.hist-invoice-panel) .customer-app,
   body:has(.hist-invoice-panel) .overlay-backdrop,
   body:has(.hist-invoice-panel) .hist-invoice-actions,
-  body:has(.hist-invoice-panel) .hist-invoice-close { display: none !important; }
-  body:has(.hist-invoice-panel) .overlay { position: static; padding: 0; display: block; }
-  body:has(.hist-invoice-panel) .overlay .overlay-panel.hist-invoice-panel {
+  body:has(.hist-invoice-panel) .hist-invoice-close,
+  body.printing-invoice .customer-app,
+  body.printing-invoice .overlay-backdrop,
+  body.printing-invoice .hist-invoice-actions,
+  body.printing-invoice .hist-invoice-close { display: none !important; }
+  body:has(.hist-invoice-panel) .overlay,
+  body.printing-invoice .overlay { position: static; padding: 0; display: block; }
+  body:has(.hist-invoice-panel) .overlay .overlay-panel.hist-invoice-panel,
+  body.printing-invoice .overlay .overlay-panel.hist-invoice-panel {
     position: static; width: 100%; max-height: none; overflow: visible;
     opacity: 1; transform: none; box-shadow: none; border: 0;
     background: #FFFFFF; color: #111111;

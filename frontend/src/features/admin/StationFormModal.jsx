@@ -3,6 +3,7 @@ import { Button, ConfirmDialog, Modal, SelectField, TextField } from '../../comp
 import { useAuth } from '../../lib/auth.jsx';
 import { createStation, updateStation } from '../../services/fleetApi';
 import { getApiErrorMessage } from '../../utils/errorMessages';
+import { getStatusOptions } from '../../utils/statusConfig';
 import { mapApiFieldErrors, validateOperatingHours } from '../../utils/validation';
 
 function formatTimeInput(timeStr) {
@@ -174,10 +175,7 @@ export default function StationFormModal({ station = null, onClose, onSuccess })
               <SelectField
                 label="Trạng thái trạm"
                 value={form.status}
-                options={[
-                  { value: 'ACTIVE', label: 'Hoạt động (ACTIVE)' },
-                  { value: 'INACTIVE', label: 'Ngừng hoạt động (INACTIVE)' },
-                ]}
+                options={getStatusOptions('stationStatus')}
                 onChange={(e) => setForm((f) => ({ ...f, status: e.target.value }))}
               />
             )}

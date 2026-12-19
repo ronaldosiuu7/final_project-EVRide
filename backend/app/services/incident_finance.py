@@ -434,12 +434,24 @@ def calculate_rent(db, context, now):
     policy = snapshot.pricing_policy_snapshot or {}
 
     if (
-        snapshot.pricing_policy_version
-        != rental_service.PRICING_POLICY_VERSION
+        snapshot.pricing_policy_version != rental_service.PRICING_POLICY_VERSION
         or snapshot.billing_unit != rental_service.BILLING_UNIT
-        or policy.get("first_block_seconds") != 1800
-        or policy.get("extra_minute_rounding") != "CEIL"
-        or policy.get("currency") != "VND"
+    ):
+        raise ServiceError(
+            409,
+            "UNSUPPORTED_PRICING_SNAPSHOT",
+            "Snapshot thuộc chính sách chưa có bộ tính tương ứng.",
+        )
+
+    # Với các bản ghi R2 seed/cũ chỉ thiếu 3 khóa mặc định của chính sách R2,
+    # áp dụng giá trị mặc định R2; nếu khóa đã tồn tại nhưng sai giá trị vẫn từ chối.
+    first_block_seconds = policy.get("first_block_seconds", 1800)
+    extra_minute_rounding = policy.get("extra_minute_rounding", "CEIL")
+    currency = policy.get("currency", "VND")
+    if (
+        first_block_seconds != 1800
+        or extra_minute_rounding != "CEIL"
+        or currency != "VND"
     ):
         raise ServiceError(
             409,

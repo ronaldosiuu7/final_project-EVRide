@@ -15,7 +15,11 @@ from sqlalchemy.orm import Session
 from app.core.settings import get_settings
 from app.database import database_url, engine
 from app.core.security import hash_password
-from app.services.rentals import BILLING_UNIT
+from app.services.rentals import (
+    BILLING_UNIT,
+    PRICING_POLICY_VERSION,
+    pricing_policy_snapshot_payload,
+)
 from database.seeds.demo_fixtures import (
     ACTIVE_RENTALS,
     DEPOSIT_AMOUNT,
@@ -42,6 +46,7 @@ from app.models import (
     Rental,
     RentalPricingSnapshot,
     Station,
+    Transaction,
     User,
     UserDocument,
     UserPromotion,
@@ -49,6 +54,7 @@ from app.models import (
     VehicleMoveAudit,
     VehiclePricingHistory,
     Wallet,
+    WalletTransaction,
 )
 
 EXPECTED_HEAD = "d7e4b2c9a105"
@@ -508,6 +514,15 @@ def _seed_rentals_and_related(
     session.flush()
 
 
+def build_demo_pricing_policy_snapshot() -> dict[str, Any]:
+    """Snapshot chính sách R2 đầy đủ khóa tính cước cho dữ liệu seed."""
+    return {
+        **pricing_policy_snapshot_payload(),
+        "first_30_minutes_price": FIRST_30_MINUTES_PRICE,
+        "extra_minute_price": EXTRA_MINUTE_PRICE,
+    }
+
+
 def _seed_one_rental(
     session: Session,
     fixture: dict[str, Any],
@@ -577,13 +592,9 @@ def _seed_one_rental(
         "vehicle_model_snapshot": vehicle_fixture["model"],
         "first_30_minutes_price_snapshot": Decimal(FIRST_30_MINUTES_PRICE),
         "extra_minute_price_snapshot": Decimal(EXTRA_MINUTE_PRICE),
-        "pricing_policy_version": "EVRIDE_V1_20261102_R2",
+        "pricing_policy_version": PRICING_POLICY_VERSION,
         "billing_unit": BILLING_UNIT,
-        "pricing_policy_snapshot": {
-            "first_30_minutes_price": FIRST_30_MINUTES_PRICE,
-            "extra_minute_price": EXTRA_MINUTE_PRICE,
-            "billing_unit": BILLING_UNIT,
-        },
+        "pricing_policy_snapshot": build_demo_pricing_policy_snapshot(),
         "deposit_amount_snapshot": Decimal(DEPOSIT_AMOUNT),
         "promotion_id": None,
         "promotion_code": None,
@@ -596,6 +607,43 @@ def _seed_one_rental(
     _upsert_by(
         session, RentalPricingSnapshot, {"rental_id": rental.id}, snapshot_values
     )
+
+    if deposit_held > Decimal("0.00"):
+        tx_time = actual_start_time or created_at
+        deposit_tx = _upsert_by(
+            session,
+            Transaction,
+            {"rental_id": rental.id, "kind": "DEPOSIT", "incident_id": None},
+            {
+                "actor_id": customer_id,
+                "amount": deposit_held,
+                "status": "SUCCESS",
+                "created_at": tx_time,
+            },
+        )
+        session.flush()
+        wallet = session.scalar(
+            select(Wallet).where(Wallet.user_id == customer_id).with_for_update()
+        )
+        if wallet is None:
+            raise RuntimeError(
+                f"Demo seed missing wallet for customer_id={customer_id} (rental_id={rental.id})."
+            )
+        _upsert_by(
+            session,
+            WalletTransaction,
+            {"transaction_id": deposit_tx.id},
+            {
+                "wallet_id": wallet.id,
+                "rental_id": rental.id,
+                "amount": deposit_held,
+                "type": "RENTAL_DEPOSIT",
+                "balance_before": wallet.balance + deposit_held,
+                "balance_after": wallet.balance,
+                "status": "SUCCESS",
+                "created_at": tx_time,
+            },
+        )
 
 
 def _seed_handover(

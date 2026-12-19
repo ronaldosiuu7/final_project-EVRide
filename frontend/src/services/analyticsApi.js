@@ -31,6 +31,13 @@ export function getRevenueDetails({ from_date, to_date, page = 1, page_size = 20
   });
 }
 
+export function getOperationsReport({ from_date, to_date } = {}, { signal } = {}) {
+  return apiRequest('/analytics/operations', {
+    query: { from_date, to_date },
+    signal,
+  });
+}
+
 // ===== 2. Năm API phân tích mở rộng theo đặc tả (Backend V1 chưa triển khai -> dùng fixture đúng contract) =====
 
 export const EXTENDED_ANALYTICS_ENDPOINTS = {

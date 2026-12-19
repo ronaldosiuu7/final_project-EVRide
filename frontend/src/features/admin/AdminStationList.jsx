@@ -7,15 +7,9 @@ import { useDebouncedValue } from '../../lib/hooks.js';
 import { AsyncSection, ToneBadge, formatStationOperatingHours } from '../../lib/primitives.jsx';
 import { useAsync } from '../../lib/useAsync.js';
 import { listAdminStations } from '../../services/fleetApi';
+import { STATUS_CONFIG } from '../../utils/statusConfig';
 import AdminTable from './AdminTable.jsx';
 import StationFormModal from './StationFormModal.jsx';
-
-// lib/statusVocabulary has no station domain yet (lib zone, Phase 5 owner);
-// labels/tones match develop's stationStatus config exactly.
-const STATION_STATUS = {
-  ACTIVE: { label: 'Đang hoạt động', tone: 'success' },
-  INACTIVE: { label: 'Ngừng hoạt động', tone: 'danger' },
-};
 
 export default function AdminStationList() {
   const { user } = useAuth();
@@ -148,7 +142,7 @@ export default function AdminStationList() {
           <>
             <AdminTable headers={headers}>
               {(stations || []).map((s) => {
-                const stationStatus = STATION_STATUS[s.status] ?? { label: s.status, tone: 'neutral' };
+                const stationStatus = STATUS_CONFIG.stationStatus[s.status] ?? { label: s.status, tone: 'neutral' };
                 return (
                   <tr key={s.id}>
                     <td>#{s.id}</td>

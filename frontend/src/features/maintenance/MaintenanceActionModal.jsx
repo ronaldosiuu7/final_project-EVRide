@@ -16,6 +16,7 @@ import {
   startMaintenanceOrder,
 } from '../../services/operationsApi';
 import { getApiErrorMessage } from '../../utils/errorMessages';
+import { getStatusLabel } from '../../utils/statusConfig';
 
 export default function MaintenanceActionModal({ order, actionType, onClose, onSuccess }) {
   const toast = useToast();
@@ -49,7 +50,9 @@ export default function MaintenanceActionModal({ order, actionType, onClose, onS
 
     try {
       const res = await mutation.execute(`maint_${actionType}_${order.id}`, payload);
-      toast.success(`Đã thực hiện thao tác ${actionType.toUpperCase()} trên phiếu #${order.id}.`);
+      toast.success(
+        `Đã thực hiện thao tác "${getStatusLabel('maintenanceAction', actionType.toUpperCase())}" trên phiếu #${order.id}.`
+      );
       onSuccess(res.data);
     } catch {
       // Lỗi hiển thị ngay trên modal.
@@ -97,7 +100,7 @@ export default function MaintenanceActionModal({ order, actionType, onClose, onS
             placeholder="Mặc định: chính tôi"
             options={employees.map((e) => ({
               value: e.id,
-              label: `#${e.id} - ${e.name} (${e.role})`,
+              label: `#${e.id} - ${e.name} (${getStatusLabel('userRole', e.role)})`,
             }))}
             onChange={(e) => setAssignedTo(e.target.value)}
           />
@@ -106,7 +109,7 @@ export default function MaintenanceActionModal({ order, actionType, onClose, onS
         {actionType === 'complete' && (
           <>
             <div className="alert alert-info">
-              Lưu ý: Hoàn tất phiếu không tự động đặt xe về <code>AVAILABLE</code>. MANAGER cần mở lại xe tại mục Xe máy điện hoặc Giải phóng xe sự cố (nếu có <code>incident_id</code>).
+              Lưu ý: Hoàn tất phiếu bảo trì không tự động chuyển xe sang sẵn sàng. Quản lý cần mở lại xe tại mục Xe máy điện hoặc Giải phóng xe sự cố (nếu có hồ sơ sự cố liên kết).
             </div>
             <TextareaField
               label="Biên bản kết quả sửa chữa / kiểm tra (bắt buộc)"

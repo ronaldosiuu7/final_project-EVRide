@@ -58,18 +58,19 @@ describe('month helpers', () => {
     expect(currentMonthValue(now)).toBe('2026-12');
   });
 
-  it('maps a month value to a UTC created range, empty for all', () => {
+  it('maps a month value to a Vietnam (UTC+7) created range, empty for all', () => {
     expect(monthRange('all')).toEqual({});
     expect(monthRange('')).toEqual({});
     expect(monthRange('2026-12')).toEqual({
-      created_from: '2026-12-01T00:00:00.000Z',
-      created_to: '2027-01-01T00:00:00.000Z',
+      created_from: '2026-11-30T17:00:00.000Z',
+      created_to: '2026-12-31T17:00:00.000Z',
     });
   });
 
-  it('checks membership by UTC year-month', () => {
-    expect(isInMonth('2026-12-31T23:00:00.000Z', '2026-12')).toBe(true);
-    expect(isInMonth('2026-11-30T23:00:00.000Z', '2026-12')).toBe(false);
+  it('checks membership by Vietnam (UTC+7) year-month', () => {
+    expect(isInMonth('2026-11-30T17:00:00.000Z', '2026-12')).toBe(true);
+    expect(isInMonth('2026-12-31T16:59:59.000Z', '2026-12')).toBe(true);
+    expect(isInMonth('2026-12-31T17:00:00.000Z', '2026-12')).toBe(false);
     expect(isInMonth('not-a-date', '2026-12')).toBe(false);
   });
 });

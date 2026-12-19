@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   useWalletTransactions: vi.fn(),
+  useWalletSummary: vi.fn(),
+  useMyTopups: vi.fn(),
   invalidateForEvent: vi.fn(),
   topUpWallet: vi.fn(),
   promotions: vi.fn(async () => ({ data: [], meta: {} })),
@@ -20,6 +22,8 @@ vi.mock('../../lib/customerResources.js', () => ({
     meta: undefined,
     reload: vi.fn(),
   }),
+  useWalletSummary: (...args) => mocks.useWalletSummary(...args),
+  useMyTopups: (...args) => mocks.useMyTopups(...args),
   useWalletTransactions: (...args) => mocks.useWalletTransactions(...args),
   invalidateForEvent: (...args) => mocks.invalidateForEvent(...args),
 }));
@@ -46,6 +50,18 @@ function lastTxParams() {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.useWalletTransactions.mockReturnValue(txQuery());
+  mocks.useWalletSummary.mockReturnValue({
+    data: {
+      topped_up_this_month: '200000.00',
+      spent_this_month: '45000.00',
+      pending_topup_count: 0,
+      pending_topup_amount: '0.00',
+    },
+    loading: false,
+    error: null,
+    reload: vi.fn(),
+  });
+  mocks.useMyTopups.mockReturnValue({ data: [], loading: false, error: null, reload: vi.fn() });
   mocks.isSameIdentity.mockReturnValue(true);
 });
 
@@ -130,5 +146,28 @@ describe('WalletPage transaction filters', () => {
     fireEvent.change(screen.getByLabelText('Tìm kiếm giao dịch trong trang hiện tại'), { target: { value: 'Thanh toán' } });
     expect(screen.queryByText('88')).toBeNull();
     expect(screen.getByText('89')).toBeTruthy();
+  });
+
+  it('enforces 10.000 đ minimum top-up, renders summary KPIs, and shows pending top-ups in queue and PENDING filter', async () => {
+    mocks.useMyTopups.mockReturnValue({
+      data: [{ id: '44', amount: '75000.00', status: 'PENDING', created_at: '2026-12-10T09:00:00Z' }],
+      loading: false,
+      error: null,
+      reload: vi.fn(),
+    });
+    render(<WalletPage />);
+
+    expect(screen.getByText('Đã nạp tháng này').closest('.dash-kpi').textContent).toContain('200.000');
+    expect(screen.getByText('Đã chi tiêu').closest('.dash-kpi').textContent).toContain('45.000');
+    expect(screen.getByText('#44')).toBeTruthy();
+    expect(screen.getByText('Yêu cầu nạp tiền đang chờ duyệt')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Nhập số tiền khác'), { target: { value: '1000' } });
+    fireEvent.click(screen.getByRole('button', { name: /Gửi yêu cầu nạp/ }));
+    expect((await screen.findByRole('alert')).textContent).toContain('10.000');
+    expect(mocks.topUpWallet).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Lọc theo trạng thái giao dịch'), { target: { value: 'PENDING' } });
+    expect(screen.getByText(/Các giao dịch ví chỉ ghi nhận sau khi được duyệt/)).toBeTruthy();
   });
 });

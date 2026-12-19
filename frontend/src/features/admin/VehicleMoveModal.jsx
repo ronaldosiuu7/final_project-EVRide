@@ -65,11 +65,11 @@ export default function VehicleMoveModal({ vehicle, stations = [], onClose, onSu
 
         {eligibleStations.length === 0 ? (
           <div className="alert alert-warning" role="alert">
-            Không có trạm ACTIVE nào khác còn chỗ trống để điều chuyển.
+            Không có trạm đang hoạt động nào khác còn chỗ trống để điều chuyển.
           </div>
         ) : (
           <SelectField
-            label="Trạm đích (ACTIVE còn chỗ trống)"
+            label="Trạm đích (đang hoạt động còn chỗ trống)"
             required
             value={targetStationId}
             options={eligibleStations.map((s) => ({

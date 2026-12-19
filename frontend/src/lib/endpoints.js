@@ -48,9 +48,12 @@ export const api = {
   changePassword: (payload) => request('/users/me/change-password', { method: 'POST', body: payload, auth: true, csrf: true }),
   // Rental lifecycle. CUSTOMER may reserve/cancel/quote/view/review only.
   getWallet: (options = {}) => request('/wallets/me', { auth: true, ...options }),
+  getWalletSummary: (options = {}) => request('/wallets/me/summary', { auth: true, ...options }),
   topUpWallet: (payload, { scope = 'topup:me', signal } = {}) => idempotentPost('/wallets/me/topups', payload, { scope, signal }),
+  getMyTopups: (query, options = {}) => request('/wallets/me/topups', { auth: true, query, ...options }),
   getWalletTransactions: (query, options = {}) => request('/wallets/me/transactions', { auth: true, query, ...options }),
   getRentals: (query, options = {}) => request('/rentals', { auth: true, query, ...options }),
+  getRentalSummary: (query, options = {}) => request('/users/me/rental-summary', { auth: true, query, ...options }),
   getRental: (id, options = {}) => request(`/rentals/${encodeURIComponent(id)}`, { auth: true, ...options }),
   createRental: (payload, { scope, signal } = {}) => idempotentPost('/rentals', payload, {
     scope: scope || `rental:${payload?.vehicle_id ?? 'unknown'}`, signal,

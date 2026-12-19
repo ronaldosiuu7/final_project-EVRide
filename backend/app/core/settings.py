@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 import os
 from pathlib import Path
@@ -81,6 +82,25 @@ def env_bool(
     if raw is None or not raw.strip():
         return default
     return raw.strip().lower() in _TRUTHY_VALUES
+
+
+def env_decimal(
+    name: str,
+    default: Decimal,
+    *,
+    minimum: Decimal = Decimal("0.01"),
+    env: Mapping[str, str] | None = None,
+) -> Decimal:
+    raw = _source(env).get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = Decimal(raw.strip())
+    except InvalidOperation as exc:
+        raise RuntimeError(f"Biến môi trường {name} không phải số hợp lệ") from exc
+    if not value.is_finite() or value < minimum:
+        raise RuntimeError(f"Biến môi trường {name} phải >= {minimum}")
+    return value
 
 
 def parse_allowed_hosts(
@@ -185,6 +205,7 @@ class Settings:
     wallet_topup_rate_limit_max_attempts: int = 10
     wallet_topup_rate_limit_window_seconds: int = 60
     wallet_topup_max_pending: int = 5
+    wallet_topup_min_amount: Decimal = Decimal("10000")
 
     # Payment & Demo flags
     payment_provider: str = "demo"
@@ -339,6 +360,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         wallet_topup_rate_limit_max_attempts=env_int("WALLET_TOPUP_RATE_LIMIT_MAX_ATTEMPTS", 10, env=src),
         wallet_topup_rate_limit_window_seconds=env_int("WALLET_TOPUP_RATE_LIMIT_WINDOW_SECONDS", 60, env=src),
         wallet_topup_max_pending=env_int("WALLET_TOPUP_MAX_PENDING", 5, env=src),
+        wallet_topup_min_amount=env_decimal("WALLET_TOPUP_MIN_AMOUNT", Decimal("10000"), env=src),
         payment_provider=payment_provider,
         demo_payments_enabled=demo_payments,
         demo_gps_enabled=demo_gps,

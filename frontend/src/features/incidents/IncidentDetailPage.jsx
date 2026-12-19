@@ -30,6 +30,10 @@ import {
 } from '../../utils/entityDisplay';
 import { formatDateTimeVN, formatDurationSeconds, formatVnd } from '../../utils/format';
 import { isPositiveIdString } from '../../utils/validation';
+import {
+  collectFinanceErrors,
+  getIncidentDepositHeld,
+} from './incidentFinanceDisplay';
 import MaintenanceCreateModal from '../maintenance/MaintenanceCreateModal';
 import {
   ArrivalModal,
@@ -472,119 +476,135 @@ export default function IncidentDetailPage() {
         <div className="stack-md">
           <h3 className="section-title">Tài chính sự cố (Tách biệt: Tiền thuê / Tiền cọc / Bồi thường ngoài hệ thống)</h3>
 
-          {(rentPreviewQuery.error || financeQuery.error) && (
-            <ErrorState
-              error={rentPreviewQuery.error || financeQuery.error}
-              onRetry={reloadAll}
-            />
-          )}
-
-          <div className="stats-grid">
-            <div className="stat-card stack-sm">
-              <h4>1. Tiền thuê sự cố (Không áp khuyến mãi)</h4>
-              <p>{formatVnd(rentPreview?.rent_amount ?? financeSummary?.rent_paid)}</p>
-              {rentPreview?.status === 'UNSETTLED' && (
-                <small>
-                  {rentPreview.is_estimate ? 'Tạm tính đến hiện tại' : 'Chốt theo cutoff'}:{' '}
-                  {formatDurationSeconds(rentPreview.elapsed_seconds)}
-                </small>
-              )}
-              {financeSummary?.rent_settled ? (
-                <StatusBadge label="Đã quyết toán tiền thuê" tone="success" />
-              ) : (
-                <StatusBadge label="Chưa quyết toán tiền thuê" tone="warning" />
-              )}
-              {incident.status === 'CONFIRMED' &&
-                !incident.rent_settled_at &&
-                !incident.billing_cutoff_at && (
-                  <small>
-                    Cần ghi nhận thu hồi ngoài hiện trường để chốt mốc dừng cước trước khi quyết toán tiền thuê.
-                  </small>
-                )}
-              {canSettleRent && (
-                <Button size="sm" variant="primary" onClick={() => setModal('settleRent')}>
-                  Quyết toán tiền thuê
-                </Button>
-              )}
+          {collectFinanceErrors({
+            rentPreviewError: rentPreviewQuery.error,
+            financeError: financeQuery.error,
+          }).map((item) => (
+            <div key={item.label} className="stack-xs">
+              <strong className="muted">{item.label}:</strong>
+              <ErrorState error={item.error} onRetry={reloadAll} />
             </div>
+          ))}
 
-            <div className="stat-card stack-sm">
-              <h4>2. Tiền cọc (Chỉ cấn thuê &amp; hoàn dư)</h4>
-              <p>{formatVnd(financeSummary?.deposit_remaining_held ?? rental?.deposit_held)}</p>
-              <small>
-                Cọc gốc: {formatVnd(rental?.deposit_amount_snapshot)} ·{' '}
-                {rentPreview?.deposit_to_apply ? `Cấn thuê dự kiến: ${formatVnd(rentPreview.deposit_to_apply)}` : 'Còn giữ hiện tại'}
-              </small>
-              {canRefundDeposit && (
-                <Button size="sm" variant="primary" onClick={() => setModal('refundDeposit')}>
-                  Hoàn cọc dư ({formatVnd(financeSummary.deposit_remaining_held)})
-                </Button>
-              )}
-            </div>
+          {(() => {
+            const depositHeld = getIncidentDepositHeld({ financeSummary });
+            const depositText =
+              depositHeld === null ? 'Chưa xác định' : formatVnd(depositHeld);
+            return (
+              <>
+                <div className="stats-grid">
+                  <div className="stat-card stack-sm">
+                    <h4>1. Tiền thuê sự cố (Không áp khuyến mãi)</h4>
+                    <p>{formatVnd(rentPreview?.rent_amount ?? financeSummary?.rent_paid)}</p>
+                    {rentPreview?.status === 'UNSETTLED' && (
+                      <small>
+                        {rentPreview.is_estimate ? 'Tạm tính đến hiện tại' : 'Chốt theo cutoff'}:{' '}
+                        {formatDurationSeconds(rentPreview.elapsed_seconds)}
+                      </small>
+                    )}
+                    {financeSummary?.rent_settled ? (
+                      <StatusBadge label="Đã quyết toán tiền thuê" tone="success" />
+                    ) : (
+                      <StatusBadge label="Chưa quyết toán tiền thuê" tone="warning" />
+                    )}
+                    {incident.status === 'CONFIRMED' &&
+                      !incident.rent_settled_at &&
+                      !incident.billing_cutoff_at && (
+                        <small>
+                          Cần ghi nhận thu hồi ngoài hiện trường để chốt mốc dừng cước trước khi quyết toán tiền thuê.
+                        </small>
+                      )}
+                    {canSettleRent && (
+                      <Button size="sm" variant="primary" onClick={() => setModal('settleRent')}>
+                        Quyết toán tiền thuê
+                      </Button>
+                    )}
+                  </div>
 
-            <div className="stat-card stack-sm">
-              <h4>3. Bồi thường ngoài hệ thống</h4>
-              <p>
-                {compAmount === null || compAmount === undefined
-                  ? 'Chưa xác định'
-                  : formatVnd(compAmount)}
-              </p>
-              <div>
-                <StatusBadge
-                  domain="agreementStatus"
-                  value={financeSummary?.agreement_status || incident.agreement_status || 'PENDING'}
-                />
-              </div>
-              {incident.compensation_basis && (
-                <small>Căn cứ: {incident.compensation_basis}</small>
-              )}
-              <small>Không trừ hoặc hoàn bồi thường qua ví / cọc nội bộ.</small>
-              {canSettleExternalComp && (
-                <Button size="sm" variant="primary" onClick={() => setModal('compensation')}>
-                  Ghi nhận kết quả ngoài hệ thống
-                </Button>
-              )}
-            </div>
-          </div>
+                  <div className="stat-card stack-sm">
+                    <h4>2. Tiền cọc (Chỉ cấn thuê &amp; hoàn dư)</h4>
+                    <p>{depositText}</p>
+                    <small>
+                      Cọc gốc: {formatVnd(rental?.deposit_amount_snapshot)} ·{' '}
+                      {rentPreview?.deposit_to_apply
+                        ? `Cấn thuê dự kiến: ${formatVnd(rentPreview.deposit_to_apply)}`
+                        : financeSummary
+                          ? 'Còn giữ hiện tại'
+                          : 'Chưa đối chiếu được sổ cọc'}
+                    </small>
+                    {canRefundDeposit && (
+                      <Button size="sm" variant="primary" onClick={() => setModal('refundDeposit')}>
+                        Hoàn cọc dư ({formatVnd(financeSummary.deposit_remaining_held)})
+                      </Button>
+                    )}
+                  </div>
 
-          <div className="card stack-md">
-            <div className="card-header">
-              <h4>Điều kiện đóng hồ sơ sự cố</h4>
-              {canClose && (
-                <Button variant="danger" onClick={() => setModal('close')}>
-                  Đóng hồ sơ sự cố
-                </Button>
-              )}
-            </div>
-            <ul className="checklist">
-              <li className="row-wrap">
-                <StatusBadge
-                  label={financeSummary?.rent_settled ? 'Đạt' : 'Chưa xong'}
-                  tone={financeSummary?.rent_settled ? 'success' : 'warning'}
-                />
-                <span>1. Đã quyết toán khoản tiền thuê của hồ sơ sự cố</span>
-              </li>
-              <li className="row-wrap">
-                <StatusBadge
-                  label={financeSummary?.deposit_remaining_held === '0.00' ? 'Đạt' : 'Chưa xong'}
-                  tone={financeSummary?.deposit_remaining_held === '0.00' ? 'success' : 'warning'}
-                />
-                <span>
-                  2. Tiền cọc đang giữ đã xử lý hoặc hoàn đủ về 0đ (hiện còn:{' '}
-                  <strong>{formatVnd(financeSummary?.deposit_remaining_held)}</strong>)
-                </span>
-              </li>
-              <li className="row-wrap">
-                <StatusBadge
-                  label={financeSummary?.external_compensation_settled ? 'Đạt' : 'Chưa xong'}
-                  tone={financeSummary?.external_compensation_settled ? 'success' : 'warning'}
-                />
-                <span>
-                  3. Đã ghi nhận kết quả bồi thường ngoài hệ thống (không yêu cầu bồi thường hoặc đã có chứng từ thanh toán)
-                </span>
-              </li>
-            </ul>
-          </div>
+                  <div className="stat-card stack-sm">
+                    <h4>3. Bồi thường ngoài hệ thống</h4>
+                    <p>
+                      {compAmount === null || compAmount === undefined
+                        ? 'Chưa xác định'
+                        : formatVnd(compAmount)}
+                    </p>
+                    <div>
+                      <StatusBadge
+                        domain="agreementStatus"
+                        value={financeSummary?.agreement_status || incident.agreement_status || 'PENDING'}
+                      />
+                    </div>
+                    {incident.compensation_basis && (
+                      <small>Căn cứ: {incident.compensation_basis}</small>
+                    )}
+                    <small>Không trừ hoặc hoàn bồi thường qua ví / cọc nội bộ.</small>
+                    {canSettleExternalComp && (
+                      <Button size="sm" variant="primary" onClick={() => setModal('compensation')}>
+                        Ghi nhận kết quả ngoài hệ thống
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="card stack-md">
+                  <div className="card-header">
+                    <h4>Điều kiện đóng hồ sơ sự cố</h4>
+                    {canClose && (
+                      <Button variant="danger" onClick={() => setModal('close')}>
+                        Đóng hồ sơ sự cố
+                      </Button>
+                    )}
+                  </div>
+                  <ul className="checklist">
+                    <li className="row-wrap">
+                      <StatusBadge
+                        label={financeSummary?.rent_settled ? 'Đạt' : 'Chưa xong'}
+                        tone={financeSummary?.rent_settled ? 'success' : 'warning'}
+                      />
+                      <span>1. Đã quyết toán khoản tiền thuê của hồ sơ sự cố</span>
+                    </li>
+                    <li className="row-wrap">
+                      <StatusBadge
+                        label={financeSummary?.deposit_remaining_held === '0.00' ? 'Đạt' : 'Chưa xong'}
+                        tone={financeSummary?.deposit_remaining_held === '0.00' ? 'success' : 'warning'}
+                      />
+                      <span>
+                        2. Tiền cọc đang giữ đã xử lý hoặc hoàn đủ về 0đ (hiện còn:{' '}
+                        <strong>{depositText}</strong>)
+                      </span>
+                    </li>
+                    <li className="row-wrap">
+                      <StatusBadge
+                        label={financeSummary?.external_compensation_settled ? 'Đạt' : 'Chưa xong'}
+                        tone={financeSummary?.external_compensation_settled ? 'success' : 'warning'}
+                      />
+                      <span>
+                        3. Đã ghi nhận kết quả bồi thường ngoài hệ thống (không yêu cầu bồi thường hoặc đã có chứng từ thanh toán)
+                      </span>
+                    </li>
+                  </ul>
+                </div>
+              </>
+            );
+          })()}
         </div>
       )}
 

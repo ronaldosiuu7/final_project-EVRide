@@ -193,7 +193,7 @@ class SecurityHeadersAndCachePolicyTests(unittest.TestCase):
             self.assertEqual(claim_resp.headers.get("cache-control"), "private, no-store")
             self.assertEqual(claim_resp.headers.get("pragma"), "no-cache")
 
-            # 4. Phân tích tài chính (revenue, financial-summary, revenue-details)
+            # 4. Phân tích tài chính & vận hành (revenue, financial-summary, revenue-details, operations)
             current_actor["user"] = staff_user
             with (
                 patch.object(analytics_api.service, "revenue", return_value={"items": []}),
@@ -203,17 +203,24 @@ class SecurityHeadersAndCachePolicyTests(unittest.TestCase):
                 patch.object(
                     analytics_api.service, "revenue_details", return_value={"items": []}
                 ),
+                patch.object(
+                    analytics_api.service, "operations_report", return_value={"summary": {}}
+                ),
             ):
                 for path in (
                     "/api/v1/analytics/revenue",
                     "/api/v1/analytics/financial-summary",
                     "/api/v1/analytics/revenue-details",
+                    "/api/v1/analytics/operations",
                 ):
                     with self.subTest(path=path):
                         resp = client.get(path)
                         self.assertEqual(resp.status_code, 200)
                         self.assertEqual(resp.headers.get("cache-control"), "private, no-store")
                         self.assertEqual(resp.headers.get("pragma"), "no-cache")
+
+            current_actor["user"] = customer_user
+            self.assertEqual(client.get("/api/v1/analytics/operations").status_code, 403)
         finally:
             test_app.dependency_overrides.clear()
 
