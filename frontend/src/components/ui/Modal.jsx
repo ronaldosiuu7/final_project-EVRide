@@ -21,7 +21,7 @@ export default function Modal({
   closeDisabledRef.current = closeDisabled;
 
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open || typeof document === 'undefined' || typeof window === 'undefined') return undefined;
     const previousFocus = document.activeElement;
     const handleKeyDown = (event) => {
       if (event.key === 'Tab') {

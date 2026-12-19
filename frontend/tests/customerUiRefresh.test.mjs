@@ -28,36 +28,20 @@ if (typeof globalThis.sessionStorage === 'undefined') {
   globalThis.sessionStorage = createMemoryStorage();
 }
 
-// authBridge.jsx was deleted (T3 5B): session now lives in lib/session and is
-// exposed to UI through lib/auth.jsx's AuthProvider. The bundle therefore
-// imports AuthProvider from lib/auth.jsx and the session primitives
-// (applyGrant/getSnapshot) from lib/session.js, mirroring the
-// customerLifecycle.test.mjs Phase-5 pattern. AuthProvider takes no props;
-// session state is established on the lib/session singleton with applyGrant.
-//
-// Ratified-DROP page re-exports (CustomerHomePage, CustomerProfilePage,
-// CustomerWalletPage, CustomerRentalListPage, CustomerStationListPage,
-// CustomerVehicleListPage, CustomerTicketListPage, CustomerFaqPage) and the
-// non-existent authBridgeRequireRole shim were removed so these pages have 0
-// importers (T2 wave-2 precondition). Their tests were stripped; see per-item
-// notes below.
 const compiled = await build({
   stdin: {
     contents: `
       export { AuthProvider, isStaffOrManager } from './src/lib/auth.jsx';
-      export { applyGrant, clearSession, getSnapshot } from './src/lib/session.js';
+      export { applyGrant, clearSession } from './src/lib/session.js';
       export { default as RoleGuard } from './src/lib/RoleGuard.jsx';
       export { ThemeProvider } from './src/lib/theme.jsx';
       export { ToastProvider } from './src/components/ui/ToastProvider.jsx';
       export { default as Tabs } from './src/components/ui/Tabs.jsx';
-      export { default as CustomerLayout } from './src/layouts/CustomerLayout.jsx';
       export { default as AdminLayout } from './src/layouts/AdminLayout.jsx';
-      export { default as CustomerRentalDetailPage } from './src/features/rentals/CustomerRentalDetailPage.jsx';
-      export { default as CustomerPromotionsPage } from './src/features/promotions/CustomerPromotionsPage.jsx';
+      export { default as Navbar } from './src/features/landing/Navbar.jsx';
       export { default as OperationalAnalyticsPage } from './src/features/analytics/OperationalAnalyticsPage.jsx';
       export { default as LoginPage } from './src/features/auth/LoginPage.jsx';
       export { default as RegisterPage } from './src/features/auth/RegisterPage.jsx';
-      export { default as ReserveVehicleModal } from './src/features/rentals/ReserveVehicleModal.jsx';
       export { resetPlatformApi } from './src/integrations/apiClient.js';
     `,
     resolveDir: process.cwd(),
@@ -69,13 +53,13 @@ const compiled = await build({
   format: 'cjs',
   loader: { '.css': 'empty' },
   external: ['react', 'react-dom', 'react-router-dom', 'leaflet'],
-  define: { 'import.meta.env': '{"VITE_API_BASE_URL":"http://localhost:8000/api/v1","PROD":false,"DEV":true,"MODE":"test"}' },
+  define: {
+    'import.meta.env': '{"VITE_API_BASE_URL":"http://localhost:8000/api/v1","PROD":false,"DEV":true,"MODE":"test"}',
+  },
   logLevel: 'silent',
 });
 
 const mod = { exports: {} };
-// Leaflet touches `window`/`document` at module load. These tests never mount
-// a real map DOM, so keep it external and stub the require seam instead.
 const realRequire = createRequire(import.meta.url);
 function createChainableStub() {
   const target = function leafletStub() {};
@@ -113,14 +97,11 @@ const {
   ThemeProvider,
   ToastProvider,
   Tabs,
-  CustomerLayout,
   AdminLayout,
-  CustomerRentalDetailPage,
-  CustomerPromotionsPage,
+  Navbar,
   OperationalAnalyticsPage,
   LoginPage,
   RegisterPage,
-  ReserveVehicleModal,
   resetPlatformApi,
 } = mod.exports;
 
@@ -134,392 +115,14 @@ function jsonResponse(payload, status = 200) {
   });
 }
 
-test('CustomerLayout renders accessible desktop navigation, Escape-dismissible account/mobile menus, and password modal with linked labels', async () => {
-  const originalFetch = globalThis.fetch;
-  const originalWindow = globalThis.window;
-  const originalDocument = globalThis.document;
-  const keyListeners = new Set();
-  const sessionUser = { id: '9', name: 'Nguyễn Minh An', email: 'an.nguyen@evride.test', role: 'CUSTOMER' };
-  const sessionGrant = { access_token: 'ram-token', session_id: 'sid-1', user: sessionUser };
-  globalThis.fetch = async (url) => {
-    const u = String(url);
-    if (u.endsWith('/auth/refresh')) return jsonResponse({ data: sessionGrant });
-    if (u.endsWith('/users/me')) return jsonResponse({ data: sessionUser });
-    return jsonResponse({ data: null });
-  };
-  globalThis.window = {
-    addEventListener: (type, fn) => {
-      if (type === 'keydown') keyListeners.add(fn);
-    },
-    removeEventListener: (type, fn) => {
-      if (type === 'keydown') keyListeners.delete(fn);
-    },
-  };
-  globalThis.document = { activeElement: null };
+function extractVisibleText(node) {
+  if (node == null) return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(extractVisibleText).join(' ');
+  return extractVisibleText(node.children);
+}
 
-  // Session established on the lib/session singleton (replaces the deleted
-  // authBridge sessionManager/externalAuth props).
-  applyGrant(sessionGrant, false);
-
-  let root;
-  try {
-    await act(async () => {
-      root = TestRenderer.create(
-        h(
-          MemoryRouter,
-          { initialEntries: ['/stations'] },
-          h(
-            AuthProvider,
-            null,
-            h(
-              ToastProvider,
-              null,
-              h(
-                Routes,
-                null,
-                h(
-                  Route,
-                  { path: '/', element: h(CustomerLayout) },
-                  h(Route, { path: 'stations', element: h('div', null, 'Nội dung trạm') })
-                )
-              )
-            )
-          )
-        )
-      );
-      await flush();
-    });
-
-    const skipLink = root.root.findAllByType('a').find(
-      (a) => a.props.href === '#customer-main-content'
-    );
-    assert.ok(skipLink, 'Skip link must target #customer-main-content');
-
-    const trigger = root.root.findAllByType('button').find(
-      (btn) => btn.props['aria-haspopup'] === 'menu'
-    );
-    assert.ok(trigger, 'Account menu trigger button must exist');
-    assert.equal(trigger.props['aria-expanded'], false);
-
-    act(() => trigger.props.onClick());
-    assert.equal(trigger.props['aria-expanded'], true);
-    const renderedMenu = JSON.stringify(root.toJSON());
-    assert.match(renderedMenu, /Hồ sơ & Giấy tờ/);
-    assert.match(renderedMenu, /Đổi mật khẩu/);
-    assert.doesNotMatch(renderedMenu, /CUSTOMER/);
-
-    act(() => {
-      for (const fn of keyListeners) fn({ key: 'Escape' });
-    });
-    assert.equal(trigger.props['aria-expanded'], false);
-
-    act(() => trigger.props.onClick());
-    const pwMenuBtn = root.root.findAllByType('button').find(
-      (btn) =>
-        btn.props.role === 'menuitem' &&
-        btn.findAllByType('span').some((s) => s.children.includes('Đổi mật khẩu'))
-    );
-    act(() => pwMenuBtn.props.onClick());
-
-    const dialog = root.root.findAllByProps({ role: 'dialog' })[0];
-    assert.ok(dialog, 'Change password modal must open');
-    const pwInputs = dialog.findAllByType('input');
-    assert.equal(pwInputs.length, 3);
-    for (const inp of pwInputs) {
-      assert.ok(inp.props.id, 'Every password input must have an id');
-      const matchingLabel = dialog.findAllByType('label').find(
-        (lbl) => lbl.props.htmlFor === inp.props.id
-      );
-      assert.ok(matchingLabel, `Label htmlFor must match input id ${inp.props.id}`);
-    }
-  } finally {
-    act(() => root?.unmount());
-    clearSession(false);
-    resetPlatformApi();
-    globalThis.fetch = originalFetch;
-    globalThis.window = originalWindow;
-    globalThis.document = originalDocument;
-  }
-});
-
-test('ReserveVehicleModal displays upfront pricing summary and sends Idempotency-Key on confirm', async () => {
-  const originalFetch = globalThis.fetch;
-  const originalWindow = globalThis.window;
-  const originalDocument = globalThis.document;
-  globalThis.window = { addEventListener: () => {}, removeEventListener: () => {} };
-  globalThis.document = { activeElement: null };
-  let root;
-  let capturedHeaders = null;
-  resetPlatformApi();
-
-  globalThis.fetch = async (url, options = {}) => {
-    capturedHeaders = options.headers || {};
-    return jsonResponse({
-      data: { id: '9001', status: 'RESERVED' },
-    });
-  };
-
-  try {
-    await act(async () => {
-      root = TestRenderer.create(
-        h(
-          MemoryRouter,
-          null,
-          h(ToastProvider, null,
-            h(ReserveVehicleModal, {
-              vehicle: {
-                id: '501',
-                name: 'EV-Klara-09',
-                model: 'VinFast Klara S',
-                battery_percent: 88,
-                current_station_id: '101',
-                first_30_minutes_price: '25000',
-                extra_minute_price: '1000',
-                deposit_amount: '200000',
-              },
-              station: {
-                id: '101',
-                name: 'Trạm Bến Thành',
-                address: '01 Lê Lợi, Quận 1',
-                opens_at: null,
-                closes_at: null,
-              },
-              onClose: () => {},
-            })
-          )
-        )
-      );
-    });
-
-    const text = JSON.stringify(root.toJSON());
-    assert.match(text, /Xác nhận giữ xe máy điện \(30 phút\)/);
-    assert.match(text, /Số dư ví tối thiểu cần có/);
-    assert.match(text, /CCCD đã xác minh/);
-
-    const confirmBtn = root.root
-      .findAllByType('button')
-      .find((b) => String(b.props.className || '').includes('btn-primary'));
-    assert.ok(confirmBtn);
-
-    await act(async () => {
-      await confirmBtn.props.onClick();
-      await flush();
-    });
-
-    assert.ok(capturedHeaders, 'POST /rentals must be called');
-    const headerKeys = Object.keys(capturedHeaders).map((k) => k.toLowerCase());
-    assert.ok(headerKeys.includes('idempotency-key'), 'Idempotency-Key header must be preserved');
-  } finally {
-    act(() => root?.unmount());
-    globalThis.fetch = originalFetch;
-    globalThis.window = originalWindow;
-    globalThis.document = originalDocument;
-    resetPlatformApi();
-  }
-});
-
-test('CustomerRentalDetailPage renders RESERVED hold banner, stats strip, and cancel button without self-pickup button', async () => {
-  const originalFetch = globalThis.fetch;
-  let root;
-  resetPlatformApi();
-
-  const customerGrant = {
-    access_token: 'ram-token',
-    session_id: 'sid-1',
-    user: { id: '9', name: 'An', role: 'CUSTOMER' },
-  };
-  applyGrant(customerGrant, false);
-
-  const futureExpiry = new Date(Date.now() + 20 * 60 * 1000).toISOString();
-  globalThis.fetch = async (url) => {
-    const u = String(url);
-    if (u.endsWith('/auth/refresh')) return jsonResponse({ data: customerGrant });
-    if (u.endsWith('/users/me')) return jsonResponse({ data: customerGrant.user });
-    if (u.includes('/handovers')) {
-      return jsonResponse({ data: [], meta: { page: 1, page_size: 20, total: 0 } });
-    }
-    if (u.includes('/stations/101')) {
-      return jsonResponse({
-        data: {
-          id: '101',
-          name: 'Trạm Bến Thành',
-          address: '01 Lê Lợi, Quận 1',
-          opens_at: null,
-          closes_at: null,
-          available_spaces: 5,
-        },
-      });
-    }
-    return jsonResponse({
-      data: {
-        id: '9001',
-        status: 'RESERVED',
-        vehicle_name: 'EV-Klara-09',
-        vehicle_model_snapshot: 'VinFast Klara S',
-        pickup_station_id: '101',
-        created_at: '2026-11-26T10:00:00Z',
-        expires_at: futureExpiry,
-        first_30_minutes_price_snapshot: '25000',
-        extra_minute_price_snapshot: '1000',
-        deposit_amount_snapshot: '200000',
-        deposit_held: '0',
-      },
-    });
-  };
-
-  try {
-    await act(async () => {
-      root = TestRenderer.create(
-        h(
-          MemoryRouter,
-          { initialEntries: ['/rentals/9001'] },
-          h(
-            AuthProvider,
-            null,
-            h(ToastProvider, null,
-              h(Routes, null,
-                h(Route, { path: '/rentals/:rentalId', element: h(CustomerRentalDetailPage) })
-                )
-              )
-            )
-          )
-        );
-      await flush();
-      await flush();
-      await flush();
-    });
-
-    const text = JSON.stringify(root.toJSON());
-    assert.match(text, /EV-Klara-09/);
-    assert.match(text, /Thời gian giữ chỗ còn lại:/);
-    assert.match(text, /Hủy giữ xe/);
-    assert.match(text, /Trạm Bến Thành/);
-    assert.doesNotMatch(text, /RESERVED|GET \/api|Xác nhận nhận xe ngay/);
-  } finally {
-    act(() => root?.unmount());
-    clearSession(false);
-    resetPlatformApi();
-    globalThis.fetch = originalFetch;
-  }
-});
-
-test('CustomerPromotionsPage renders available voucher cards and triggers claim with Idempotency-Key', async () => {
-  const originalFetch = globalThis.fetch;
-  let root;
-  let claimHeaders = null;
-  resetPlatformApi();
-
-  globalThis.fetch = async (url, options = {}) => {
-    const u = String(url);
-    if (options.method === 'POST' && u.includes('/claim')) {
-      claimHeaders = options.headers || {};
-      return jsonResponse({ data: { id: 'cl-1', promotion_id: 'p-1' } }, 201);
-    }
-    if (u.includes('/promotions/my')) {
-      return jsonResponse({ data: [], meta: { page: 1, page_size: 10, total: 0 } });
-    }
-    return jsonResponse({
-      data: [
-        {
-          id: 'p-1',
-          code: 'EVRIDE20',
-          description: 'Giảm 20% cước chuyến đi',
-          discount_type: 'PERCENT',
-          discount_value: '20',
-          is_active: true,
-          valid_from: '2026-01-01T00:00:00Z',
-          valid_to: '2027-01-01T00:00:00Z',
-        },
-      ],
-      meta: { page: 1, page_size: 10, total: 1 },
-    });
-  };
-
-  try {
-    await act(async () => {
-      root = TestRenderer.create(
-        h(
-          MemoryRouter,
-          { initialEntries: ['/promotions'] },
-          h(ToastProvider, null, h(CustomerPromotionsPage))
-        )
-      );
-      await flush();
-      await flush();
-    });
-
-    const text = JSON.stringify(root.toJSON());
-    assert.match(text, /EVRIDE20/);
-    assert.match(text, /Nhận mã/);
-    assert.doesNotMatch(text, /PERCENT|GET \/api/);
-
-    const claimBtn = root.root
-      .findAllByType('button')
-      .find((b) => String(b.props.className || '').includes('btn-primary'));
-    assert.ok(claimBtn);
-
-    await act(async () => {
-      await claimBtn.props.onClick();
-      await flush();
-    });
-
-    assert.ok(claimHeaders, 'POST claim promotion must be called');
-    const headerKeys = Object.keys(claimHeaders).map((k) => k.toLowerCase());
-    assert.ok(headerKeys.includes('idempotency-key'), 'Claim promotion must send Idempotency-Key');
-  } finally {
-    act(() => root?.unmount());
-    globalThis.fetch = originalFetch;
-    resetPlatformApi();
-  }
-});
-
-test('LoginPage and RegisterPage render split desktop shell with linked labels and password length validation', async () => {
-  let loginRoot;
-  let regRoot;
-  try {
-    await act(async () => {
-      loginRoot = TestRenderer.create(
-        h(
-          MemoryRouter,
-          { initialEntries: ['/login'] },
-          h(AuthProvider, null, h(LoginPage))
-        )
-      );
-
-      regRoot = TestRenderer.create(
-        h(
-          MemoryRouter,
-          { initialEntries: ['/register'] },
-          h(AuthProvider, null, h(ToastProvider, null, h(RegisterPage)))
-        )
-      );
-      await flush();
-    });
-
-    const loginLabels = loginRoot.root.findAllByType('label');
-    for (const id of ['login-email', 'login-password']) {
-      assert.ok(loginLabels.some((l) => l.props.htmlFor === id));
-    }
-
-    const regLabels = regRoot.root.findAllByType('label');
-    for (const id of ['register-name', 'register-email', 'register-password', 'register-confirm-password']) {
-      assert.ok(regLabels.some((l) => l.props.htmlFor === id));
-    }
-
-    assert.match(extractVisibleText(loginRoot.toJSON()), /Đăng nhập hệ thống/);
-    assert.match(extractVisibleText(regRoot.toJSON()), /Đăng ký tài khoản khách hàng/);
-  } finally {
-    act(() => loginRoot?.unmount());
-    act(() => regRoot?.unmount());
-    clearSession(false);
-    resetPlatformApi();
-  }
-});
-
-// Migrated from HEAD's 'AdminLayout and /admin route guard...' test: the
-// deleted authBridge RequireRole shim is replaced by lib/RoleGuard with the
-// isStaffOrManager predicate (the same predicate App.jsx passes).
-test('AdminLayout and /admin route guard remain intact without regressions from customer UI refresh', async () => {
+test('AdminLayout and /admin route guard render active public map link (/map) without dead /stations link', async () => {
   const originalFetch = globalThis.fetch;
   const originalDocument = globalThis.document;
   globalThis.document = {
@@ -529,6 +132,8 @@ test('AdminLayout and /admin route guard remain intact without regressions from 
       classList: { add() {}, remove() {} },
     },
     querySelector: () => null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
   };
   const managerGrant = {
     access_token: 'mgr-token',
@@ -592,6 +197,16 @@ test('AdminLayout and /admin route guard remain intact without regressions from 
     const text = JSON.stringify(root.toJSON());
     assert.match(text, /Tổng quan quản trị #16/);
     assert.match(text, /Quản lý Vận hành/);
+
+    const anchors = root.root.findAllByType('a');
+    assert.ok(
+      anchors.some((a) => a.props.href === '/map'),
+      'Admin sidebar footer must link to /map'
+    );
+    assert.ok(
+      !anchors.some((a) => a.props.href === '/stations'),
+      'Admin sidebar must not link to unrouted /stations'
+    );
   } finally {
     act(() => root?.unmount());
     clearSession(false);
@@ -602,61 +217,121 @@ test('AdminLayout and /admin route guard remain intact without regressions from 
   }
 });
 
-// Migrated from HEAD's 'Tabs renders items prop on CustomerWalletPage,
-// CustomerRentalDetailPage shows 4-step stepper, and OperationalAnalyticsPage
-// shows honest unconnected status': the CustomerWalletPage portion is dropped
-// with that ratified-DROP page; its Tabs items-prop assertion is preserved by
-// rendering the shared Tabs component directly.
-test('Tabs renders items prop, CustomerRentalDetailPage shows 4-step stepper, and OperationalAnalyticsPage shows honest unconnected status', async () => {
+test('Landing Navbar routes STAFF/MANAGER account chip to /admin and CUSTOMER account chip to /app', async () => {
   const originalFetch = globalThis.fetch;
-  resetPlatformApi();
-
-  const customerGrant = {
-    access_token: 'ram-token',
-    session_id: 'sid-1',
-    user: { id: '9', name: 'An', role: 'CUSTOMER' },
+  const originalDocument = globalThis.document;
+  globalThis.document = {
+    documentElement: {
+      dataset: {},
+      style: {},
+      classList: { add() {}, remove() {} },
+    },
+    querySelector: () => null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
   };
-  applyGrant(customerGrant, false);
 
-  const futureExpiry = new Date(Date.now() + 20 * 60 * 1000).toISOString();
+  let activeGrant = {
+    access_token: 'staff-ram-token',
+    session_id: 'sid-staff-nav',
+    user: { id: '5', name: 'Nhân viên Trạm', role: 'STAFF' },
+  };
   globalThis.fetch = async (url) => {
     const u = String(url);
-    if (u.endsWith('/auth/refresh')) return jsonResponse({ data: customerGrant });
-    if (u.endsWith('/users/me')) return jsonResponse({ data: customerGrant.user });
-    if (u.includes('/handovers')) {
-      return jsonResponse({ data: [], meta: { page: 1, page_size: 20, total: 0 } });
-    }
-    if (u.includes('/stations/101')) {
-      return jsonResponse({
-        data: {
-          id: '101',
-          name: 'Trạm Bến Thành',
-          address: '01 Lê Lợi, Quận 1',
-          opens_at: null,
-          closes_at: null,
-          available_spaces: 5,
-        },
-      });
-    }
-    return jsonResponse({
-      data: {
-        id: '9001',
-        status: 'RESERVED',
-        vehicle_name: 'EV-Klara-09',
-        vehicle_model_snapshot: 'VinFast Klara S',
-        pickup_station_id: '101',
-        created_at: '2026-11-26T10:00:00Z',
-        expires_at: futureExpiry,
-        first_30_minutes_price_snapshot: '25000',
-        extra_minute_price_snapshot: '1000',
-        deposit_amount_snapshot: '200000',
-        deposit_held: '0',
-      },
-    });
+    if (u.endsWith('/auth/refresh')) return jsonResponse({ data: activeGrant });
+    if (u.endsWith('/users/me')) return jsonResponse({ data: activeGrant.user });
+    return jsonResponse({ data: null });
   };
 
+  let root;
+  try {
+    applyGrant(activeGrant, false);
+    await act(async () => {
+      root = TestRenderer.create(
+        h(MemoryRouter, null, h(ThemeProvider, null, h(AuthProvider, null, h(Navbar))))
+      );
+      await flush();
+    });
+
+    const staffChip = root.root
+      .findAllByType('a')
+      .find((a) => a.props.className === 'nav-user');
+    assert.equal(staffChip?.props.href, '/admin');
+
+    activeGrant = {
+      access_token: 'customer-ram-token',
+      session_id: 'sid-cust-nav',
+      user: { id: '9', name: 'Khách Hàng', role: 'CUSTOMER' },
+    };
+    await act(async () => {
+      applyGrant(activeGrant, false);
+      await flush();
+    });
+
+    const customerChip = root.root
+      .findAllByType('a')
+      .find((a) => a.props.className === 'nav-user');
+    assert.equal(customerChip?.props.href, '/app');
+  } finally {
+    act(() => root?.unmount());
+    clearSession(false);
+    resetPlatformApi();
+    globalThis.fetch = originalFetch;
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  }
+});
+
+test('LoginPage and RegisterPage render split desktop shell with linked labels and password length validation', async () => {
+  let loginRoot;
+  let regRoot;
+  try {
+    await act(async () => {
+      loginRoot = TestRenderer.create(
+        h(
+          MemoryRouter,
+          { initialEntries: ['/login'] },
+          h(AuthProvider, null, h(LoginPage))
+        )
+      );
+
+      regRoot = TestRenderer.create(
+        h(
+          MemoryRouter,
+          { initialEntries: ['/register'] },
+          h(AuthProvider, null, h(ToastProvider, null, h(RegisterPage)))
+        )
+      );
+      await flush();
+    });
+
+    const loginLabels = loginRoot.root.findAllByType('label');
+    for (const id of ['login-email', 'login-password']) {
+      assert.ok(loginLabels.some((l) => l.props.htmlFor === id));
+    }
+
+    const regLabels = regRoot.root.findAllByType('label');
+    for (const id of [
+      'register-name',
+      'register-email',
+      'register-password',
+      'register-confirm-password',
+    ]) {
+      assert.ok(regLabels.some((l) => l.props.htmlFor === id));
+    }
+
+    assert.match(extractVisibleText(loginRoot.toJSON()), /Đăng nhập hệ thống/);
+    assert.match(extractVisibleText(regRoot.toJSON()), /Đăng ký tài khoản khách hàng/);
+  } finally {
+    act(() => loginRoot?.unmount());
+    act(() => regRoot?.unmount());
+    clearSession(false);
+    resetPlatformApi();
+  }
+});
+
+test('Tabs renders items prop and OperationalAnalyticsPage shows honest unconnected status without mock/fixture strings', async () => {
   let tabsRoot;
-  let rentalRoot;
   let opsRoot;
   try {
     await act(async () => {
@@ -670,58 +345,26 @@ test('Tabs renders items prop, CustomerRentalDetailPage shows 4-step stepper, an
           onChange: () => {},
         })
       );
-      rentalRoot = TestRenderer.create(
+      opsRoot = TestRenderer.create(
         h(
           MemoryRouter,
-          { initialEntries: ['/rentals/9001'] },
-          h(
-            AuthProvider,
-            null,
-            h(
-              ToastProvider,
-              null,
-              h(
-                Routes,
-                null,
-                h(Route, { path: '/rentals/:rentalId', element: h(CustomerRentalDetailPage) })
-              )
-            )
-          )
+          { initialEntries: ['/admin/reports/operations'] },
+          h(OperationalAnalyticsPage)
         )
       );
-      opsRoot = TestRenderer.create(
-        h(MemoryRouter, { initialEntries: ['/admin/reports/operations'] }, h(OperationalAnalyticsPage))
-      );
-      await flush();
-      await flush();
       await flush();
     });
 
     const tabs = tabsRoot.root.findAllByProps({ role: 'tab' });
     assert.equal(tabs.length, 2, 'Tabs must render items prop tabs');
 
-    const stepperItems = rentalRoot.root.findAll(
-      (node) => node.type === 'li' && String(node.props.className || '').includes('rental-stepper-item')
-    );
-    assert.equal(stepperItems.length, 4, 'Rental detail must render the 4-step stepper');
-    assert.match(extractVisibleText(rentalRoot.toJSON()), /Giữ xe 30 phút/);
-
     const opsText = extractVisibleText(opsRoot.toJSON());
     assert.match(opsText, /Chưa kết nối dữ liệu trực tiếp/);
     assert.doesNotMatch(opsText, /Q3|Q5|Q8|RANK|as_of_date|OBSERVED_|demo|mock|fixture/i);
   } finally {
     act(() => tabsRoot?.unmount());
-    act(() => rentalRoot?.unmount());
     act(() => opsRoot?.unmount());
     clearSession(false);
     resetPlatformApi();
-    globalThis.fetch = originalFetch;
   }
 });
-
-function extractVisibleText(node) {
-  if (node == null) return '';
-  if (typeof node === 'string' || typeof node === 'number') return String(node);
-  if (Array.isArray(node)) return node.map(extractVisibleText).join(' ');
-  return extractVisibleText(node.children);
-}

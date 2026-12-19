@@ -114,6 +114,7 @@ export default function Navbar({ onSearch }) {
   // rAF measurement of the sentinel (an IntersectionObserver twin used to
   // race the same boolean and could stall in throttled previews).
   useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return undefined;
     const sentinel = document.querySelector('[data-hero-sentinel]');
     let rafId = null;
     const update = () => {
@@ -136,7 +137,7 @@ export default function Navbar({ onSearch }) {
   }, []);
 
   useEffect(() => {
-    if (!drawer) return undefined;
+    if (!drawer || typeof document === 'undefined') return undefined;
     const onKey = (event) => { if (event.key === 'Escape') setDrawer(false); };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);

@@ -99,6 +99,7 @@ export default function TicketDetailPage() {
   const [confirmAction, setConfirmAction] = useState(null);
 
   const [selectedFile, setSelectedFile] = useState(null);
+  const [pendingUploadedFileId, setPendingUploadedFileId] = useState(null);
   const [fileInputKey, setFileInputKey] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
@@ -109,11 +110,12 @@ export default function TicketDetailPage() {
 
   useEffect(() => {
     setSelectedFile(null);
+    setPendingUploadedFileId(null);
     setFileInputKey((k) => k + 1);
     setUploadError('');
     setUpdateError('');
     setConfirmAction(null);
-  }, [ticketId]);
+  }, [ticketId, user?.id]);
 
   useEffect(() => {
     if (ticketQuery.data) {
@@ -167,22 +169,30 @@ export default function TicketDetailPage() {
   const handleUploadEvidence = async (event) => {
     event.preventDefault();
     const identity = captureIdentity();
-    const validationErr = validateEvidenceFile(selectedFile);
-    if (validationErr) {
-      setUploadError(validationErr);
-      return;
+    let fileIdToAttach = pendingUploadedFileId;
+    if (!fileIdToAttach) {
+      const validationErr = validateEvidenceFile(selectedFile);
+      if (validationErr) {
+        setUploadError(validationErr);
+        return;
+      }
     }
     setUploading(true);
     setUploadError('');
     try {
-      const uploaded = await uploadEvidenceFile(selectedFile);
-      // Checkpoint between steps: attach must never fire for a new account.
-      if (!isSameIdentity(identity)) { setUploadError(SESSION_CHANGED_MESSAGE); return; }
-      await attachMutation.execute(`attach_ticket_${ticket.id}_${uploaded.file_id}`, {
-        file_id: uploaded.file_id,
+      if (!fileIdToAttach) {
+        const uploaded = await uploadEvidenceFile(selectedFile);
+        // Checkpoint between steps: attach must never fire for a new account.
+        if (!isSameIdentity(identity)) { setUploadError(SESSION_CHANGED_MESSAGE); return; }
+        fileIdToAttach = uploaded.file_id;
+        setPendingUploadedFileId(fileIdToAttach);
+      }
+      await attachMutation.execute(`attach_ticket_${ticket.id}_${fileIdToAttach}`, {
+        file_id: fileIdToAttach,
       });
       if (!isSameIdentity(identity)) { setUploadError(SESSION_CHANGED_MESSAGE); return; }
-      toast.success(`Đã tải lên và gắn ảnh bằng chứng #${uploaded.file_id} vào yêu cầu hỗ trợ.`);
+      toast.success(`Đã tải lên và gắn ảnh bằng chứng #${fileIdToAttach} vào yêu cầu hỗ trợ.`);
+      setPendingUploadedFileId(null);
       setSelectedFile(null);
       setFileInputKey((k) => k + 1);
       attachmentsQuery.reload();
@@ -304,7 +314,7 @@ export default function TicketDetailPage() {
           )}
 
           <div className="row-wrap">
-            {assignedTo && assignedTo !== ticket.assigned_to && (
+            {assignedTo && String(assignedTo) !== String(ticket.assigned_to || '') && (
               <Button
                 loading={updating}
                 onClick={() => submitPatch({ assigned_to: String(assignedTo) })}
@@ -322,7 +332,7 @@ export default function TicketDetailPage() {
                 }
                 onClick={() => {
                   const payload = { status: nextStatus };
-                  if (assignedTo && assignedTo !== ticket.assigned_to) {
+                  if (assignedTo && String(assignedTo) !== String(ticket.assigned_to || '')) {
                     payload.assigned_to = String(assignedTo);
                   } else if (nextStatus === 'IN_PROGRESS' && assignedTo) {
                     payload.assigned_to = String(assignedTo);
@@ -366,10 +376,19 @@ export default function TicketDetailPage() {
             type="file"
             accept="image/jpeg,image/png,image/webp"
             aria-label="Chọn ảnh bằng chứng (JPEG, PNG, WebP tối đa 10 MiB)"
-            onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+            onChange={(e) => {
+              setSelectedFile(e.target.files?.[0] || null);
+              setPendingUploadedFileId(null);
+              setUploadError('');
+            }}
           />
-          <Button type="submit" variant="primary" disabled={!selectedFile} loading={uploading}>
-            Tải lên &amp; Gắn vào yêu cầu
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!selectedFile && !pendingUploadedFileId}
+            loading={uploading}
+          >
+            {pendingUploadedFileId ? 'Thử gắn lại ảnh đã tải' : 'Tải lên & Gắn vào yêu cầu'}
           </Button>
         </form>
         {uploadError && (
