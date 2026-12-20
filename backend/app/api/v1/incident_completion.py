@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 
-from app.api.helpers import financial_write
 from app.core.dependencies import (
     Actor,
     DB,
@@ -16,6 +17,7 @@ from app.schemas.incident_finance import (
     FinancialEvidence,
 )
 from app.services import incident_completion as service
+from app.services import incident_finance as finance_service
 
 
 router = APIRouter(
@@ -28,17 +30,20 @@ router = APIRouter(
 def write_action(
     db, request, actor, body, incident_id, key, action
 ):
-    return financial_write(
+    result = finance_service.financial_write(
         db,
-        request,
         actor,
         body,
         incident_id,
         key,
         action,
+        method=request.method,
+        path=request.url.path,
+        encode=jsonable_encoder,
         with_wallet=True,
         with_record=True,
     )
+    return JSONResponse(status_code=result.status_code, content=result.body)
 
 
 @router.get("/{incident_id}/finance-summary")

@@ -312,6 +312,62 @@ class OperationsServiceBatchCTests(unittest.TestCase):
 
 
 class IncidentServicesBatchCTests(unittest.TestCase):
+    def test_financial_write_delegates_idempotent_transaction_to_uow(self):
+        for with_record in (False, True):
+            with self.subTest(with_record=with_record):
+                db = MagicMock()
+                actor = SimpleNamespace(id=12)
+                body = SimpleNamespace(
+                    evidence_ticket_id=45,
+                    model_dump=MagicMock(return_value={"amount": "12.00"}),
+                )
+                context = object()
+                record = SimpleNamespace(id=78)
+                action = MagicMock(return_value={"ok": True})
+                result = SimpleNamespace(status_code=200, body={"data": {"ok": True}})
+
+                with (
+                    patch.object(finance_service, "lock_context", return_value=context) as mock_lock,
+                    patch.object(finance_service.uow, "run_write", return_value=result) as mock_run_write,
+                ):
+                    returned = finance_service.financial_write(
+                        db,
+                        actor,
+                        body,
+                        99,
+                        "idem-finance-123456",
+                        action,
+                        method="POST",
+                        path="/api/v1/rental-incidents/99/settle-rent",
+                        encode=lambda value: value,
+                        with_wallet=True,
+                        with_record=with_record,
+                    )
+                    options = mock_run_write.call_args.kwargs
+                    prepared_context = options["prepare"]()
+
+                self.assertIs(returned, result)
+                self.assertIs(mock_run_write.call_args.args[0], db)
+                self.assertTrue(options["idempotent"])
+                self.assertEqual(options["actor_id"], actor.id)
+                self.assertEqual(options["method"], "POST")
+                self.assertEqual(
+                    options["path"], "/api/v1/rental-incidents/99/settle-rent"
+                )
+                self.assertEqual(options["key"], "idem-finance-123456")
+                self.assertEqual(options["payload"], {"amount": "12.00"})
+                self.assertEqual(options["pass_idempotency_record"], with_record)
+
+                self.assertIs(prepared_context, context)
+                mock_lock.assert_called_once_with(db, 99, 45, with_wallet=True)
+
+                if with_record:
+                    self.assertEqual(options["execute"](context, record), {"ok": True})
+                    action.assert_called_once_with(db, context, actor, body, record)
+                else:
+                    self.assertEqual(options["execute"](context), {"ok": True})
+                    action.assert_called_once_with(db, context, actor, body)
+
     def test_finance_summary_blocks_other_customer_with_404_without_lock_or_rollback(self):
         db = MagicMock()
         db.scalar.return_value = 10  # owner_id = customer A
@@ -396,6 +452,18 @@ class IncidentServicesBatchCTests(unittest.TestCase):
 
 
 class BatchCBoundaryGuardTests(unittest.TestCase):
+    def test_financial_write_lives_in_service_not_api_helpers(self):
+        helper_content = (APP_DIR / "api" / "helpers.py").read_text(encoding="utf-8")
+        finance_service_content = (
+            APP_DIR / "services" / "incident_finance.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertNotIn("def financial_write", helper_content)
+        self.assertIn("def financial_write", finance_service_content)
+        for filename in ("incident_finance.py", "incident_completion.py"):
+            content = (APP_DIR / "api" / "v1" / filename).read_text(encoding="utf-8")
+            self.assertNotIn("from app.api.helpers import financial_write", content)
+
     def test_batch_c_routers_and_helpers_have_no_direct_db_or_session_ops(self):
         targets = [
             APP_DIR / "api" / "helpers.py",

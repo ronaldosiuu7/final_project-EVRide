@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import select
 
@@ -18,7 +20,9 @@ from app.models import (
 from app.services import incidents as core
 from app.services import operations as ops
 from app.services import rentals as rental_service
+from app.services import uow
 from app.services.errors import ServiceError
+from app.services.uow import WriteResult
 
 
 ZERO = Decimal("0.00")
@@ -215,6 +219,48 @@ def lock_context(
         "wallet": wallet,
         "ticket": ticket,
     }
+
+
+def financial_write(
+    db,
+    actor,
+    body,
+    incident_id,
+    key,
+    action: Callable[..., Any],
+    *,
+    method: str,
+    path: str,
+    encode: Callable[[Any], Any],
+    with_wallet: bool = False,
+    with_record: bool = False,
+) -> WriteResult:
+    """Orchestrate an idempotent incident-finance write without HTTP concerns."""
+    if with_record:
+        def execute(context, record):
+            return action(db, context, actor, body, record)
+    else:
+        def execute(context):
+            return action(db, context, actor, body)
+
+    return uow.run_write(
+        db,
+        prepare=lambda: lock_context(
+            db,
+            incident_id,
+            body.evidence_ticket_id,
+            with_wallet=with_wallet,
+        ),
+        execute=execute,
+        encode=encode,
+        idempotent=True,
+        actor_id=actor.id,
+        method=method,
+        path=path,
+        key=key,
+        payload=body.model_dump(mode="json", exclude_unset=True),
+        pass_idempotency_record=with_record,
+    )
 
 
 def require_case(context):
