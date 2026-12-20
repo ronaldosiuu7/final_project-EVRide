@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime, timezone
+from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -19,7 +20,22 @@ from app.models import (
     VehicleMoveAudit,
     VehiclePricingHistory,
 )
+from app.schemas.fleet import (
+    BatteryUpdate,
+    PriceCreate,
+    StationCreate,
+    StationUpdate,
+    VehicleCreate,
+    VehicleMoveRequest,
+    VehicleStatusUpdate,
+    VehicleUpdate,
+    price_out,
+    station_out,
+    vehicle_out,
+)
+from app.services import uow
 from app.services.errors import ServiceError
+from app.services.uow import WriteResult
 from app.services.rental_guards import vehicle_blocking_clause
 
 LOCAL_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -538,3 +554,581 @@ def create_price_version(
     )
     session.flush()
     return row
+
+STATION_STATUSES = {"ACTIVE", "INACTIVE"}
+VEHICLE_STATUSES = {
+    "AVAILABLE",
+    "RESERVED",
+    "RENTED",
+    "RETURN_PENDING",
+    "MAINTENANCE",
+    "SUSPECTED_STOLEN",
+    "STOLEN",
+}
+
+
+def _identity(value: Any) -> Any:
+    return value
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _validate_enum_filter(value: str | None, allowed: set[str], field: str) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip().upper()
+    if normalized not in allowed:
+        raise ServiceError(
+            422,
+            "VALIDATION_ERROR",
+            f"Giá trị lọc {field} không hợp lệ.",
+        )
+    return normalized
+
+
+def _public_vehicle_query():
+    local_time = datetime.now(LOCAL_TZ).time()
+    active_maintenance = (
+        select(MaintenanceOrder.id)
+        .where(
+            MaintenanceOrder.vehicle_id == Vehicle.id,
+            MaintenanceOrder.status.in_(("OPEN", "IN_PROGRESS")),
+        )
+        .exists()
+    )
+    active_station = (
+        select(Station.id)
+        .where(
+            Station.id == Vehicle.current_station_id,
+            Station.status == "ACTIVE",
+            or_(
+                Station.opens_at.is_(None),
+                and_(
+                    Station.opens_at < Station.closes_at,
+                    Station.opens_at <= local_time,
+                    Station.closes_at > local_time,
+                ),
+                and_(
+                    Station.opens_at > Station.closes_at,
+                    or_(
+                        Station.opens_at <= local_time,
+                        Station.closes_at > local_time,
+                    ),
+                ),
+            ),
+        )
+        .exists()
+    )
+    return select(Vehicle).where(
+        Vehicle.status == "AVAILABLE",
+        Vehicle.battery_percent >= 30,
+        Vehicle.current_station_id.is_not(None),
+        active_station,
+        ~active_maintenance,
+    )
+
+
+def _station_view(
+    session: Session,
+    station: Station,
+    *,
+    counts_by_id: dict[int, tuple[int, int]] | None = None,
+    now: datetime | None = None,
+) -> dict:
+    if counts_by_id is not None:
+        occupied, rentable = counts_by_id.get(station.id, (0, 0))
+    else:
+        occupied, rentable = station_counts(session, station.id)
+    if not station_is_open(station, now):
+        rentable = 0
+    return station_out(station, occupied=occupied, rentable=rentable)
+
+
+def _paginate(query, count_query, session: Session, page: int, page_size: int):
+    total = session.scalar(count_query) or 0
+    items = session.scalars(
+        query.offset((page - 1) * page_size).limit(page_size)
+    ).all()
+    return items, total
+
+
+def list_public_stations(
+    db: Session,
+    *,
+    q: str | None = None,
+    has_available_vehicles: bool | None = None,
+    has_return_space: bool | None = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[dict], int]:
+    query = select(Station).where(Station.status == "ACTIVE")
+    if q and q.strip():
+        pattern = f"%{_escape_like(q.strip())}%"
+        query = query.where(
+            Station.name.ilike(pattern, escape="\\")
+            | Station.address.ilike(pattern, escape="\\")
+        )
+    stations = db.scalars(query.order_by(Station.id)).all()
+    counts_by_id = station_counts_map(db, [station.id for station in stations])
+    now = datetime.now(timezone.utc)
+    result = []
+    for station in stations:
+        occupied, rentable = counts_by_id.get(station.id, (0, 0))
+        is_open = station_is_open(station, now)
+        if not is_open:
+            rentable = 0
+        if (
+            has_available_vehicles is not None
+            and (rentable > 0) != has_available_vehicles
+        ):
+            continue
+        has_space = station.capacity - occupied > 0 and is_open
+        if has_return_space is not None and has_space != has_return_space:
+            continue
+        result.append(station_out(station, occupied=occupied, rentable=rentable))
+    total = len(result)
+    start = (page - 1) * page_size
+    return result[start : start + page_size], total
+
+
+def get_station_detail(
+    db: Session,
+    station_id: int,
+    actor: User | None,
+) -> dict:
+    station = db.get(Station, station_id)
+    is_staff = actor is not None and actor.role in ("STAFF", "MANAGER")
+    if station is None or (not is_staff and station.status != "ACTIVE"):
+        raise ServiceError(404, "NOT_FOUND", "Trạm không tồn tại.")
+    return _station_view(db, station)
+
+
+def list_station_vehicles(
+    db: Session,
+    station_id: int,
+    *,
+    model: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[dict], int]:
+    station = db.get(Station, station_id)
+    if station is None or station.status != "ACTIVE":
+        raise ServiceError(404, "NOT_FOUND", "Trạm không tồn tại.")
+    query = _public_vehicle_query().where(Vehicle.current_station_id == station_id)
+    if model and model.strip():
+        query = query.where(func.upper(Vehicle.model) == model.strip().upper())
+    count_query = select(func.count()).select_from(query.subquery())
+    vehicles, total = _paginate(
+        query.order_by(Vehicle.id), count_query, db, page, page_size
+    )
+    return [vehicle_out(vehicle) for vehicle in vehicles], total
+
+
+def list_vehicles(
+    db: Session,
+    actor: User | None,
+    *,
+    station_id: int | None = None,
+    model: str | None = None,
+    q: str | None = None,
+    status: str | None = None,
+    min_battery: int | None = None,
+    max_battery: int | None = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[dict], int]:
+    if (
+        min_battery is not None
+        and max_battery is not None
+        and min_battery > max_battery
+    ):
+        raise ServiceError(
+            422,
+            "VALIDATION_ERROR",
+            "min_battery không được lớn hơn max_battery.",
+        )
+    query = _public_vehicle_query()
+    is_staff = actor is not None and actor.role in ("STAFF", "MANAGER")
+    if is_staff:
+        query = select(Vehicle)
+        normalized_status = _validate_enum_filter(status, VEHICLE_STATUSES, "status")
+        if normalized_status:
+            query = query.where(Vehicle.status == normalized_status)
+        if min_battery is not None:
+            query = query.where(Vehicle.battery_percent >= min_battery)
+        if max_battery is not None:
+            query = query.where(Vehicle.battery_percent <= max_battery)
+    if station_id is not None:
+        query = query.where(Vehicle.current_station_id == station_id)
+    if model and model.strip():
+        query = query.where(func.upper(Vehicle.model) == model.strip().upper())
+    if q and q.strip():
+        pattern = f"%{_escape_like(q.strip())}%"
+        query = query.where(
+            Vehicle.name.ilike(pattern, escape="\\")
+            | Vehicle.model.ilike(pattern, escape="\\")
+        )
+    count_query = select(func.count()).select_from(query.subquery())
+    vehicles, total = _paginate(
+        query.order_by(Vehicle.id), count_query, db, page, page_size
+    )
+    return [vehicle_out(vehicle) for vehicle in vehicles], total
+
+
+def get_vehicle_detail(
+    db: Session,
+    vehicle_id: int,
+    actor: User | None,
+) -> dict:
+    vehicle = db.get(Vehicle, vehicle_id)
+    is_staff = actor is not None and actor.role in ("STAFF", "MANAGER")
+    if vehicle is None:
+        raise ServiceError(404, "NOT_FOUND", "Xe không tồn tại.")
+    if not is_staff:
+        public_vehicle = db.scalar(
+            _public_vehicle_query().where(Vehicle.id == vehicle_id)
+        )
+        if public_vehicle is None:
+            raise ServiceError(404, "NOT_FOUND", "Xe không tồn tại.")
+    return vehicle_out(vehicle)
+
+
+def list_admin_stations(
+    db: Session,
+    *,
+    q: str | None = None,
+    status: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[dict], int]:
+    query = select(Station)
+    count_query = select(func.count()).select_from(Station)
+    normalized_status = _validate_enum_filter(status, STATION_STATUSES, "status")
+    if normalized_status:
+        query = query.where(Station.status == normalized_status)
+        count_query = count_query.where(Station.status == normalized_status)
+    if q and q.strip():
+        pattern = f"%{_escape_like(q.strip())}%"
+        predicate = Station.name.ilike(pattern, escape="\\") | Station.address.ilike(
+            pattern, escape="\\"
+        )
+        query = query.where(predicate)
+        count_query = count_query.where(predicate)
+    stations, total = _paginate(
+        query.order_by(Station.id), count_query, db, page, page_size
+    )
+    counts_by_id = station_counts_map(db, [station.id for station in stations])
+    now = datetime.now(timezone.utc)
+    return [
+        _station_view(db, station, counts_by_id=counts_by_id, now=now)
+        for station in stations
+    ], total
+
+
+def create_station_tx(
+    db: Session,
+    actor: User,
+    body: StationCreate,
+    *,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def _execute(_ctx):
+        station = create_station(db, body.model_dump(), actor_id=actor.id)
+        db.flush()
+        db.refresh(station)
+        return _station_view(db, station)
+
+    return uow.run_write(
+        db,
+        execute=_execute,
+        encode=encode,
+        status_code=201,
+        idempotent=False,
+    )
+
+
+def update_station_tx(
+    db: Session,
+    actor: User,
+    station_id: int,
+    body: StationUpdate,
+    *,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def _execute(_ctx):
+        station = update_station(
+            db,
+            station_id,
+            body.model_dump(exclude_unset=True),
+            actor_id=actor.id,
+        )
+        db.flush()
+        db.refresh(station)
+        return _station_view(db, station)
+
+    return uow.run_write(
+        db,
+        execute=_execute,
+        encode=encode,
+        status_code=200,
+        idempotent=False,
+    )
+
+
+def create_vehicle_tx(
+    db: Session,
+    actor: User,
+    body: VehicleCreate,
+    *,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def _execute(_ctx):
+        vehicle = create_vehicle(db, body.model_dump(), actor.id)
+        db.flush()
+        db.refresh(vehicle)
+        return vehicle_out(vehicle)
+
+    return uow.run_write(
+        db,
+        execute=_execute,
+        encode=encode,
+        status_code=201,
+        idempotent=False,
+    )
+
+
+def update_vehicle_tx(
+    db: Session,
+    actor: User,
+    vehicle_id: int,
+    body: VehicleUpdate,
+    *,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def _execute(_ctx):
+        vehicle = update_vehicle(
+            db,
+            vehicle_id,
+            body.model_dump(exclude_unset=True),
+            actor_id=actor.id,
+        )
+        db.flush()
+        db.refresh(vehicle)
+        return vehicle_out(vehicle)
+
+    return uow.run_write(
+        db,
+        execute=_execute,
+        encode=encode,
+        status_code=200,
+        idempotent=False,
+    )
+
+
+def set_vehicle_battery_tx(
+    db: Session,
+    actor: User,
+    vehicle_id: int,
+    body: BatteryUpdate,
+    *,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def _execute(_ctx):
+        vehicle = set_vehicle_battery(
+            db, vehicle_id, body.battery_percent, body.note, actor.id
+        )
+        db.flush()
+        db.refresh(vehicle)
+        return vehicle_out(vehicle)
+
+    return uow.run_write(
+        db,
+        execute=_execute,
+        encode=encode,
+        status_code=200,
+        idempotent=False,
+    )
+
+
+def set_vehicle_status_tx(
+    db: Session,
+    actor: User,
+    vehicle_id: int,
+    body: VehicleStatusUpdate,
+    *,
+    idempotency_key: str | None,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def _execute(_ctx):
+        vehicle = set_vehicle_status(
+            db, vehicle_id, body.status, body.note, actor.id
+        )
+        db.flush()
+        db.refresh(vehicle)
+        return vehicle_out(vehicle)
+
+    return uow.run_write(
+        db,
+        execute=_execute,
+        encode=encode,
+        status_code=200,
+        idempotent=True,
+        actor_id=actor.id,
+        method="POST",
+        path=f"/api/v1/vehicles/{vehicle_id}/status",
+        key=idempotency_key,
+        payload=body.model_dump(mode="json"),
+    )
+
+
+def move_vehicle_tx(
+    db: Session,
+    actor: User,
+    vehicle_id: int,
+    body: VehicleMoveRequest,
+    *,
+    idempotency_key: str | None,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def _execute(_ctx, record):
+        vehicle = move_vehicle(
+            db,
+            vehicle_id,
+            body.target_station_id,
+            body.note,
+            actor.id,
+            record.id,
+        )
+        db.flush()
+        db.refresh(vehicle)
+        return vehicle_out(vehicle)
+
+    return uow.run_write(
+        db,
+        execute=_execute,
+        encode=encode,
+        status_code=200,
+        idempotent=True,
+        actor_id=actor.id,
+        method="POST",
+        path=f"/api/v1/vehicles/{vehicle_id}/move",
+        key=idempotency_key,
+        payload=body.model_dump(mode="json"),
+        pass_idempotency_record=True,
+        retry_deadlock=True,
+    )
+
+
+def list_vehicle_move_history(
+    db: Session,
+    vehicle_id: int,
+    *,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[dict], int]:
+    if db.get(Vehicle, vehicle_id) is None:
+        raise ServiceError(404, "NOT_FOUND", "Xe không tồn tại.")
+    query = select(VehicleMoveAudit).where(VehicleMoveAudit.vehicle_id == vehicle_id)
+    count_query = select(func.count()).select_from(VehicleMoveAudit).where(
+        VehicleMoveAudit.vehicle_id == vehicle_id
+    )
+    records, total = _paginate(
+        query.order_by(VehicleMoveAudit.moved_at.desc(), VehicleMoveAudit.id.desc()),
+        count_query,
+        db,
+        page,
+        page_size,
+    )
+    data = [
+        {
+            "id": str(row.id),
+            "vehicle_id": str(row.vehicle_id),
+            "from_station_id": str(row.from_station_id),
+            "to_station_id": str(row.to_station_id),
+            "actor_id": str(row.actor_id),
+            "note": row.note,
+            "moved_at": row.moved_at,
+        }
+        for row in records
+    ]
+    return data, total
+
+
+def list_prices(
+    db: Session,
+    *,
+    vehicle_id: int | None = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[dict], int]:
+    query = select(VehiclePricingHistory)
+    if vehicle_id is not None:
+        query = query.where(VehiclePricingHistory.vehicle_id == vehicle_id)
+        count_query = select(func.count()).select_from(VehiclePricingHistory).where(
+            VehiclePricingHistory.vehicle_id == vehicle_id
+        )
+        order = (VehiclePricingHistory.version_number.desc(), VehiclePricingHistory.id.desc())
+    else:
+        latest = (
+            select(
+                VehiclePricingHistory.vehicle_id,
+                func.max(VehiclePricingHistory.version_number).label("version_number"),
+            )
+            .group_by(VehiclePricingHistory.vehicle_id)
+            .subquery()
+        )
+        query = query.join(
+            latest,
+            (latest.c.vehicle_id == VehiclePricingHistory.vehicle_id)
+            & (latest.c.version_number == VehiclePricingHistory.version_number),
+        )
+        count_query = select(func.count()).select_from(latest)
+        order = (VehiclePricingHistory.vehicle_id.asc(),)
+    rows, total = _paginate(query.order_by(*order), count_query, db, page, page_size)
+    return [price_out(row) for row in rows], total
+
+
+def get_price_detail(db: Session, price_id: int) -> dict:
+    row = db.get(VehiclePricingHistory, price_id)
+    if row is None:
+        raise ServiceError(404, "NOT_FOUND", "Phiên bản giá không tồn tại.")
+    return price_out(row)
+
+
+def create_price_version_tx(
+    db: Session,
+    actor: User,
+    body: PriceCreate,
+    *,
+    idempotency_key: str | None,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def _execute(_ctx):
+        row = create_price_version(
+            db,
+            body.vehicle_id,
+            {
+                "first_30_minutes_price": body.first_30_minutes_price,
+                "extra_minute_price": body.extra_minute_price,
+                "deposit_amount": body.deposit_amount,
+            },
+            actor.id,
+        )
+        db.flush()
+        db.refresh(row)
+        return price_out(row)
+
+    return uow.run_write(
+        db,
+        execute=_execute,
+        encode=encode,
+        status_code=201,
+        idempotent=True,
+        actor_id=actor.id,
+        method="POST",
+        path="/api/v1/prices",
+        key=idempotency_key,
+        payload=body.model_dump(mode="json"),
+    )
