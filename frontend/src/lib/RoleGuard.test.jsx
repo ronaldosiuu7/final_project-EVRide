@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { routerFuture } from './routerFuture.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { api } from './api.js';
 import { installTransport, jsonResponse, makeGrant, makeUser } from './test-utils.js';
@@ -52,7 +53,7 @@ function LocationProbe() {
 function renderGuard({ path, guardProps }) {
   return render(
     <AuthProvider>
-      <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter future={routerFuture} initialEntries={[path]}>
         <Routes>
           <Route path="*" element={<RoleGuard {...guardProps}><div>secret-children</div></RoleGuard>} />
           <Route path="/" element={<div>home-probe</div>} />

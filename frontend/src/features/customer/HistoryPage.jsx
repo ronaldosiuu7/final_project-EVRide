@@ -238,19 +238,19 @@ export default function HistoryPage() {
 
   const stationsQuery = useAllStations();
   const vehicleNamesQuery = useVehicleNameMap();
-  const stations = stationsQuery.data ?? [];
+  const stations = useMemo(() => stationsQuery.data ?? [], [stationsQuery.data]);
   const stationNames = useMemo(() => stationNameMap(stations), [stations]);
   const stationsById = useMemo(
     () => Object.fromEntries(stations.map((station) => [String(station.id), station])),
     [stations],
   );
-  const vehicleNames = vehicleNamesQuery.data ?? {};
+  const vehicleNames = useMemo(() => vehicleNamesQuery.data ?? {}, [vehicleNamesQuery.data]);
 
   const range = monthRange(month);
   const rentalsQuery = useRentals({ status: status || undefined, ...range, page, page_size: HISTORY_RENTALS_PAGE_SIZE });
   const summaryQuery = useRentalSummary(range);
   const rentalSummary = summaryQuery.data;
-  const items = rentalsQuery.data ?? [];
+  const items = useMemo(() => rentalsQuery.data ?? [], [rentalsQuery.data]);
   const meta = rentalsQuery.meta ?? {};
   const loading = rentalsQuery.loading;
   const error = rentalsQuery.error;

@@ -1,7 +1,31 @@
 // @vitest-environment jsdom
-import { cleanup, render } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Marquee, { marqueeLayout } from './Marquee.jsx';
+
+function stubMatchMedia({ compact = false, reducedMotion = false } = {}) {
+  vi.stubGlobal('matchMedia', (query) => ({
+    matches: query.includes('prefers-reduced-motion') ? reducedMotion : compact,
+    media: query,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+}
+
+function stubResizeObserver() {
+  let resize;
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback) { resize = callback; }
+    observe() {}
+    disconnect() {}
+  });
+  return {
+    trigger(target, width) {
+      Object.defineProperty(target, 'clientWidth', { configurable: true, value: width });
+      act(() => resize());
+    },
+  };
+}
 
 describe('marqueeLayout (pure repeat + duration math)', () => {
   it.each([
@@ -27,10 +51,11 @@ describe('marqueeLayout (pure repeat + duration math)', () => {
   });
 });
 
-function renderMarquee(items) {
+function renderMarquee(items, filtered = false) {
   return render(
     <Marquee
       items={items}
+      filtered={filtered}
       viewportClassName="test-marquee"
       trackClassName="test-marquee-track"
       groupClassName="test-marquee-group"
@@ -43,7 +68,94 @@ function renderMarquee(items) {
 }
 
 describe('Marquee (component)', () => {
-  afterEach(() => cleanup());
+  beforeEach(() => {
+    stubMatchMedia();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('renders a single search match without clones or an animated track', () => {
+    const { container } = renderMarquee([{ id: 1 }], true);
+    expect(container.querySelectorAll('.test-marquee-card')).toHaveLength(1);
+    expect(container.querySelector('.test-marquee-track')).toBeNull();
+  });
+
+  it('expands the compact static preview without duplicating items', () => {
+    stubMatchMedia({ compact: true, reducedMotion: true });
+    const { container, getByRole } = renderMarquee(Array.from({ length: 7 }, (_, id) => ({ id })));
+    expect(container.querySelectorAll('.test-marquee-card')).toHaveLength(3);
+    fireEvent.click(getByRole('button', { name: 'Xem thêm (4)' }));
+    expect(container.querySelectorAll('.test-marquee-card')).toHaveLength(7);
+    expect(getByRole('button', { name: 'Thu gọn' }).getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('shows a static 3-item preview for filtered results and expands on demand', () => {
+    stubMatchMedia({ compact: true, reducedMotion: false });
+    const { container, getByRole } = renderMarquee(Array.from({ length: 7 }, (_, id) => ({ id })), true);
+    expect(container.querySelector('.catalog-grid')).toBeTruthy();
+    expect(container.querySelector('.catalog-lane')).toBeNull();
+    expect(container.querySelectorAll('.test-marquee-card')).toHaveLength(3);
+    fireEvent.click(getByRole('button', { name: 'Xem thêm (4)' }));
+    expect(container.querySelectorAll('.test-marquee-card')).toHaveLength(7);
+  });
+
+  it('renders compact unfiltered marquee in one vertical lane by default', () => {
+    stubMatchMedia({ compact: true, reducedMotion: false });
+    stubResizeObserver();
+    const { container, getByRole } = renderMarquee(Array.from({ length: 7 }, (_, id) => ({ id: id + 1 })));
+
+    const grid = container.querySelector('.catalog-grid.is-compact.is-vertical');
+    expect(grid).toBeTruthy();
+    const lanes = grid.querySelectorAll('.catalog-lane');
+    expect(lanes).toHaveLength(1);
+
+    const reel = lanes[0].querySelector('.catalog-reel');
+    expect(reel).toBeTruthy();
+    const batches = reel.querySelectorAll('.catalog-batch');
+    expect(batches).toHaveLength(2);
+    expect(batches[0].hasAttribute('aria-hidden')).toBe(false);
+    expect(batches[1].getAttribute('aria-hidden')).toBe('true');
+
+    const baseCards = batches[0].querySelectorAll('.test-marquee-card');
+    expect(baseCards).toHaveLength(7);
+    expect([...baseCards].map((card) => card.dataset.id).sort()).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+    const cloneCards = batches[1].querySelectorAll('.test-marquee-card');
+    expect(cloneCards).toHaveLength(7);
+    expect([...cloneCards].every((card) => card.dataset.clone === 'true')).toBe(true);
+
+    fireEvent.click(getByRole('button', { name: 'Xem tất cả (7)' }));
+    expect(container.querySelector('.catalog-reel')).toBeNull();
+    expect(container.querySelectorAll('.test-marquee-card')).toHaveLength(7);
+    expect(new Set([...container.querySelectorAll('.test-marquee-card')].map((card) => card.dataset.id)).size).toBe(7);
+  });
+
+  it('uses two lanes at ResizeObserver width 720 with each item once in base groups', () => {
+    stubMatchMedia({ compact: true, reducedMotion: false });
+    const resizeObserver = stubResizeObserver();
+    const { container } = renderMarquee(Array.from({ length: 7 }, (_, id) => ({ id: id + 1 })));
+
+    const grid = container.querySelector('.catalog-grid.is-compact.is-vertical');
+    expect(grid).toBeTruthy();
+    resizeObserver.trigger(grid, 720);
+
+    const lanes = container.querySelectorAll('.catalog-lane');
+    expect(lanes).toHaveLength(2);
+    lanes.forEach((lane) => {
+      expect(lane.querySelector('.catalog-reel')).toBeTruthy();
+      const batches = lane.querySelectorAll('.catalog-batch');
+      expect(batches).toHaveLength(2);
+      expect(batches[0].hasAttribute('aria-hidden')).toBe(false);
+      expect(batches[1].getAttribute('aria-hidden')).toBe('true');
+    });
+
+    const baseCards = [...container.querySelectorAll('.catalog-batch:not([aria-hidden="true"]) .test-marquee-card')];
+    expect(baseCards).toHaveLength(7);
+    expect([...baseCards].map((card) => card.dataset.id).sort()).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+    expect(new Set(baseCards.map((card) => card.dataset.id)).size).toBe(7);
+  });
 
   it('renders a base group and an aria-hidden clone group with caller class names', () => {
     const { container } = renderMarquee([{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }, { id: 5 }, { id: 6 }]);

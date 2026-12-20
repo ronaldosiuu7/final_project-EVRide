@@ -88,7 +88,6 @@ export default function WalletPage() {
 
   const activeFilter = FILTERS.find((item) => item.value === filter) ?? FILTERS[0];
   const txQuery = useWalletTransactions({ type: activeFilter.type, status: status || undefined, page, page_size: WALLET_TRANSACTIONS_PAGE_SIZE });
-  const tx = txQuery.data ?? [];
   // Previous page data stays mounted while a filter/page refetch is in flight
   // (useAsync keeps `data`); swapping in the skeleton collapsed the card
   // height on every filter click and made the whole page jump.
@@ -99,15 +98,16 @@ export default function WalletPage() {
 
   // Search runs over the loaded page (id / content / status / amount text).
   const visibleTx = useMemo(() => {
+    const list = txQuery.data ?? [];
     const needle = search.trim().toLowerCase();
-    if (!needle) return tx;
-    return tx.filter((item) => [
+    if (!needle) return list;
+    return list.filter((item) => [
       String(item.id ?? ''),
       labelForWalletTransactionType(item.type) || '',
       resolveStatus('walletTransaction', item.status).label || '',
       formatMoney(item.amount),
     ].join(' ').toLowerCase().includes(needle));
-  }, [tx, search]);
+  }, [txQuery.data, search]);
 
   const topUpForm = useSubmit(
     async () => {
@@ -421,34 +421,34 @@ export default function WalletPage() {
               </div>
             </>
           ) : (
-            <div className="wal-table-wrap">
-              <table className="wal-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Mã giao dịch</th>
-                    <th scope="col">Nội dung</th>
-                    <th scope="col">Thời gian</th>
-                    <th scope="col" className="is-numeric">Số tiền</th>
-                    <th scope="col">Trạng thái</th>
+            <div className="wal-table-wrap wal-tx-table-wrap">
+              <table className="wal-table wal-tx-table" role="table" aria-label="Lịch sử giao dịch">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th scope="col" role="columnheader">Mã giao dịch</th>
+                    <th scope="col" role="columnheader">Nội dung</th>
+                    <th scope="col" role="columnheader">Thời gian</th>
+                    <th scope="col" role="columnheader" className="is-numeric">Số tiền</th>
+                    <th scope="col" role="columnheader">Trạng thái</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {visibleTx.map((item) => {
                     const isCredit = isCreditWalletTransactionType(item.type);
                     return (
-                      <tr key={item.id}>
-                        <td className="wal-tx-id">{item.id}</td>
-                        <td>
+                      <tr key={item.id} role="row">
+                        <td role="cell" className="wal-tx-id" data-label="Mã giao dịch">{item.id}</td>
+                        <td role="cell" data-label="Nội dung">
                           <span className="wal-tx-content">
                             <strong>{labelForWalletTransactionType(item.type)}</strong>
                             <small>Sau giao dịch: {formatMoney(item.balance_after)}</small>
                           </span>
                         </td>
-                        <td>{formatDateTime(item.created_at)}</td>
-                        <td className={`wal-amount ${isCredit ? 'is-credit' : 'is-debit'}`}>
+                        <td role="cell" data-label="Thời gian">{formatDateTime(item.created_at)}</td>
+                        <td role="cell" data-label="Số tiền" className={`wal-amount ${isCredit ? 'is-credit' : 'is-debit'}`}>
                           {isCredit ? `+${formatMoney(Math.abs(Number(item.amount) || 0))}` : `-${formatMoney(Math.abs(Number(item.amount) || 0))}`}
                         </td>
-                        <td>
+                        <td role="cell" data-label="Trạng thái">
                           <StatusBadge domain="walletTransaction" status={item.status} />
                         </td>
                       </tr>

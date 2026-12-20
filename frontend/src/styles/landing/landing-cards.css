@@ -61,6 +61,11 @@
 .landing .card-meta .icon, .pricing-note .icon { flex: 0 0 auto; margin-top: 2px; color: var(--primary); }
 .landing .card-meta span { min-width: 0; overflow-wrap: anywhere; }
 .landing .card-meta-row { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 2px; }
+.landing .vehicles-section .card-meta-row[data-reveal] { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .landing .vehicles-section [data-revealed] .battery-fill { animation: evBatteryCharge 720ms var(--ease-out); }
+  @keyframes evBatteryCharge { from { transform: scaleX(0); } }
+}
 .landing .card-meta-row span { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
 .landing .card-footer { margin-top: auto; padding-top: 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line-soft); }
 .landing .card-price strong { display: block; font-family: var(--font-display); font-size: 1.0625rem; font-variant-numeric: tabular-nums; }

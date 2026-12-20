@@ -64,7 +64,7 @@ export default function StationMapPage() {
   const kycVerified = kycStage(documents).verified;
 
   const stationsQuery = useAllStations();
-  const stations = stationsQuery.data ?? [];
+  const stations = useMemo(() => stationsQuery.data ?? [], [stationsQuery.data]);
   const {
     selectedId, setSelectedId, focusPosition, setFocusPosition, selectedStation, selectStation,
   } = useStationSelection(stations, { onSelect: () => setSelectedVehicleId(null) });
@@ -82,7 +82,12 @@ export default function StationMapPage() {
   }, [allVehiclesQuery.data]);
 
   const vehiclesQuery = useVehiclesForStation(selectedId);
-  const vehicles = vehiclesQuery.loading ? [] : vehiclesQuery.data ?? [];
+  const selectableVehicles = useMemo(() => {
+    if (vehiclesQuery.loading) return [];
+    const vehicles = vehiclesQuery.data ?? [];
+    const available = vehicles.filter((vehicle) => vehicle.status === 'AVAILABLE');
+    return available.length ? available : vehicles;
+  }, [vehiclesQuery.loading, vehiclesQuery.data]);
 
   // ⌘K / Ctrl+K focuses the floating search (the kbd hint advertises this).
   useModKeyFocus(searchRef);
@@ -111,8 +116,6 @@ export default function StationMapPage() {
     return list;
   }, [stations, query, activeFilter, userPosition, highBatteryStationIds, allVehiclesQuery.data]);
 
-  const availableVehicles = vehicles.filter((vehicle) => vehicle.status === 'AVAILABLE');
-  const selectableVehicles = availableVehicles.length ? availableVehicles : vehicles;
   const selectedVehicle = selectableVehicles.find((v) => String(v.id) === String(selectedVehicleId))
     || selectableVehicles[0]
     || null;
@@ -129,8 +132,7 @@ export default function StationMapPage() {
   // Default to the first rentable scooter whenever the station's fleet loads.
   useEffect(() => {
     setSelectedVehicleId(selectableVehicles[0]?.id ?? null);
-    // selectableVehicles is derived from the query result for this station.
-  }, [selectedId, vehiclesQuery.data]);
+  }, [selectedId, selectableVehicles]);
 
   const locateUser = async () => {
     setLocating(true);

@@ -1,4 +1,35 @@
 /* ---------- Vehicle & station marquees (infinite glide, no library) ---------- */
+.landing .catalog-grid.is-compact.is-vertical {
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+}
+.landing .catalog-lane {
+  overflow: hidden;
+  height: 640px;
+  mask-image: linear-gradient(transparent, black 7%, black 93%, transparent);
+}
+.landing .catalog-batch {
+  display: grid;
+  grid-auto-rows: 1fr;
+  gap: 12px;
+  padding-bottom: 12px;
+}
+.landing .catalog-reel {
+  animation: catalogDown var(--duration) linear infinite;
+}
+.landing .catalog-lane:nth-child(even) .catalog-reel { animation-direction: reverse; }
+@keyframes catalogDown {
+  from { transform: translateY(-50%); }
+  to { transform: translateY(0); }
+}
+@media (hover: hover) {
+  .landing .catalog-lane:hover .catalog-reel { animation-play-state: paused; }
+}
+.landing .catalog-lane:active .catalog-reel { animation-play-state: paused; }
+.landing .catalog-lane .card.is-outside { opacity: 0; pointer-events: none; }
+.landing .catalog-lane:has(:focus-visible) .card { opacity: 1; pointer-events: auto; }
+.landing .catalog-lane:has(:focus-visible) .catalog-reel { animation: none; }
+.landing .catalog-lane:has(:focus-visible) .catalog-batch[aria-hidden] { display: none; }
+.landing .catalog-lane:has(:focus-visible) { overflow-y: auto; mask-image: none; }
 /* Sections clip the track so the page never gains horizontal overflow.
    The marquee viewport lives inside .container, so its length always matches
    the page container (1200px max) instead of bleeding to the screen edges. */
@@ -79,4 +110,15 @@
 .landing .stations-marquee:hover .stations-marquee-track,
 .landing .stations-marquee:focus-within .stations-marquee-track,
 .landing .stations-marquee:active .stations-marquee-track { animation-play-state: paused; }
+
+@media (min-width: 1024px) and (max-height: 960px) {
+  .landing .stations-section :is(.section-action, .section-actions-row) { margin-top: 12px; }
+  .landing :is(.vehicles-marquee, .stations-marquee) { padding-block: 8px; }
+  .landing :is(.vehicles-marquee-card, .stations-marquee-card) .photo {
+    width: 100%; max-height: clamp(124px, 20svh, 180px);
+  }
+  .landing :is(.vehicles-marquee-card, .stations-marquee-card) .card-body {
+    padding: 12px 16px; gap: 6px;
+  }
+}
 

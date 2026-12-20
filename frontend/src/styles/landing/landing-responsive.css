@@ -1,9 +1,59 @@
 /* ---------- Responsive ---------- */
+.landing .catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(264px, 1fr));
+  gap: 16px;
+  scroll-margin-top: calc(var(--header-h) + 16px);
+}
+.landing .catalog-grid .card:is(.vehicles-marquee-card, .stations-marquee-card) { width: auto; }
+.landing .catalog-grid .card-title { margin: 0; }
+.landing .catalog-grid .card-subline span { white-space: normal; }
+.landing .catalog-grid.is-compact {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 12px;
+}
+.landing .catalog-grid.is-compact .card { max-width: 480px; }
+.landing .catalog-grid.is-compact .card-media {
+  position: absolute; inset: 12px auto auto 12px; width: 78px;
+}
+.landing .catalog-grid.is-compact .photo { aspect-ratio: 1; border-radius: 12px; overflow: hidden; }
+.landing .catalog-grid.is-compact .card-overlay-text,
+.landing .catalog-grid.is-compact .stations-marquee-card .card-badges { display: none; }
+.landing .catalog-grid.is-compact .card-badges { inset: auto 0 0; justify-content: center; }
+.landing .catalog-grid.is-compact .badge { font-size: .6875rem; padding-inline: 5px; gap: 3px; }
+.landing .catalog-grid.is-compact .card-body { padding: 12px; gap: 5px; }
+.landing .catalog-grid.is-compact .card-title,
+.landing .catalog-grid.is-compact .card-meta-row,
+.landing .catalog-grid.is-compact .card-meta:not(.card-subline) { margin-left: 90px; }
+.landing .catalog-grid.is-compact .card-meta-row { gap: 3px 10px; margin-top: 0; }
+.landing .catalog-grid.is-compact .card-meta { font-size: .8125rem; }
+.landing .catalog-grid.is-compact .card-footer { padding-top: 8px; flex-wrap: wrap; }
+.landing .catalog-grid.is-compact .card-footer .btn { min-height: 44px; padding-inline: 12px; }
+.landing .catalog-grid.is-compact .card-subline { margin-top: 5px; }
+.landing .catalog-grid.is-compact .stations-marquee-card .card-meta-row { min-height: 54px; align-content: start; margin-bottom: 4px; }
+.landing .catalog-grid + .section-more-wrap { margin-top: 16px; }
+@media (min-width: 1024px) and (orientation: landscape) and (max-height: 1100px) {
+  .landing .section { padding-block: 36px; }
+  .landing .section-heading { margin-bottom: 20px; }
+  .landing .section-heading h2 { margin-block: 0; font-size: 2rem; }
+  .landing .section-heading p { margin-block: 8px 0; }
+}
+
+@media (min-width: 1024px) and (max-height: 690px) {
+  .landing .hero { padding-block: 100px 32px; }
+  .landing .section-heading[id] { scroll-margin-top: calc(var(--header-h) + 8px); }
+  .landing .section-heading { margin-bottom: 12px; max-width: none; }
+  .landing .section-heading p { max-width: none; font-size: 1rem; }
+  .landing #how { display: flex; align-items: baseline; gap: 20px; }
+  .landing .walk-kyc-note { margin-top: 8px; }
+}
+
 @media (max-width: 1080px) {
   /* Scoped to outrank the .landing-prefixed base nav rules (specificity). */
   .landing .nav-links { display: none; }
   .landing .site-header .nav-search { display: none; }
   .landing .nav-toggle { display: inline-flex; }
+  .landing .site-header:not(.is-past-hero):not(.is-scrolled) .nav-toggle { color: #fff; }
   .landing .mobile-drawer { display: flex; }
   .landing .hero-inner { grid-template-columns: 1fr; }
   /* Tablet crop centers the cloud bank behind the copy column, so the
@@ -17,11 +67,9 @@
   .landing .container { width: min(100% - 32px, 1200px); }
   .landing .hero { padding: 124px 0 72px; }
   /* Narrow crop: keep the solar station (right half of the artwork) in frame. */
-  .landing .hero-bg-photo img { object-position: 72% center; }
+  .landing .hero-bg { --station-focus: 72%; }
   .landing .hero-title { font-size: clamp(2.25rem, 9vw, 3.25rem); }
   .landing .skeleton-grid, .landing .price-grid, .landing .promo-grid { grid-template-columns: 1fr; }
-  .landing .vehicles-marquee-card.card,
-  .landing .stations-marquee-card.card { width: min(78vw, 288px); }
   .landing .faq-layout { grid-template-columns: 1fr; }
   .landing .toggle-pill { flex: 1 1 100%; }
 }
@@ -71,5 +119,133 @@
   .landing .stations-marquee-group[aria-hidden='true'] { display: none; }
   .landing .vehicles-marquee-card.card,
   .landing .stations-marquee-card.card { scroll-snap-align: start; }
+}
+
+@media (min-width: 768px) and (max-width: 1023px), (width: 1024px) and (orientation: portrait) {
+  .landing { --landing-gutter: 24px; }
+
+  .landing .nav-inner { gap: 12px; padding-inline: 16px; }
+
+  .landing .hero {
+    min-height: 84vh; min-height: 84svh;
+    padding: 112px 0 64px;
+  }
+  .landing .hero-actions { flex-wrap: nowrap; }
+  .landing .hero-actions .btn { flex: 0 0 auto; }
+
+  /* Trust cards: keep 3 columns, tighter padding so copy is not squeezed. */
+  .landing .values-section .values-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .landing .value-card { padding: 16px 14px; }
+
+  /* Pricing: compact 3 columns, notes pinned to the card bottom. */
+  .landing .price-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .landing .price-card { display: flex; flex-direction: column; padding: 22px; }
+  .landing .price-value { font-size: 1.375rem; }
+  .landing .price-note { margin-top: auto; padding-top: 12px; }
+}
+
+@media (min-width: 768px) and (max-width: 1024px), (min-width: 1025px) and (max-width: 1366px) and (pointer: coarse) {
+  .landing .hero {
+    min-height: 100vh; min-height: 100svh;
+    padding-block: 96px;
+    align-items: center;
+  }
+}
+
+@media (max-width: 767px) {
+  .landing {
+    --landing-gutter: 16px;
+    /* Stronger light-mode scrim under hero copy/CTAs (dark token outranks this). */
+    --hero-scrim: linear-gradient(to bottom, rgba(10, 34, 58, .48) 0%, transparent 150px), linear-gradient(to top, rgba(10, 34, 58, .34) 0%, transparent 38%), linear-gradient(95deg, rgba(10, 34, 58, .78) 0%, rgba(10, 34, 58, .72) 55%, rgba(10, 34, 58, .58) 100%);
+  }
+  .landing .container { width: calc(100% - (var(--landing-gutter) * 2)); }
+  .landing .landing-closing-inner { width: calc(100% - (var(--landing-gutter) * 2)); }
+
+  .landing :where(.vehicles-section) ~ .section { padding-block: 44px; }
+  .landing :where(.vehicles-section) ~ :where(.section) .section-heading { margin-bottom: 24px; }
+  .landing :where(.vehicles-section) ~ :where(.section) .section-heading p { margin-top: 10px; }
+  .landing .promo-section.section { padding-block: 36px; }
+  .landing .promo-intro { flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px; }
+  .landing .promo-intro .btn { padding-inline: 12px; }
+
+  /* Header: single row, no wrap (logo left; theme + login/menu right). */
+  .landing .nav-inner { flex-wrap: nowrap; gap: 8px; padding-inline: var(--landing-gutter); }
+  .landing .nav-actions { gap: 6px; }
+  .landing .nav-actions .btn-sm { padding-inline: 11px; font-size: .8125rem; }
+  .landing .brand-text { font-size: 1.125rem; }
+
+  /* Hero: shorter than full viewport so the stations heading peeks in. */
+  .landing .hero { min-height: 76vh; min-height: 76svh; padding: 104px 0 48px; }
+  .landing .hero-actions { flex-wrap: nowrap; margin-top: 28px; }
+  .landing .hero-actions .btn { flex: 1 1 0; min-width: 0; padding: 12px 14px; white-space: nowrap; }
+
+  /* Trust cards: 1 column, icon left + title/description right (no DOM wrapper:
+     h3/p take the remaining flex line, indented past the 52px icon + gap).
+     Extra .values-section specificity: primitives.css loads after this chunk
+     in dev and would otherwise win the equal-specificity grid columns. */
+  .landing .values-section .values-grid { grid-template-columns: 1fr; gap: 10px; }
+  .landing .value-card {
+    display: flex; flex-wrap: wrap; align-items: flex-start;
+    column-gap: 12px; padding: 14px 16px; text-align: left;
+  }
+  .landing .value-icon { flex: 0 0 52px; margin: 0; }
+  .landing .value-card h3 { flex: 1 1 calc(100% - 64px); margin: 4px 0 4px; }
+  .landing .value-card p { flex: 1 1 calc(100% - 64px); margin-left: 64px; }
+
+  /* Pricing: compact rows — label+value left, note right (no CTA in this
+     section's DOM), featured highlight preserved via existing tokens. */
+  .landing .price-grid { grid-template-columns: 1fr; gap: 10px; }
+  .landing .price-card {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    column-gap: 16px; align-items: center; padding: 16px 18px;
+  }
+  .landing .price-label { grid-column: 1; grid-row: 1; }
+  .landing .price-value { grid-column: 1; grid-row: 2; margin-top: 4px; font-size: 1.25rem; }
+  .landing .price-note { grid-column: 2; grid-row: 1 / -1; margin: 0; font-size: .8125rem; }
+
+  /* The preview already shows the selected step's details. */
+  .landing .walk-steps { gap: 10px; }
+  .landing .walk-step { padding: 14px; gap: 8px; }
+  .landing .walk-step-mini { display: none; }
+  .landing .walk-frame { min-height: 400px; }
+  .landing .walk-panel { padding: 14px; }
+  .landing .walk-qr { width: 88px; gap: 4px; margin-bottom: 10px; }
+  .landing .walk-qr > span.walk-qr-key { width: 34px; height: 34px; border-radius: 9px; }
+  .landing .walk-panel-title { margin: 4px 0 8px; }
+  .landing .walk-row-line { padding: 9px 0; }
+  .landing .walk-mini-card { margin-bottom: 6px; }
+  .landing .walk-receipt > div { padding: 6px 0; }
+  .landing .walk-panel-foot { margin-top: 6px; }
+  .landing .walk-kyc-note { margin-top: 12px; }
+
+  /* FAQ + footer: 2-column link grid on mobile with the brand full width. */
+  .landing .faq-layout { grid-template-columns: 1fr; }
+  .landing .landing-closing-cta-inner { grid-template-columns: 1fr; gap: 16px; padding-top: 36px; padding-bottom: 24px; }
+  .landing .landing-closing-cta h2 { font-size: 1.5rem; }
+  .landing .landing-closing-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; padding-block: 32px;
+  }
+  .landing .landing-closing-brand { grid-column: 1 / -1; }
+  .landing .landing-closing-brand p { margin-top: 8px; }
+  .landing .landing-closing-col-title { margin-bottom: 6px; }
+  .landing .landing-closing-col ul { gap: 2px; }
+  .landing .landing-closing-col a,
+  .landing .landing-closing-col button,
+  .landing .landing-closing-col span { font-size: .875rem; }
+  .landing .landing-closing-legal { padding-bottom: 20px; }
+}
+
+/* 320px-class phones (305px usable): the wordmark cannot share the row with
+   the three 44px actions — theme, login and menu — without pushing the menu
+   past the right edge. Keep the linked bolt as the visible brand (the
+   anchor's aria-label still says "EVRide") and give the actions the space. */
+@media (max-width: 360px) {
+  .landing .brand-text { display: none; }
+  .landing .site-header .nav-inner.container { width: calc(100% - 20px); padding-inline: 10px; gap: 6px; }
+  .landing .nav-actions { gap: 4px; }
+  .landing .nav-actions .btn-sm { padding-inline: 9px; }
+  /* Signed-in chip: truncate a long last name instead of widening the row. */
+  .landing .nav-user { max-width: 88px; }
+  .landing .nav-user span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 

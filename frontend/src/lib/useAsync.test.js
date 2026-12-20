@@ -5,6 +5,19 @@ import { useAsync } from './useAsync.js';
 import { createDeferred } from './test-utils.js';
 
 describe('useAsync', () => {
+  it('compares dependency values even when the array is recreated', async () => {
+    const loader = vi.fn(async () => 'ok');
+    const { rerender, result } = renderHook(({ key }) => useAsync(loader, [key, NaN]), {
+      initialProps: { key: 0 },
+    });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    rerender({ key: 0 });
+    expect(loader).toHaveBeenCalledTimes(1);
+    rerender({ key: -0 });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(loader).toHaveBeenCalledTimes(2);
+  });
+
   it('runs on mount and unwraps an envelope payload into data and meta', async () => {
     const { result } = renderHook(() => useAsync(
       async () => ({ data: [1, 2], meta: { total: 2 } }),

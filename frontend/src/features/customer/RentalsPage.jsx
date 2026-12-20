@@ -43,6 +43,7 @@ export default function RentalsPage() {
   const identityRef = useRef(null);
 
   const rentalsQuery = useRentals();
+  const reloadRentals = rentalsQuery.reload;
   const rentalsList = rentalsQuery.data ?? [];
   // With ?vehicleId= the user is starting a new rental: a terminal rental must not block the hold form.
   const rental = selectActiveRental(rentalsList)
@@ -50,9 +51,9 @@ export default function RentalsPage() {
   const loading = rentalsQuery.loading && rentalsQuery.data == null;
 
   useEffect(() => {
-    const timer = setInterval(() => { rentalsQuery.reload(); }, 15000);
+    const timer = setInterval(() => { reloadRentals(); }, 15000);
     return () => clearInterval(timer);
-  }, [rentalsQuery.reload]);
+  }, [reloadRentals]);
 
   const originQuery = useStationById(rental?.pickup_station_id);
   const origin = originQuery.loading ? null : originQuery.data ?? null;

@@ -1,8 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Link } from 'react-router-dom';
-import { useAsync } from '../../lib/useAsync.js';
 import { Icon } from '../../lib/icons.jsx';
-import { fetchStationPage, photoForStation, STATION_FALLBACK_PHOTO } from '../catalog/stationCatalog.js';
+import { photoForStation, STATION_FALLBACK_PHOTO } from '../catalog/stationCatalog.js';
 import { formatStationOperatingHours, Photo, StationSpacesBadge, StationVehicleBadge } from '../../lib/primitives.jsx';
 import { CatalogSection } from './ui.jsx';
 import { cardPointerFx } from '../../lib/pointerFx.js';
@@ -42,7 +41,7 @@ function StationCard({ station, onOpen, isClone = false }) {
   );
 }
 
-export default function StationsSection({ query, onOpen, onRetry, total }) {
+export default function StationsSection({ query, onOpen, onRetry, total, search }) {
   return (
     <CatalogSection
       className="section stations-section" label="Trạm xe gần bạn"
@@ -59,6 +58,8 @@ export default function StationsSection({ query, onOpen, onRetry, total }) {
     >
       {(stations) => (
         <Marquee
+          key={search}
+          filtered={Boolean(search)}
           items={stations}
           viewportClassName="stations-marquee"
           trackClassName="stations-marquee-track"
@@ -70,41 +71,5 @@ export default function StationsSection({ query, onOpen, onRetry, total }) {
         />
       )}
     </CatalogSection>
-  );
-}
-
-// Station finder + list: owns the query state (seeded from ?q= and driven
-// by the navbar search through LandingPage prop state — no window event
-// bus), its URL sync, and the paged station query. The old
-// available/return URL booleans had no UI left that set them, so the
-// plumbing (and the params) are deleted rather than kept as dead filters.
-export function StationsExplorer({ onOpenStation, search = { q: '', nonce: 0 } }) {
-  const [q, setQ] = useState(() => new URLSearchParams(window.location.search).get('q') || '');
-
-  useEffect(() => {
-    if (search.nonce === 0) return;
-    setQ(search.q);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- nonce triggers explicit reset even when search.q stays ''
-  }, [search.nonce]);
-
-  useEffect(() => {
-    const params = new URLSearchParams();
-    if (q) params.set('q', q);
-    const search = params.toString();
-    window.history.replaceState(null, '', `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`);
-  }, [q]);
-
-  const stationsQuery = useAsync(
-    ({ signal }) => fetchStationPage({ q, signal }),
-    [q],
-  );
-
-  return (
-    <StationsSection
-      query={stationsQuery}
-      total={stationsQuery.meta?.total}
-      onOpen={onOpenStation}
-      onRetry={() => stationsQuery.reload()}
-    />
   );
 }

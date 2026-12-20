@@ -397,7 +397,7 @@ async def upload_file(
         size += len(chunk)
         if size > MAX_FILE_SIZE:
             raise ServiceError(
-                status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                status.HTTP_413_CONTENT_TOO_LARGE,
                 "FILE_TOO_LARGE",
                 "Kích thước file phải từ 1 byte đến tối đa 10 MiB.",
             )
@@ -406,7 +406,7 @@ async def upload_file(
 
     if size < 1:
         raise ServiceError(
-            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status.HTTP_413_CONTENT_TOO_LARGE,
             "FILE_TOO_LARGE",
             "Kích thước file phải từ 1 byte đến tối đa 10 MiB.",
         )

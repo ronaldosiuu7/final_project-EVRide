@@ -1,5 +1,7 @@
 /* ---------- Dark theme overrides (values scoped to .landing) ---------- */
 [data-theme='dark'] .landing .hero { background: var(--hero-sky); }
+[data-theme='dark'] .landing .promo-intro { background: var(--surface); border-color: var(--line); }
+[data-theme='dark'] .landing .promo-intro p { color: var(--muted); }
 /* Elements that use --ink as a *background* in light mode would flip to a
    near-white slab in dark, so pin them to their intended deep/lime grounds. */
 
