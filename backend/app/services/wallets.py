@@ -1177,7 +1177,7 @@ def approve_topup_request_tx(
             idempotency_record_id=record.id,
         )
         return {
-            "topup_request": topup_request_out(topup_request),
+            **topup_request_out(topup_request),
             "wallet_transaction": wallet_transaction_out(entry),
             "wallet": wallet_out(wallet),
         }
