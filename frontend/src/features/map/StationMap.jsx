@@ -457,7 +457,7 @@ export default function StationMap({
             ) : (
               <>
                 <Link
-                  to={`/stations/${encodeURIComponent(String(selectedStation.id))}`}
+                  to="/map"
                   className="btn btn-sm btn-primary"
                 >
                   Xem xe &amp; Đặt giữ chỗ
