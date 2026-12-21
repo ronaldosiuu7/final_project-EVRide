@@ -47,21 +47,25 @@
 .landing .brand-mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--brand-lime); color: var(--accent-on-accent); box-shadow: 0 6px 14px -8px rgba(8, 26, 46, .55); }
 .landing .brand-text { font-family: var(--font-display); font-weight: 800; font-size: 1.25rem; letter-spacing: -.04em; color: #FFFFFF; }
 .landing .site-header.is-past-hero .brand-text { color: var(--primary-soft-ink); }
-.landing .nav-links { display: flex; align-items: center; gap: 2px; margin-inline: auto; }
+.landing .nav-links { position: relative; display: flex; align-items: center; gap: 2px; margin-inline: auto; }
+.landing .nav-links::after {
+  content: ''; position: absolute; bottom: 1px; left: -16px;
+  width: 32px; height: 3px; border-radius: 4px; background: var(--primary);
+  transform: translateX(var(--link-center, 0px)); opacity: 0; pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .landing .nav-links::after { transition: transform 280ms var(--ease-out), opacity 160ms ease; }
+}
+.landing .nav-links:has([aria-current])::after { opacity: 1; }
+.landing .mobile-drawer [aria-current] { box-shadow: inset 3px 0 var(--brand-lime); }
 .landing .nav-link {
   padding: 10px 11px; border-radius: 10px; text-decoration: none;
   color: #FFFFFF; font-size: .875rem; font-weight: 600; white-space: nowrap;
   min-height: 44px; display: inline-flex; align-items: center;
   transition: background-color 200ms cubic-bezier(.22, 1, .36, 1);
 }
-/* Pill budget: tighten links on narrower desktops and drop the integrated
-   search below 1280px (drawer still carries search there),
-   so labels always stay on one line. */
 @media (max-width: 1400px) {
   .landing .nav-link { padding-inline: 8px; }
-}
-@media (max-width: 1280px) {
-  .landing .site-header .nav-search { display: none; }
 }
 .landing .nav-link:hover { color: #FFFFFF; background: rgba(255, 255, 255, .14); }
 .landing .site-header.is-past-hero .nav-link { color: var(--primary-soft-ink); }
@@ -88,7 +92,6 @@
 }
 .landing form.nav-search .nav-search-input:focus, .landing form.nav-search .nav-search-input:focus-visible { outline: none; }
 .landing .nav-search-input::placeholder { color: rgba(255, 255, 255, .72); }
-.landing .nav-search-input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
 .landing .nav-search-submit {
   flex: 0 0 auto; display: grid; place-items: center;
   width: 36px; height: 36px; border-radius: 999px;

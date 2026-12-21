@@ -85,6 +85,7 @@ export default function AuthModal() {
     },
   );
 
+  const { setFieldErrors: setAuthFieldErrors } = authForm;
   const mode = modal.mode;
   const isRegister = mode === 'register';
   const context = modal.context;
@@ -116,9 +117,9 @@ export default function AuthModal() {
       }
     }
     setPhase('idle');
-    authForm.setFieldErrors({});
+    setAuthFieldErrors({});
     setShowPassword(false);
-  }, [mode, modal.open]);
+  }, [mode, modal.open, setAuthFieldErrors]);
 
   useEffect(() => {
     if (busy || !pendingFocusRef.current) return;

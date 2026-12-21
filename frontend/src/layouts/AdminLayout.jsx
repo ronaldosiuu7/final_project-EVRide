@@ -11,9 +11,11 @@ import {
 import {
   BoltIcon,
   CloseIcon,
+  LogOutIcon,
   MenuIcon,
 } from '../components/customer/CustomerIcons.jsx';
-import { updateMyProfile } from '../services/accountsApi';
+import { listTopupRequests, listUserDocuments, updateMyProfile } from '../services/accountsApi';
+import { listDueCheckIns } from '../services/rentalsApi';
 import { getApiErrorMessage } from '../utils/errorMessages';
 import { getStatusMeta } from '../utils/statusConfig';
 import { mapApiFieldErrors } from '../utils/validation';
@@ -27,49 +29,72 @@ const NAV_GROUPS = [
   {
     title: 'Tổng quan & Báo cáo',
     items: [
-      { to: '/admin', label: 'Tổng quan', end: true, roles: ['STAFF', 'MANAGER'] },
-      { to: '/admin/reports', label: 'Báo cáo doanh thu', end: true, roles: ['STAFF', 'MANAGER'] },
-      { to: '/admin/reports/operations', label: 'Phân tích mở rộng', roles: ['STAFF', 'MANAGER'] },
+      { to: '/admin', label: 'Tổng quan', icon: 'grid', end: true, roles: ['STAFF', 'MANAGER'] },
+      { to: '/admin/reports', label: 'Báo cáo doanh thu', icon: 'receipt', end: true, roles: ['STAFF', 'MANAGER'] },
+      { to: '/admin/reports/operations', label: 'Phân tích mở rộng', icon: 'sparkles', roles: ['STAFF', 'MANAGER'] },
     ],
   },
   {
     title: 'Đội xe & Trạm',
     items: [
-      { to: '/admin/vehicles', label: 'Xe máy điện', roles: ['STAFF', 'MANAGER'] },
-      { to: '/admin/stations', label: 'Trạm xe máy điện', roles: ['STAFF', 'MANAGER'] },
-      { to: '/admin/prices', label: 'Bảng giá theo xe', roles: ['STAFF', 'MANAGER'] },
+      { to: '/admin/vehicles', label: 'Xe máy điện', icon: 'bike', roles: ['STAFF', 'MANAGER'] },
+      { to: '/admin/stations', label: 'Trạm xe máy điện', icon: 'pin', roles: ['STAFF', 'MANAGER'] },
+      { to: '/admin/prices', label: 'Bảng giá theo xe', icon: 'fileText', roles: ['STAFF', 'MANAGER'] },
     ],
   },
   {
     title: 'Vận hành chuyến',
     items: [
-      { to: '/admin/rentals', label: 'Lượt giữ & chuyến thuê', roles: ['STAFF', 'MANAGER'] },
-      { to: '/admin/check-ins', label: 'Kiểm tra 24 giờ', roles: ['STAFF', 'MANAGER'] },
+      { to: '/admin/rentals', label: 'Lượt giữ & chuyến thuê', icon: 'route', roles: ['STAFF', 'MANAGER'] },
+      { to: '/admin/check-ins', label: 'Kiểm tra 24 giờ', icon: 'clock', roles: ['STAFF', 'MANAGER'], badgeKey: 'checkIns' },
     ],
   },
   {
     title: 'Hỗ trợ & Sự cố',
     items: [
-      { to: '/admin/tickets', label: 'Yêu cầu hỗ trợ', roles: ['STAFF', 'MANAGER'] },
-      { to: '/admin/maintenance', label: 'Phiếu bảo trì', roles: ['STAFF', 'MANAGER'] },
-      { to: '/admin/incidents', label: 'Hồ sơ sự cố', roles: ['STAFF', 'MANAGER'] },
+      { to: '/admin/tickets', label: 'Yêu cầu hỗ trợ', icon: 'messageCircle', roles: ['STAFF', 'MANAGER'] },
+      { to: '/admin/maintenance', label: 'Phiếu bảo trì', icon: 'refresh', roles: ['STAFF', 'MANAGER'] },
+      { to: '/admin/incidents', label: 'Hồ sơ sự cố', icon: 'alert', roles: ['STAFF', 'MANAGER'] },
     ],
   },
   {
     title: 'Tài khoản & Chính sách',
     items: [
-      { to: '/admin/users', label: 'Tài khoản', roles: ['STAFF', 'MANAGER'] },
-      { to: '/admin/topups', label: 'Duyệt nạp tiền ví', roles: ['STAFF', 'MANAGER'] },
-      { to: '/admin/documents', label: 'Xác minh giấy tờ', roles: ['STAFF', 'MANAGER'] },
+      { to: '/admin/users', label: 'Tài khoản', icon: 'user', roles: ['STAFF', 'MANAGER'] },
+      { to: '/admin/topups', label: 'Duyệt nạp tiền ví', icon: 'wallet', roles: ['STAFF', 'MANAGER'], badgeKey: 'topups' },
+      { to: '/admin/documents', label: 'Xác minh giấy tờ', icon: 'idCard', roles: ['STAFF', 'MANAGER'], badgeKey: 'documents' },
       {
         to: '/admin/promotions',
         label: 'Khuyến mãi',
+        icon: 'gift',
         roles: ['MANAGER'],
         roleTag: 'Quản lý',
       },
     ],
   },
 ];
+
+function resolveCurrentNavLabel(pathname) {
+  let best = null;
+  for (const group of NAV_GROUPS) {
+    for (const item of group.items) {
+      const matched = item.end
+        ? pathname === item.to
+        : pathname === item.to || pathname.startsWith(`${item.to}/`);
+      if (matched && (!best || item.to.length > best.to.length)) {
+        best = item;
+      }
+    }
+  }
+  return best?.label || 'Hệ thống Vận hành EVRide';
+}
+
+function getInitials(name) {
+  const words = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'NV';
+  if (words.length === 1) return words[0][0].toUpperCase();
+  return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase();
+}
 
 function AccountSecurityModal({ user, displayName, onProfileUpdated, onChangePassword, onClose }) {
   const toast = useToast();
@@ -253,13 +278,40 @@ export default function AdminLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [overrideName, setOverrideName] = useState(null);
+  const [badges, setBadges] = useState({});
   const location = useLocation();
   const { user, signOut, setUser } = useSession();
   const navigate = useNavigate();
 
   useEffect(() => {
     setSidebarOpen(false);
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
   }, [location.pathname]);
+
+  // Nhắc nhẹ số lượng việc chờ xử lý trên sidebar (fail-soft, không chặn render).
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId) {
+      setBadges({});
+      return undefined;
+    }
+    const controller = new AbortController();
+    Promise.allSettled([
+      listDueCheckIns({ page: 1, page_size: 1 }, { signal: controller.signal }),
+      listTopupRequests({ status: 'PENDING', page: 1, page_size: 1 }, { signal: controller.signal }),
+      listUserDocuments({ status: 'PENDING', page: 1, page_size: 1 }, { signal: controller.signal }),
+    ]).then(([checkInsRes, topupsRes, docsRes]) => {
+      if (controller.signal.aborted) return;
+      setBadges({
+        checkIns: checkInsRes.status === 'fulfilled' ? (checkInsRes.value?.meta?.total ?? 0) : 0,
+        topups: topupsRes.status === 'fulfilled' ? (topupsRes.value?.meta?.total ?? 0) : 0,
+        documents: docsRes.status === 'fulfilled' ? (docsRes.value?.meta?.total ?? 0) : 0,
+      });
+    });
+    return () => controller.abort();
+  }, [userId, location.pathname]);
 
   useEffect(() => {
     setOverrideName(null);
@@ -278,6 +330,9 @@ export default function AdminLayout() {
 
   const role = user?.role;
   const displayName = overrideName ?? user?.name;
+
+  const currentLabel = resolveCurrentNavLabel(location.pathname);
+  const initials = getInitials(displayName);
 
   const handleLogout = async () => {
     try { await signOut(); } catch { /* session already gone */ }
@@ -316,23 +371,36 @@ export default function AdminLayout() {
             const visibleItems = group.items.filter((item) => !role || item.roles.includes(role));
             if (visibleItems.length === 0) return null;
             return (
-              <div key={group.title}>
+              <div key={group.title} className="admin-nav-group">
                 <div className="admin-nav-group-label">{group.title}</div>
                 <ul className="admin-nav">
-                  {visibleItems.map((item) => (
-                    <li key={item.to}>
-                      <NavLink
-                        to={item.to}
-                        end={item.end}
-                        className={({ isActive }) =>
-                          isActive ? 'admin-nav-link active' : 'admin-nav-link'
-                        }
-                      >
-                        <span>{item.label}</span>
-                        {item.roleTag && <span className="admin-nav-role-tag">{item.roleTag}</span>}
-                      </NavLink>
-                    </li>
-                  ))}
+                  {visibleItems.map((item) => {
+                    const count = item.badgeKey ? Number(badges[item.badgeKey] || 0) : 0;
+                    return (
+                      <li key={item.to}>
+                        <NavLink
+                          to={item.to}
+                          end={item.end}
+                          className={({ isActive }) =>
+                            isActive ? 'admin-nav-link active' : 'admin-nav-link'
+                          }
+                        >
+                          <span className="admin-nav-link-main">
+                            <span className="admin-nav-icon" aria-hidden="true">
+                              <Icon name={item.icon} size={18} />
+                            </span>
+                            <span>{item.label}</span>
+                          </span>
+                          {count > 0 && (
+                            <span className="admin-nav-count" aria-label={`${count} việc đang chờ`}>
+                              {count > 99 ? '99+' : count}
+                            </span>
+                          )}
+                          {item.roleTag && <span className="admin-nav-role-tag">{item.roleTag}</span>}
+                        </NavLink>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             );
@@ -341,8 +409,36 @@ export default function AdminLayout() {
 
         <div className="admin-sidebar-footer">
           <Link to="/map" className="admin-sidebar-portal-link">
-            Xem bản đồ trạm công khai
+            <Icon name="pin" size={16} />
+            <span>Xem bản đồ trạm công khai</span>
           </Link>
+          {user && (
+            <div className="admin-sidebar-mobile-actions">
+              <Link to="/" className="admin-sidebar-portal-link">
+                <Icon name="home" size={15} />
+                <span>Trang chủ</span>
+              </Link>
+              <button
+                type="button"
+                className="admin-sidebar-portal-link"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  setAccountModalOpen(true);
+                }}
+              >
+                <Icon name="key" size={15} />
+                <span>Hồ sơ &amp; Bảo mật</span>
+              </button>
+              <button
+                type="button"
+                className="admin-sidebar-portal-link admin-sidebar-logout-btn"
+                onClick={handleLogout}
+              >
+                <Icon name="logout" size={15} />
+                <span>Đăng xuất</span>
+              </button>
+            </div>
+          )}
         </div>
       </aside>
 
@@ -370,24 +466,33 @@ export default function AdminLayout() {
             >
               {sidebarOpen ? <CloseIcon size={17} /> : <MenuIcon size={17} />}
             </Button>
-            <h3>Hệ thống Vận hành EVRide</h3>
+            <div className="admin-breadcrumb">
+              <span className="muted">Vận hành</span>
+              <span className="muted" aria-hidden="true">/</span>
+              <h3>{currentLabel}</h3>
+            </div>
           </div>
 
           <div className="admin-header-meta admin-header-actions">
             {user && (
               <>
-                <span className="admin-header-user">
-                  <strong>{displayName}</strong>
-                  {user.email ? <span className="muted"> ({user.email})</span> : null}
-                </span>
-                <StatusBadge domain="userRole" value={user.role} />
+                <div className="admin-user-chip">
+                  <span className="admin-avatar" aria-hidden="true">{initials}</span>
+                  <span className="admin-header-user">
+                    <strong>{displayName}</strong>
+                    {user.email ? <span className="admin-header-email">{user.email}</span> : null}
+                  </span>
+                  <StatusBadge domain="userRole" value={user.role} />
+                </div>
                 <ThemeToggle />
-                <Link className="btn btn-outline btn-sm" to="/"><Icon name="home" size={15} /> Trang chủ</Link>
-                <Button size="sm" onClick={() => setAccountModalOpen(true)}>
-                  Hồ sơ &amp; Bảo mật
+                <Link className="btn btn-outline btn-sm admin-header-desktop-only" to="/"><Icon name="home" size={15} /> Trang chủ</Link>
+                <Button size="sm" className="admin-header-desktop-only" aria-label="Hồ sơ &amp; Bảo mật" title="Hồ sơ &amp; Bảo mật" onClick={() => setAccountModalOpen(true)}>
+                  <span className="admin-avatar admin-action-icon" aria-hidden="true">{initials}</span>
+                  <span className="admin-action-label">Hồ sơ &amp; Bảo mật</span>
                 </Button>
-                <Button size="sm" variant="ghost" onClick={handleLogout}>
-                  Đăng xuất
+                <Button size="sm" variant="ghost" className="admin-header-desktop-only" aria-label="Đăng xuất" title="Đăng xuất" onClick={handleLogout}>
+                  <LogOutIcon className="admin-action-icon" size={19} />
+                  <span className="admin-action-label">Đăng xuất</span>
                 </Button>
               </>
             )}

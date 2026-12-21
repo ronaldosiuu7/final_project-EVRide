@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import '../styles/overlay.css';
 
@@ -7,7 +7,6 @@ let savedOverflow = '';
 let savedPaddingRight = '';
 const overlayStack = [];
 const stackListeners = new Set();
-let overlaySeq = 0;
 
 // Unmount delay after close starts: just under the panel/backdrop fade
 // transitions in overlay.css (.overlay-panel 220/280ms, backdrop 220ms) —
@@ -18,7 +17,7 @@ function notifyStack() {
   stackListeners.forEach((update) => update());
 }
 
-function useFocusTrap(ref, active, onEscape, idRef) {
+function useFocusTrap(ref, active, onEscape, overlayId) {
   const escapeRef = useRef(onEscape);
   escapeRef.current = onEscape;
 
@@ -33,7 +32,7 @@ function useFocusTrap(ref, active, onEscape, idRef) {
 
     const onKeyDown = (event) => {
       if (event.key === 'Escape') {
-        if (overlayStack[overlayStack.length - 1] !== idRef.current) return;
+        if (overlayStack[overlayStack.length - 1] !== overlayId) return;
         event.preventDefault();
         escapeRef.current?.();
       } else if (event.key === 'Tab') {
@@ -54,12 +53,12 @@ function useFocusTrap(ref, active, onEscape, idRef) {
     document.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('keydown', onKeyDown, true);
-      const otherOverlays = overlayStack.filter((id) => id !== idRef.current);
+      const otherOverlays = overlayStack.filter((id) => id !== overlayId);
       if (!otherOverlays.length && previouslyFocused && document.contains(previouslyFocused)) {
         previouslyFocused.focus();
       }
     };
-  }, [active, ref, idRef]);
+  }, [active, ref, overlayId]);
 }
 
 export function Overlay({ open, onClose, label, className = '', children }) {
@@ -67,7 +66,7 @@ export function Overlay({ open, onClose, label, className = '', children }) {
   const [visible, setVisible] = useState(false);
   const [isTop, setIsTop] = useState(false);
   const panelRef = useRef(null);
-  const idRef = useRef(++overlaySeq);
+  const overlayId = useId();
 
   useEffect(() => {
     if (open) {
@@ -82,17 +81,17 @@ export function Overlay({ open, onClose, label, className = '', children }) {
 
   useEffect(() => {
     if (!mounted) return undefined;
-    const update = () => setIsTop(overlayStack[overlayStack.length - 1] === idRef.current);
+    const update = () => setIsTop(overlayStack[overlayStack.length - 1] === overlayId);
     stackListeners.add(update);
-    overlayStack.push(idRef.current);
+    overlayStack.push(overlayId);
     notifyStack();
     return () => {
       stackListeners.delete(update);
-      const index = overlayStack.indexOf(idRef.current);
+      const index = overlayStack.indexOf(overlayId);
       if (index >= 0) overlayStack.splice(index, 1);
       notifyStack();
     };
-  }, [mounted]);
+  }, [mounted, overlayId]);
 
   useEffect(() => {
     if (!mounted) return undefined;
@@ -112,7 +111,7 @@ export function Overlay({ open, onClose, label, className = '', children }) {
     };
   }, [mounted]);
 
-  useFocusTrap(panelRef, mounted && visible && isTop, onClose, idRef);
+  useFocusTrap(panelRef, mounted && visible && isTop, onClose, overlayId);
 
   if (!mounted) return null;
 

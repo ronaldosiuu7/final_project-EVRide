@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 // Landing styles, split by section. Import order is cascade order —
 // preserved from the former single landing.css.
 import '../../styles/landing/landing-base.css';
@@ -18,7 +18,7 @@ import '../../styles/landing/landing-dark.css';
 import { useReveal } from './useReveal.js';
 import Navbar from './Navbar.jsx';
 import Hero from './Hero.jsx';
-import { StationsExplorer } from './StationsSection.jsx';
+import StationsSection from './StationsSection.jsx';
 import StationDrawer from './StationDrawer.jsx';
 import VehiclesSection from './VehiclesSection.jsx';
 import { HowSection } from './HowSection.jsx';
@@ -27,20 +27,30 @@ import { LandingClosingFooter } from './ClosingFooter.jsx';
 import { PricingSection } from './PricingSection.jsx';
 import { PromotionsSection } from './PromotionsSection.jsx';
 import { FaqSection } from './FaqSection.jsx';
+import { filterCatalog } from '../catalog/stationCatalog.js';
 import { useLandingCatalog } from '../catalog/useCatalog.js';
 
 export default function LandingPage() {
   const [stationId, setStationId] = useState(null);
-  // Navbar search lifts its submitted query here (prop state — the window
-  // CustomEvent bus between Navbar and StationsExplorer is gone).
-  const [stationSearch, setStationSearch] = useState({ q: '', nonce: 0 });
-  const handleSearch = useCallback((q) => setStationSearch((s) => ({ q, nonce: s.nonce + 1 })), []);
+  const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get('q') || '');
   const {
+    stationCatalogQuery,
     vehiclesQuery,
     catalogStations,
     stationNames,
     reloadVehicles,
   } = useLandingCatalog();
+
+  const { stations, vehicles, target } = filterCatalog(catalogStations, vehiclesQuery.data ?? [], search);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (search) url.searchParams.set('q', search);
+    else url.searchParams.delete('q');
+    window.history.replaceState(window.history.state, '', url);
+    if (!search) return;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    document.getElementById(target)?.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth' });
+  }, [search, target]);
 
   useReveal();
 
@@ -49,12 +59,19 @@ export default function LandingPage() {
   return (
     <div className="landing">
       <a className="skip-link" href="#main">Chuyển đến nội dung chính</a>
-      <Navbar onSearch={handleSearch} />
+      <Navbar initialSearch={search} onSearch={setSearch} />
       <main id="main">
         <Hero />
-        <StationsExplorer onOpenStation={setStationId} search={stationSearch} />
+        <StationsSection
+          query={{ ...stationCatalogQuery, data: stations }}
+          total={stations.length}
+          search={search}
+          onOpen={setStationId}
+          onRetry={stationCatalogQuery.reload}
+        />
         <VehiclesSection
-          query={vehiclesQuery}
+          search={search}
+          query={{ ...vehiclesQuery, data: vehicles }}
           stationNames={stationNames}
           onRetry={reloadVehicles}
         />

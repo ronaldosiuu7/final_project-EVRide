@@ -4,19 +4,23 @@ import {
   Button,
   DataTable,
   FilterBar,
+  RowActionMenu,
   SelectField,
   StatusBadge,
   TextField,
+  VehicleThumb,
 } from '../../components/ui';
-import { useDebouncedValue } from '../../lib/hooks.js';
 import { useAuth } from '../../lib/auth.jsx';
+import { useDebouncedValue } from '../../lib/hooks.js';
+import { Icon } from '../../lib/icons.jsx';
 import { useAsync } from '../../lib/useAsync.js';
 import { listAdminStations, listVehicles } from '../../services/fleetApi';
 import { formatVnd } from '../../utils/format';
 import { STATUS_CONFIG } from '../../utils/statusConfig';
 import { isPositiveIdString } from '../../utils/validation';
-import VehicleFormModal from './VehicleFormModal';
+import PriceCreateModal from '../prices/PriceCreateModal';
 import VehicleBatteryModal from './VehicleBatteryModal';
+import VehicleFormModal from './VehicleFormModal';
 import VehicleMoveModal from './VehicleMoveModal';
 import VehicleStatusModal from './VehicleStatusModal';
 
@@ -33,6 +37,8 @@ export default function AdminVehicleList() {
 
   const [stationId, setStationId] = useState(searchParams.get('station_id') || '');
   const [status, setStatus] = useState(searchParams.get('status') || '');
+  const [searchQuery, setSearchQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(searchQuery, 300);
   const [model, setModel] = useState('');
   const debouncedModel = useDebouncedValue(model, 300);
   const [nameSearch, setNameSearch] = useState('');
@@ -45,6 +51,7 @@ export default function AdminVehicleList() {
   const [batteryVehicle, setBatteryVehicle] = useState(null);
   const [movingVehicle, setMovingVehicle] = useState(null);
   const [statusVehicle, setStatusVehicle] = useState(null);
+  const [pricingVehicle, setPricingVehicle] = useState(null);
 
   const stationsQuery = useAsync(
     ({ signal }) => listAdminStations({ page: 1, page_size: 100 }, { signal }),
@@ -56,18 +63,18 @@ export default function AdminVehicleList() {
         {
           station_id: stationId || undefined,
           status: status || undefined,
+          q: debouncedQuery.trim() || undefined,
           model: debouncedModel.trim() || undefined,
           page,
           page_size: pageSize,
         },
         { signal }
       ),
-    [stationId, status, debouncedModel, page, pageSize]
+    [stationId, status, debouncedQuery, debouncedModel, page, pageSize]
   );
 
   const stations = stationsQuery.data || [];
   const stationMap = new Map(stations.map((s) => [s.id, s]));
-
   const loadedVehicles = vehiclesQuery.data || [];
   const normalizedNameSearch = nameSearch.trim().toLowerCase();
   const visibleVehicles = normalizedNameSearch
@@ -84,6 +91,7 @@ export default function AdminVehicleList() {
   const resetFilters = () => {
     setStationId('');
     setStatus('');
+    setSearchQuery('');
     setModel('');
     setNameSearch('');
     setPage(1);
@@ -98,12 +106,22 @@ export default function AdminVehicleList() {
 
   const columns = [
     {
-      key: 'id',
-      header: 'ID',
-      render: (v) => <Link to={`/admin/vehicles/${v.id}`}>#{v.id}</Link>,
+      key: 'vehicle',
+      header: 'Xe máy điện',
+      render: (v) => (
+        <Link to={`/admin/vehicles/${v.id}`} className="vehicle-cell" style={{ textDecoration: 'none' }}>
+          <VehicleThumb vehicle={v} />
+          <div className="vehicle-cell-copy">
+            <span className="vehicle-cell-name" title={v.name}>
+              {v.name}
+            </span>
+            <span className="vehicle-id-sub">
+              {v.model} · #{v.id}
+            </span>
+          </div>
+        </Link>
+      ),
     },
-    { key: 'name', header: 'Tên xe máy điện' },
-    { key: 'model', header: 'Dòng xe' },
     {
       key: 'battery_percent',
       header: 'Pin',
@@ -112,7 +130,7 @@ export default function AdminVehicleList() {
           <span className={v.battery_percent < 30 ? 'battery-low' : ''}>
             {v.battery_percent}%
           </span>
-          {v.battery_percent < 30 && <div className="muted">&lt; 30% (chặn thuê)</div>}
+          {v.battery_percent < 30 && <div className="vehicle-id-sub">&lt; 30% (chặn thuê)</div>}
         </div>
       ),
     },
@@ -125,18 +143,22 @@ export default function AdminVehicleList() {
       key: 'station',
       header: 'Trạm hiện tại',
       render: (v) => {
-        if (!v.current_station_id) return 'Không ở trạm';
+        if (!v.current_station_id) return <span className="muted">Không ở trạm</span>;
         const st = stationMap.get(v.current_station_id);
-        return st ? `${st.name} (#${st.id})` : `#${v.current_station_id}`;
+        return (
+          <span>
+            {st ? st.name : `Trạm #${v.current_station_id}`}
+          </span>
+        );
       },
     },
     {
       key: 'pricing',
-      header: '30p đầu / Phút thêm / Cọc',
+      header: 'Giá thuê',
       render: (v) => (
-        <div>
-          <div>{formatVnd(v.first_30_minutes_price)} / 30p</div>
-          <div className="muted">
+        <div style={{ whiteSpace: 'nowrap' }}>
+          <div><strong>{formatVnd(v.first_30_minutes_price)}</strong> <span className="vehicle-id-sub">/ 30p</span></div>
+          <div className="vehicle-id-sub">
             +{formatVnd(v.extra_minute_price)}/p · Cọc {formatVnd(v.deposit_amount)}
           </div>
         </div>
@@ -152,36 +174,59 @@ export default function AdminVehicleList() {
         const canReopen = isManager && atStation && v.status === 'MAINTENANCE';
         const canBattery = !['STOLEN', 'SUSPECTED_STOLEN'].includes(v.status);
 
+        const menuItems = [
+          isManager && {
+            key: 'edit',
+            label: 'Sửa tên / dòng xe',
+            icon: 'edit',
+            onClick: () => setEditingVehicle(v),
+          },
+          isManager && {
+            key: 'price',
+            label: 'Điều chỉnh giá / cọc',
+            icon: 'dollar',
+            tone: 'primary',
+            onClick: () => setPricingVehicle(v),
+          },
+          {
+            key: 'battery',
+            label: 'Cập nhật pin',
+            icon: 'battery',
+            disabled: !canBattery,
+            onClick: () => setBatteryVehicle(v),
+          },
+          {
+            key: 'move',
+            label: 'Điều chuyển trạm',
+            icon: 'arrowLeftRight',
+            disabled: !canMove,
+            onClick: () => setMovingVehicle(v),
+          },
+          v.status === 'MAINTENANCE'
+            ? {
+                key: 'reopen',
+                label: 'Mở lại cho thuê',
+                icon: 'checkCircle',
+                disabled: !canReopen,
+                title: isManager ? 'Mở lại xe sau bảo trì' : 'Chỉ tài khoản quản lý được mở lại xe',
+                onClick: () => setStatusVehicle(v),
+              }
+            : {
+                key: 'maintenance',
+                label: 'Chuyển bảo trì',
+                icon: 'wrench',
+                tone: 'danger',
+                disabled: !canMaintenance,
+                onClick: () => setStatusVehicle(v),
+              },
+        ].filter(Boolean);
+
         return (
           <div className="action-group">
-            <Link to={`/admin/vehicles/${v.id}`} className="btn btn-sm">
+            <Link to={`/admin/vehicles/${v.id}`} className="btn btn-outline btn-sm">
               Chi tiết
             </Link>
-            {isManager && (
-              <Button size="sm" onClick={() => setEditingVehicle(v)}>
-                Sửa
-              </Button>
-            )}
-            <Button size="sm" disabled={!canBattery} onClick={() => setBatteryVehicle(v)}>
-              Pin
-            </Button>
-            <Button size="sm" disabled={!canMove} onClick={() => setMovingVehicle(v)}>
-              Điều chuyển
-            </Button>
-            {v.status === 'MAINTENANCE' ? (
-              <Button
-                size="sm"
-                disabled={!canReopen}
-                title={isManager ? 'Mở lại xe sau bảo trì' : 'Chỉ tài khoản quản lý được mở lại xe'}
-                onClick={() => setStatusVehicle(v)}
-              >
-                Mở lại
-              </Button>
-            ) : (
-              <Button size="sm" disabled={!canMaintenance} onClick={() => setStatusVehicle(v)}>
-                Bảo trì
-              </Button>
-            )}
+            <RowActionMenu items={menuItems} label={`Thao tác cho xe ${v.name}`} />
           </div>
         );
       },
@@ -189,12 +234,12 @@ export default function AdminVehicleList() {
   ];
 
   return (
-    <div>
+    <div className="admin-vehicle-list">
       <div className="page-header">
         <div>
           <h2>Quản lý xe máy điện</h2>
           <p className="muted">
-            Theo dõi trạng thái, mức pin, vị trí trạm và điều chỉnh biểu giá tại Chi tiết xe hoặc mục Bảng giá theo xe.
+            Tìm nhanh theo tên, biển số hoặc dòng xe. Bấm biểu tượng ⋯ ở cuối dòng để đổi giá, pin, điều chuyển hoặc bảo trì.
           </p>
         </div>
         <div className="page-header-actions">
@@ -213,20 +258,31 @@ export default function AdminVehicleList() {
           </form>
           {isManager && (
             <Button variant="primary" onClick={() => setCreating(true)}>
-              + Thêm xe mới
+              <Icon name="plus" size={15} />
+              <span>Thêm xe mới</span>
             </Button>
           )}
         </div>
       </div>
 
       <FilterBar onReset={resetFilters}>
+        <TextField
+          label="Tìm kiếm xe"
+          type="search"
+          placeholder="Tên xe, biển số hoặc dòng xe..."
+          value={searchQuery}
+          onChange={(e) => {
+            setSearchQuery(e.target.value);
+            setPage(1);
+          }}
+        />
         <SelectField
           label="Trạm hiện tại"
           value={stationId}
           placeholder="Tất cả trạm"
           options={stations.map((s) => ({
             value: s.id,
-            label: `#${s.id} - ${s.name}`,
+            label: s.name,
           }))}
           onChange={(e) => {
             setStationId(e.target.value);
@@ -234,9 +290,9 @@ export default function AdminVehicleList() {
           }}
         />
         <TextField
-          label="Dòng xe"
+          label="Dòng xe (đúng tên)"
           type="search"
-          placeholder="Nhập chính xác tên dòng xe..."
+          placeholder="VinFast Feliz S"
           value={model}
           onChange={(e) => {
             setModel(e.target.value);
@@ -246,14 +302,14 @@ export default function AdminVehicleList() {
         <TextField
           label="Tìm nhanh tên / biển số (trang hiện tại)"
           type="search"
-          placeholder="Lọc trên trang hiện tại..."
+          placeholder="VD: EV-001"
           value={nameSearch}
           onChange={(e) => setNameSearch(e.target.value)}
         />
         <SelectField
           label="Trạng thái"
           value={status}
-          placeholder="Tất cả trạng thái"
+          placeholder="Tất cả"
           options={VEHICLE_STATUS_OPTIONS}
           onChange={(e) => {
             setStatus(e.target.value);
@@ -340,6 +396,17 @@ export default function AdminVehicleList() {
           onClose={() => setStatusVehicle(null)}
           onSuccess={() => {
             setStatusVehicle(null);
+            reloadAll();
+          }}
+        />
+      )}
+
+      {pricingVehicle && (
+        <PriceCreateModal
+          initialVehicle={pricingVehicle}
+          onClose={() => setPricingVehicle(null)}
+          onSuccess={() => {
+            setPricingVehicle(null);
             reloadAll();
           }}
         />

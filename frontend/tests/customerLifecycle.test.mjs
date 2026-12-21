@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { MemoryRouter } from 'react-router-dom';
+import { routerFuture } from '../src/lib/routerFuture.js';
 
 // Node's BroadcastChannel keeps the test process alive; lib/session is
 // single-tab when it is absent.
@@ -166,7 +167,7 @@ test('UserEditModal updates live session user immediately when manager edits the
       root = TestRenderer.create(
         h(
           MemoryRouter,
-          null,
+          { future: routerFuture },
           h(
             AuthProvider,
             null,

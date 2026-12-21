@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { routerFuture } from '../src/lib/routerFuture.js';
 
 // Node's BroadcastChannel keeps the test process alive; lib/session is
 // single-tab when it is absent.
@@ -154,7 +155,7 @@ test('AdminLayout and /admin route guard render active public map link (/map) wi
       root = TestRenderer.create(
         h(
           MemoryRouter,
-          { initialEntries: ['/admin'] },
+          { future: routerFuture, initialEntries: ['/admin'] },
           h(
             ThemeProvider,
             null,
@@ -248,7 +249,7 @@ test('Landing Navbar routes STAFF/MANAGER account chip to /admin and CUSTOMER ac
     applyGrant(activeGrant, false);
     await act(async () => {
       root = TestRenderer.create(
-        h(MemoryRouter, null, h(ThemeProvider, null, h(AuthProvider, null, h(Navbar))))
+        h(MemoryRouter, { future: routerFuture }, h(ThemeProvider, null, h(AuthProvider, null, h(Navbar))))
       );
       await flush();
     });
@@ -290,7 +291,7 @@ test('LoginPage and RegisterPage render split desktop shell with linked labels a
       loginRoot = TestRenderer.create(
         h(
           MemoryRouter,
-          { initialEntries: ['/login'] },
+          { future: routerFuture, initialEntries: ['/login'] },
           h(AuthProvider, null, h(LoginPage))
         )
       );
@@ -298,7 +299,7 @@ test('LoginPage and RegisterPage render split desktop shell with linked labels a
       regRoot = TestRenderer.create(
         h(
           MemoryRouter,
-          { initialEntries: ['/register'] },
+          { future: routerFuture, initialEntries: ['/register'] },
           h(AuthProvider, null, h(ToastProvider, null, h(RegisterPage)))
         )
       );
@@ -330,7 +331,87 @@ test('LoginPage and RegisterPage render split desktop shell with linked labels a
   }
 });
 
-test('Tabs renders items prop and OperationalAnalyticsPage shows honest unconnected status without mock/fixture strings', async () => {
+test('Tabs renders items prop and OperationalAnalyticsPage renders live operations KPIs without mock/fixture strings', async () => {
+  const originalFetch = globalThis.fetch;
+  const staffGrant = {
+    access_token: 'staff-ops-token',
+    session_id: 'sid-staff-ops',
+    user: { id: '5', name: 'Nhân viên Trạm', role: 'STAFF' },
+  };
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith('/auth/refresh')) return jsonResponse({ data: staffGrant });
+    if (u.endsWith('/users/me')) return jsonResponse({ data: staffGrant.user });
+    if (u.includes('/analytics/operations')) {
+      return jsonResponse({
+        data: {
+          from_date: '2026-12-01',
+          to_date: '2026-12-17',
+          timezone: 'Asia/Ho_Chi_Minh',
+          generated_at: '2026-12-17T11:00:00Z',
+          summary: {
+            trip_count: 14,
+            completed_trip_count: 12,
+            average_trip_minutes: 48,
+            customer_count: 6,
+            cancelled_count: 1,
+            expired_count: 1,
+          },
+          current: {
+            vehicles_by_status: [
+              { status: 'AVAILABLE', count: 8 },
+              { status: 'RESERVED', count: 1 },
+              { status: 'RENTED', count: 2 },
+              { status: 'RETURN_PENDING', count: 0 },
+              { status: 'MAINTENANCE', count: 1 },
+              { status: 'SUSPECTED_STOLEN', count: 0 },
+              { status: 'STOLEN', count: 0 },
+            ],
+            vehicle_count: 12,
+            active_rentals: { reserved: 1, in_rent: 2, return_pending: 0 },
+            low_battery_count: 1,
+            average_battery_percent: 78,
+            check_ins_due: 0,
+            open_maintenance: 1,
+            open_incidents: 0,
+            open_tickets: 2,
+          },
+          stations: [
+            {
+              station_id: '1',
+              station_name: 'Trạm Hồ Gươm',
+              status: 'ACTIVE',
+              capacity: 10,
+              vehicles_present: 6,
+              available_vehicles: 5,
+              occupancy_percent: 60,
+              pickups: 9,
+              returns: 8,
+            },
+          ],
+          peak_hours: Array.from({ length: 24 }, (_, hour) => ({
+            hour,
+            rental_count: hour === 8 ? 5 : 0,
+          })),
+          top_routes: [
+            {
+              pickup_station_id: '1',
+              pickup_station_name: 'Trạm Hồ Gươm',
+              return_station_id: '2',
+              return_station_name: 'Trạm Cầu Giấy',
+              rental_count: 4,
+            },
+          ],
+          maintenance: { opened: 2, completed: 1, cancelled: 0 },
+          incidents: { reported: 1, confirmed: 0, dismissed: 1 },
+          tickets: { created: 3, resolved: 1 },
+        },
+      });
+    }
+    return jsonResponse({ data: null });
+  };
+  applyGrant(staffGrant, false);
+
   let tabsRoot;
   let opsRoot;
   try {
@@ -348,10 +429,12 @@ test('Tabs renders items prop and OperationalAnalyticsPage shows honest unconnec
       opsRoot = TestRenderer.create(
         h(
           MemoryRouter,
-          { initialEntries: ['/admin/reports/operations'] },
+          { future: routerFuture, initialEntries: ['/admin/reports/operations'] },
           h(OperationalAnalyticsPage)
         )
       );
+      await flush();
+      await flush();
       await flush();
     });
 
@@ -359,12 +442,18 @@ test('Tabs renders items prop and OperationalAnalyticsPage shows honest unconnec
     assert.equal(tabs.length, 2, 'Tabs must render items prop tabs');
 
     const opsText = extractVisibleText(opsRoot.toJSON());
-    assert.match(opsText, /Chưa kết nối dữ liệu trực tiếp/);
+    assert.match(opsText, /Lượt thuê trong kỳ/);
+    assert.match(opsText, /14/);
+    assert.match(opsText, /48 phút/);
+    assert.match(opsText, /Trạm Hồ Gươm/);
+    assert.match(opsText, /Trạm Cầu Giấy/);
+    assert.doesNotMatch(opsText, /Chưa kết nối dữ liệu trực tiếp/);
     assert.doesNotMatch(opsText, /Q3|Q5|Q8|RANK|as_of_date|OBSERVED_|demo|mock|fixture/i);
   } finally {
     act(() => tabsRoot?.unmount());
     act(() => opsRoot?.unmount());
     clearSession(false);
     resetPlatformApi();
+    globalThis.fetch = originalFetch;
   }
 });

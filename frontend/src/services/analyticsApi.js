@@ -21,3 +21,10 @@ export function getRevenueDetails({ from_date, to_date, page = 1, page_size = 20
     signal,
   });
 }
+
+export function getOperationsReport({ from_date, to_date } = {}, { signal } = {}) {
+  return apiRequest('/analytics/operations', {
+    query: { from_date, to_date },
+    signal,
+  });
+}

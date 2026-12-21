@@ -46,24 +46,24 @@ function PromotionsSectionInner() {
   };
 
   return (
-    <section className="section section-tint" aria-label="Ưu đãi EVRide">
+    <section className="section section-tint promo-section" aria-label="Ưu đãi EVRide">
       <div className="container">
         <SectionHeading
           id="offers"
-          title="Mã giảm giá lưu trong tài khoản"
-          description="Mã chỉ hiện sau khi đăng nhập. Bấm Lưu mã để áp dụng ở lần thuê sau."
+          title="Ưu đãi đang mở"
+          description="Mã giảm giá lưu trong tài khoản, dùng cho chuyến thuê kế tiếp."
         />
 
         {status !== 'authenticated' ? (
           <div className="promo-intro" data-reveal>
-            <span className="promo-intro-icon"><Icon name="gift" size={27} /></span>
-            <div>
-              <h3>Đăng nhập để xem và lưu mã giảm giá</h3>
-              <p>Mã đang mở sẽ hiện ngay sau khi đăng nhập để bạn lưu và dùng ở lần thuê sau.</p>
-              <button className="btn btn-primary" type="button" aria-label="Đăng nhập để xem ưu đãi" onClick={() => openAuth({ mode: 'login', context: { message: 'Đăng nhập để xem và lưu mã ưu đãi EVRide.', success: 'Đã đăng nhập. Các mã ưu đãi đang được tải.' } })}>
-                <RollingText text="Đăng nhập để xem ưu đãi" /> <Icon name="arrowRight" size={17} className="cta-arrow" />
-              </button>
+            <span className="promo-intro-icon"><Icon name="gift" size={22} /></span>
+            <div className="promo-intro-copy">
+              <h3>Đăng nhập để lưu mã giảm giá</h3>
+              <p>Mã đang mở hiện ngay sau khi đăng nhập để bạn lưu và dùng sau.</p>
             </div>
+            <button className="btn btn-primary" type="button" aria-label="Đăng nhập để xem ưu đãi" onClick={() => openAuth({ mode: 'login', context: { message: 'Đăng nhập để xem và lưu mã ưu đãi EVRide.', success: 'Đã đăng nhập. Các mã ưu đãi đang được tải.' } })}>
+              <RollingText text="Đăng nhập xem mã" /> <Icon name="arrowRight" size={17} className="cta-arrow" />
+            </button>
           </div>
         ) : (
           <>
@@ -83,7 +83,7 @@ function PromotionsSectionInner() {
                   {promotions.map((promotion, index) => (
                     <article className="promo-card" key={promotion.id} data-reveal style={{ '--reveal-delay': `${Math.min(index, 6) * 55}ms` }}>
                       <p className="promo-code" translate="no">{promotion.code}</p>
-                      <p className="promo-desc">{promotion.description || 'Ưu đãi dành cho chuyến xe điện của bạn.'}</p>
+                      <p className="promo-desc">{promotion.description || 'Ưu đãi cho chuyến xe điện.'}</p>
                       <div className="promo-meta">
                         <span><Icon name="sparkles" size={14} /> {promotion.discount_type === 'PERCENTAGE' ? `${Number(promotion.discount_value)}%` : formatMoney(promotion.discount_value)}</span>
                         <span><Icon name="clock" size={14} /> Đến {promotion.end_date ? new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(promotion.end_date)) : '—'}</span>

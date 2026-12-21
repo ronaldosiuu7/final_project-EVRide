@@ -62,7 +62,7 @@ export const STATUS_CONFIG = {
     DISABLED: { label: 'Đã tạm tắt', tone: 'neutral' },
   },
   promotionType: {
-    PERCENTAGE: { label: 'Giảm theo %', tone: 'info' },
+    PERCENTAGE: { label: 'Giảm theo phần trăm (%)', tone: 'info' },
     FIXED_AMOUNT: { label: 'Giảm số tiền cố định', tone: 'info' },
   },
   rentalStatus: {
@@ -145,6 +145,20 @@ export const STATUS_CONFIG = {
     CUSTOMER: { label: 'Khách hàng báo', tone: 'info' },
     STAFF: { label: 'Nhân viên ghi nhận', tone: 'neutral' },
     SYSTEM: { label: 'Cảnh báo hệ thống', tone: 'warning' },
+  },
+  checkInOutcome: {
+    CONTINUE_RENTAL: { label: 'Khách xác nhận tiếp tục thuê', tone: 'success' },
+    NO_ANSWER: { label: 'Không liên lạc được khách', tone: 'warning' },
+    ESCALATE: { label: 'Chuyển sang tiếp nhận sự cố', tone: 'danger' },
+  },
+  cancelReason: {
+    VEHICLE_FAULT: { label: 'Lỗi xe', tone: 'danger' },
+    SYSTEM_ERROR: { label: 'Lỗi hệ thống', tone: 'warning' },
+  },
+  maintenanceAction: {
+    START: { label: 'Bắt đầu xử lý', tone: 'info' },
+    COMPLETE: { label: 'Hoàn tất', tone: 'success' },
+    CANCEL: { label: 'Hủy phiếu', tone: 'neutral' },
   },
 };
 
@@ -249,6 +263,19 @@ export function getStatusMeta(domain, value) {
     return map[value];
   }
   return { label: String(value), tone: 'neutral' };
+}
+
+export function getStatusLabel(domain, value) {
+  return getStatusMeta(domain, value).label;
+}
+
+export function getStatusOptions(domain, keys) {
+  const map = domain ? STATUS_CONFIG[domain] : null;
+  if (!map) return [];
+  const targetKeys = Array.isArray(keys) ? keys : Object.keys(map);
+  return targetKeys
+    .filter((key) => Boolean(map[key]))
+    .map((key) => ({ value: key, label: map[key].label }));
 }
 
 /**

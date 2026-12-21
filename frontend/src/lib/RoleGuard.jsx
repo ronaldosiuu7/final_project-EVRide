@@ -59,7 +59,7 @@ export default function RoleGuard({
       showNotice(forbiddenMessage, 'error');
       navigate(forbiddenTo, { replace: true });
     }
-  }, [status, user?.role, location.pathname, location.search, allow, forbiddenMessage, anonymousAction, loginMessage, loginSuccess, returnToPrefix, forbiddenTo, setReturnTo, openAuth, showNotice, navigate]);
+  }, [status, user, location.pathname, location.search, allow, forbiddenMessage, anonymousAction, loginMessage, loginSuccess, returnToPrefix, forbiddenTo, setReturnTo, openAuth, showNotice, navigate]);
 
   if (status === 'idle' || status === 'restoring') return restoringFallback ?? <SessionSkeleton />;
   if (status !== 'authenticated' || !allow(user)) return null;

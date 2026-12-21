@@ -2,6 +2,7 @@
 import React from 'react';
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { routerFuture } from '../../lib/routerFuture.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -69,7 +70,7 @@ function renderPage(rental) {
     reload: mocks.reload,
   });
   return render(
-    <MemoryRouter>
+    <MemoryRouter future={routerFuture}>
       <RentalsPage />
     </MemoryRouter>,
   );
@@ -126,7 +127,7 @@ describe('RentalsPage return flow', () => {
       reload: mocks.reload,
     });
     view.rerender(
-      <MemoryRouter>
+      <MemoryRouter future={routerFuture}>
         <RentalsPage />
       </MemoryRouter>,
     );
@@ -141,7 +142,7 @@ describe('RentalsPage return flow', () => {
       reload: mocks.reload,
     });
     view.rerender(
-      <MemoryRouter>
+      <MemoryRouter future={routerFuture}>
         <RentalsPage />
       </MemoryRouter>,
     );

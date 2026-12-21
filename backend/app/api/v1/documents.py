@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.audit import record_audit
 from app.core.dependencies import get_current_user, require_role
 from app.core.responses import make_list_response, make_response
-from app.core.validation import PageQuery, PathID, SafeAPIRoute
+from app.core.validation import OptionalQueryID, PageQuery, PathID, SafeAPIRoute
 from app.database import get_db
 from app.models import FileAttachment, StoredFile, User, UserDocument
 from app.schemas.document import (
@@ -39,21 +40,21 @@ def _validate_verification_dates(
     if document_type == "CCCD":
         if verified_birth_date is None or expires_on is None:
             raise ServiceError(
-                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
                 "VALIDATION_ERROR",
                 "Duyệt CCCD cần có verified_birth_date và expires_on.",
             )
     if verified_birth_date is not None:
         if verified_birth_date > local_today or verified_birth_date < MIN_BIRTH_DATE:
             raise ServiceError(
-                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
                 "VALIDATION_ERROR",
                 "Ngày sinh xác minh không hợp lệ (không được ở tương lai).",
             )
     if expires_on is not None:
         if expires_on < local_today:
             raise ServiceError(
-                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
                 "VALIDATION_ERROR",
                 "Không thể duyệt giấy tờ đã hết hạn.",
             )
@@ -63,7 +64,7 @@ def _validate_verification_dates(
         and expires_on <= verified_birth_date
     ):
         raise ServiceError(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
             "VALIDATION_ERROR",
             "Ngày hết hạn giấy tờ phải sau ngày sinh.",
         )
@@ -102,6 +103,69 @@ def list_my_documents(
     )
 
 
+# ── Hàng đợi duyệt giấy tờ (S/M) ────────────────────────
+@router.get("/user-documents")
+def list_user_documents(
+    status_filter: Literal["PENDING", "VERIFIED", "REJECTED"] | None = Query(
+        "PENDING", alias="status"
+    ),
+    document_type: Literal["CCCD", "PASSPORT", "DRIVER_LICENSE"] | None = None,
+    user_id: OptionalQueryID = None,
+    page: PageQuery = 1,
+    page_size: int = Query(20, ge=1, le=100),
+    _current_user: User = Depends(require_role("STAFF", "MANAGER")),
+    db: Session = Depends(get_db),
+):
+    """Hàng đợi hồ sơ KYC dành cho STAFF/MANAGER (trả về số giấy tờ đã che, không trả ảnh)."""
+    conditions = []
+    if status_filter is not None:
+        conditions.append(UserDocument.verified_status == status_filter)
+    if document_type is not None:
+        conditions.append(UserDocument.document_type == document_type)
+    if user_id is not None:
+        conditions.append(UserDocument.user_id == user_id)
+
+    total = (
+        db.scalar(
+            select(func.count())
+            .select_from(UserDocument)
+            .where(*conditions)
+        )
+        or 0
+    )
+
+    order_cols = (
+        (UserDocument.created_at.asc(), UserDocument.id.asc())
+        if status_filter == "PENDING"
+        else (UserDocument.created_at.desc(), UserDocument.id.desc())
+    )
+
+    rows = db.execute(
+        select(UserDocument, User.name, User.email)
+        .join(User, User.id == UserDocument.user_id)
+        .where(*conditions)
+        .order_by(*order_cols)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+
+    items = [
+        {
+            **DocumentOut.from_model(doc).model_dump(),
+            "customer_name": customer_name,
+            "customer_email": customer_email,
+        }
+        for doc, customer_name, customer_email in rows
+    ]
+
+    return make_list_response(
+        items,
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
+
+
 # ── Nộp giấy tờ mới kèm ảnh mặt trước / mặt sau ───────────
 @router.post("/users/me/documents", status_code=status.HTTP_201_CREATED)
 def create_document(
@@ -117,7 +181,7 @@ def create_document(
     """
     if body.front_file_id == body.back_file_id:
         raise ServiceError(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
             "VALIDATION_ERROR",
             "Ảnh mặt trước và mặt sau phải là hai tệp khác nhau.",
         )
@@ -143,7 +207,7 @@ def create_document(
         or front_file.content_type not in ALLOWED_DOCUMENT_IMAGE_TYPES
     ):
         raise ServiceError(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
             "VALIDATION_ERROR",
             "Ảnh mặt trước (front_file_id) không hợp lệ hoặc chưa sẵn sàng.",
         )
@@ -157,7 +221,7 @@ def create_document(
         or back_file.content_type not in ALLOWED_DOCUMENT_IMAGE_TYPES
     ):
         raise ServiceError(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
             "VALIDATION_ERROR",
             "Ảnh mặt sau (back_file_id) không hợp lệ hoặc chưa sẵn sàng.",
         )

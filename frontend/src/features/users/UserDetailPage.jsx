@@ -21,7 +21,7 @@ import {
 } from '../../services/accountsApi';
 import { getApiErrorMessage } from '../../utils/errorMessages';
 import { formatDateTimeVN, formatVnd } from '../../utils/format';
-import { STATUS_CONFIG } from '../../utils/statusConfig';
+import { getStatusLabel, STATUS_CONFIG } from '../../utils/statusConfig';
 import { isPositiveIdString } from '../../utils/validation';
 import UserEditModal from './UserEditModal';
 
@@ -101,7 +101,7 @@ export default function UserDetailPage() {
     setWalletSaving(true);
     try {
       await updateWalletStatus(wallet.id, { status: nextWalletStatus });
-      toast.success(`Đã chuyển trạng thái ví #${wallet.id} sang ${nextWalletStatus}.`);
+      toast.success(`Đã chuyển trạng thái ví #${wallet.id} sang "${getStatusLabel('walletStatus', nextWalletStatus)}".`);
       setConfirmWalletOpen(false);
       walletQuery.reload();
     } catch (err) {
@@ -331,7 +331,7 @@ export default function UserDetailPage() {
       <ConfirmDialog
         open={confirmWalletOpen}
         title="Xác nhận đổi trạng thái ví"
-        message={`Chuyển ví #${wallet?.id} sang trạng thái ${nextWalletStatus}? Khi ví không ACTIVE, khách hàng sẽ không thể giữ xe, nhận xe hoặc thanh toán.`}
+        message={`Chuyển ví #${wallet?.id} sang trạng thái "${getStatusLabel('walletStatus', nextWalletStatus)}"? Khi ví không ở trạng thái đang hoạt động, khách hàng sẽ không thể giữ xe, nhận xe hoặc thanh toán.`}
         confirmLabel="Xác nhận"
         loading={walletSaving}
         onCancel={() => setConfirmWalletOpen(false)}

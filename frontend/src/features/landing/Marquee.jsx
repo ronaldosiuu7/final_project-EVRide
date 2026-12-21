@@ -1,4 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { usePrefersReducedMotion } from '../../lib/hooks.js';
+
+const compactQuery = '(max-width: 1024px), (hover: none) and (pointer: coarse) and (max-width: 1366px)';
+const previewCount = 3;
 
 // Duplicate items so the -50% loop never exposes blank space; clamp cycle to 38-90s.
 export function marqueeLayout(itemCount) {
@@ -64,6 +68,7 @@ function useMarqueeEdgeFade(cardSelector) {
 // selector identifying its own cards to the edge fade.
 export default function Marquee({
   items,
+  filtered = false,
   renderCard,
   viewportClassName,
   trackClassName,
@@ -71,7 +76,102 @@ export default function Marquee({
   cardSelector,
 }) {
   const marqueeRef = useMarqueeEdgeFade(cardSelector);
+  const reducedMotion = usePrefersReducedMotion();
+  const [compact, setCompact] = useState(() => window.matchMedia?.(compactQuery).matches ?? false);
+  const [expanded, setExpanded] = useState(false);
+  const [columns, setColumns] = useState(1);
+  const gridId = useId();
+  const gridRef = useRef(null);
+  useEffect(() => {
+    const media = window.matchMedia?.(compactQuery);
+    if (!media) return;
+    const update = () => setCompact(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+
   const list = Array.isArray(items) ? items : [];
+  const animated = compact && !filtered && !reducedMotion && !expanded && list.length > previewCount;
+
+  useEffect(() => {
+    if (!animated) return undefined;
+    const el = gridRef.current;
+    if (!el) return undefined;
+    const measure = () => {
+      // Match the compact grid's 320px minimum card width and 12px gap.
+      const count = Math.floor((el.clientWidth + 12) / (320 + 12));
+      setColumns(Math.max(1, Math.min(count, Math.floor(list.length / previewCount))));
+      for (const batch of el.querySelectorAll('.catalog-batch:first-child')) {
+        const row = batch.getBoundingClientRect().height / batch.childElementCount;
+        if (row) batch.closest('.catalog-lane').style.height = `${row * previewCount - 12}px`;
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    el.querySelectorAll('.catalog-batch:first-child').forEach(batch => observer.observe(batch));
+    // Only cards whose midpoint is inside the lane are visible during a handoff.
+    const fades = [];
+    if (typeof IntersectionObserver !== 'undefined') {
+      el.querySelectorAll('.catalog-lane').forEach(lane => {
+        const fade = new IntersectionObserver(entries => {
+          for (const { target, intersectionRatio } of entries) {
+            target.classList.toggle('is-outside', intersectionRatio < 0.5);
+          }
+        }, { root: lane, threshold: 0.5 });
+        lane.querySelectorAll(cardSelector).forEach(card => fade.observe(card));
+        fades.push(fade);
+      });
+    }
+    return () => {
+      observer.disconnect();
+      fades.forEach(fade => fade.disconnect());
+    };
+  }, [animated, items, list.length, columns, cardSelector]);
+
+  if (compact || filtered) {
+    const more = compact && list.length > previewCount;
+    const visible = more && !expanded ? list.slice(0, previewCount) : list;
+    const lanes = animated ? Array.from({ length: columns }, () => []) : [];
+    if (animated) list.forEach((item, index) => lanes[index % columns].push(item));
+    const cards = (items, clone = false) => items.map(item => (
+      <React.Fragment key={item.id}>{renderCard(item, clone)}</React.Fragment>
+    ));
+    return (
+      <>
+        <div
+          className={`catalog-grid${compact ? ' is-compact' : ''}${animated ? ' is-vertical' : ''}`}
+          id={gridId}
+          ref={gridRef}
+          style={animated ? { '--columns': columns } : undefined}
+        >
+          {animated ? lanes.map((lane, index) => (
+            <div className="catalog-lane" key={index}>
+              <div className="catalog-reel" style={{ '--duration': `${lane.length * (6 + index)}s` }}>
+                <div className="catalog-batch">{cards(lane)}</div>
+                <div className="catalog-batch" aria-hidden="true">{cards(lane, true)}</div>
+              </div>
+            </div>
+          )) : cards(visible)}
+        </div>
+        {more && (
+          <div className="section-more-wrap">
+            <button
+              type="button" className="btn btn-outline section-more-btn"
+              aria-expanded={expanded} aria-controls={gridId}
+              onClick={() => {
+                if (expanded) gridRef.current.scrollIntoView({ block: 'start' });
+                setExpanded(!expanded);
+              }}
+            >
+              {expanded ? 'Thu gọn' : animated ? `Xem tất cả (${list.length})` : `Xem thêm (${list.length - previewCount})`}
+            </button>
+          </div>
+        )}
+      </>
+    );
+  }
   const { repeats, durationSeconds } = marqueeLayout(list.length);
   const halfItems = Array.from({ length: repeats }, () => list).flat();
 

@@ -3,6 +3,7 @@ import { Button, Modal, SelectField, TextField, TextareaField, useToast } from '
 import { createPromotion } from '../../services/accountsApi';
 import { getApiErrorMessage } from '../../utils/errorMessages';
 import { nowLocalInput, toIsoWithVietnamOffset } from '../../utils/format';
+import { getStatusOptions } from '../../utils/statusConfig';
 import { mapApiFieldErrors, normalizeMoneyString } from '../../utils/validation';
 
 export default function PromotionCreateModal({ onClose, onSuccess }) {
@@ -101,7 +102,7 @@ export default function PromotionCreateModal({ onClose, onSuccess }) {
     <Modal
       open
       size="md"
-      title="Tạo mã khuyến mãi mới (MANAGER)"
+      title="Tạo mã khuyến mãi mới (dành cho Quản lý)"
       onClose={onClose}
       closeDisabled={submitting}
       footer={
@@ -154,10 +155,7 @@ export default function PromotionCreateModal({ onClose, onSuccess }) {
             label="Loại giảm giá"
             required
             value={form.discount_type}
-            options={[
-              { value: 'PERCENTAGE', label: 'Giảm theo phần trăm (PERCENTAGE)' },
-              { value: 'FIXED_AMOUNT', label: 'Giảm số tiền cố định (FIXED_AMOUNT)' },
-            ]}
+            options={getStatusOptions('promotionType')}
             onChange={(e) => setForm((f) => ({ ...f, discount_type: e.target.value }))}
           />
           <TextField

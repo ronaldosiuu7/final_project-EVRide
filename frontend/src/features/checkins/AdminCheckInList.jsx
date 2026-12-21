@@ -80,7 +80,7 @@ export default function AdminCheckInList() {
     {
       key: 'pickup_station_name',
       header: 'Trạm nhận',
-      render: (c) => `${c.pickup_station_name} (#${c.pickup_station_id})`,
+      render: (c) => c.pickup_station_name || `Trạm #${c.pickup_station_id}`,
     },
     {
       key: 'actual_start_time',
@@ -157,7 +157,7 @@ export default function AdminCheckInList() {
           label="Trạm nhận xe"
           value={stationId}
           placeholder="Tất cả trạm"
-          options={stations.map((s) => ({ value: s.id, label: `#${s.id} - ${s.name}` }))}
+          options={stations.map((s) => ({ value: s.id, label: s.name }))}
           onChange={(e) => {
             setStationId(e.target.value);
             setPage(1);

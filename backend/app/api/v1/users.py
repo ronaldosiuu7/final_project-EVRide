@@ -38,7 +38,7 @@ def _validate_enum_filter(value: str | None, allowed: set[str], field: str) -> s
     normalized = value.strip().upper()
     if normalized not in allowed:
         raise ServiceError(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
             "VALIDATION_ERROR",
             f"Giá trị lọc {field} không hợp lệ.",
         )

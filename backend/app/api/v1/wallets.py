@@ -46,6 +46,7 @@ from app.services.wallets import (
     create_topup_request,
     get_topup_request,
     get_wallet_for_user,
+    get_wallet_summary,
     list_topup_requests,
     reject_topup_request,
     update_promotion_status,
@@ -145,6 +146,17 @@ def get_my_wallet(
 ):
     try:
         return make_response(wallet_out(get_wallet_for_user(db, current_user.id)))
+    except ServiceError as error:
+        _raise_service_error(error)
+
+
+@router.get("/wallets/me/summary")
+def get_my_wallet_summary(
+    current_user: User = Depends(require_role("CUSTOMER")),
+    db: Session = Depends(get_db),
+):
+    try:
+        return make_response(get_wallet_summary(db, current_user.id))
     except ServiceError as error:
         _raise_service_error(error)
 

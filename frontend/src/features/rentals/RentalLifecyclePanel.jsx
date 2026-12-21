@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Button,
@@ -32,6 +32,8 @@ const SESSION_CHANGED_MSG = 'Phiên đăng nhập đã thay đổi. Vui lòng th
 export default function RentalLifecyclePanel({ rental, stations = [], onUpdated }) {
   const toast = useToast();
   const activeStations = stations.filter((s) => s.status === 'ACTIVE');
+  const activeStationsRef = useRef(activeStations);
+  activeStationsRef.current = activeStations;
   const stationMap = buildIdMap(stations);
 
   const syncIfStaleState = (err, identity) => {
@@ -79,7 +81,10 @@ export default function RentalLifecyclePanel({ rental, stations = [], onUpdated 
     setCancelNote('');
     setCancelConfirm(false);
     setReturnStationId(
-      rental.actual_return_station_id || rental.pickup_station_id || activeStations[0]?.id || ''
+      rental.actual_return_station_id
+        || rental.pickup_station_id
+        || activeStationsRef.current[0]?.id
+        || ''
     );
     setReturnBattery('70');
     setVehicleCondition('OK');
@@ -223,7 +228,7 @@ export default function RentalLifecyclePanel({ rental, stations = [], onUpdated 
             value={pickupStationId}
             options={activeStations.map((s) => ({
               value: s.id,
-              label: `${s.name} (#${s.id})`,
+              label: s.name,
             }))}
             onChange={(e) => setPickupStationId(e.target.value)}
           />

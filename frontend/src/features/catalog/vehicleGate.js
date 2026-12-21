@@ -37,5 +37,5 @@ export function useVehicleGate(options = {}) {
     setReturnTo(target);
     onBeforeOpenAuth?.();
     openAuth({ mode: 'register', context });
-  }, [status, user?.role, openAuth, showNotice, setReturnTo, navigate, onBeforeOpenAuth]);
+  }, [status, user, openAuth, showNotice, setReturnTo, navigate, onBeforeOpenAuth]);
 }

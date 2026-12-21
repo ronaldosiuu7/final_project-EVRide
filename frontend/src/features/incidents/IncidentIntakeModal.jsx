@@ -83,20 +83,20 @@ export default function IncidentIntakeModal({ initialRentalId = '', onClose, onS
         }
       >
         <div className="alert alert-info">
-          Thao tác chuyển xe sang <code>SUSPECTED_STOLEN</code> và mở hồ sơ <code>INVESTIGATING</code>; chuyến thuê giữ nguyên <code>IN_RENT</code> và chưa dừng cước cho tới khi MANAGER xác minh.
+          Thao tác chuyển xe sang trạng thái nghi mất / trộm và mở hồ sơ đang điều tra; chuyến thuê vẫn giữ nguyên trạng thái đang thuê và chưa dừng cước cho tới khi quản lý xác minh.
         </div>
 
         <TextField
-          label="ID chuyến thuê (đang IN_RENT)"
+          label="ID chuyến thuê (đang thuê)"
           required
           value={rentalId}
           onChange={(e) => setRentalId(e.target.value)}
         />
         <TextField
-          label="ID ticket nguồn hợp lệ (CUSTOMER hoặc STAFF)"
+          label="ID ticket nguồn hợp lệ (từ khách hàng hoặc nhân viên)"
           required
           value={sourceTicketId}
-          hint="Không dùng ticket cảnh báo tự động của SYSTEM."
+          hint="Không dùng ticket cảnh báo tự động của hệ thống."
           onChange={(e) => setSourceTicketId(e.target.value)}
         />
         <TextareaField

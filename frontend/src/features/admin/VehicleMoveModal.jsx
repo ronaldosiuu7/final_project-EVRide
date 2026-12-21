@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Button, ConfirmDialog, Modal, SelectField, TextareaField, useToast } from '../../components/ui';
+import { Button, ConfirmDialog, Modal, SelectField, TextareaField, VehiclePreviewCard, useToast } from '../../components/ui';
 import useIdempotentMutation from '../../hooks/useIdempotentMutation';
 import { moveVehicle } from '../../services/fleetApi';
 import { getApiErrorMessage } from '../../utils/errorMessages';
@@ -34,12 +34,14 @@ export default function VehicleMoveModal({ vehicle, stations = [], onClose, onSu
     }
   };
 
+  const targetStation = eligibleStations.find((s) => String(s.id) === String(targetStationId));
+
   return (
     <>
       <Modal
         open
         size="sm"
-        title={`Điều chuyển xe #${vehicle.id}`}
+        title={`Điều chuyển xe ${vehicle.name}`}
         onClose={onClose}
         closeDisabled={mutation.loading}
         footer={
@@ -58,23 +60,24 @@ export default function VehicleMoveModal({ vehicle, stations = [], onClose, onSu
           </>
         }
       >
-        <p className="muted">
-          <strong>{vehicle.name}</strong> ({vehicle.model}) — Trạm hiện tại:{' '}
-          {currentStation ? `${currentStation.name} (#${currentStation.id})` : 'Không ở trạm'}
-        </p>
+        <div className="stack-md">
+          <VehiclePreviewCard
+            vehicle={vehicle}
+            subtitle={currentStation ? `Tại ${currentStation.name}` : 'Không ở trạm'}
+          />
 
         {eligibleStations.length === 0 ? (
           <div className="alert alert-warning" role="alert">
-            Không có trạm ACTIVE nào khác còn chỗ trống để điều chuyển.
+            Không có trạm đang hoạt động nào khác còn chỗ trống để điều chuyển.
           </div>
         ) : (
           <SelectField
-            label="Trạm đích (ACTIVE còn chỗ trống)"
+            label="Trạm đích (đang hoạt động còn chỗ trống)"
             required
             value={targetStationId}
             options={eligibleStations.map((s) => ({
               value: s.id,
-              label: `#${s.id} - ${s.name} (Trống ${s.available_spaces}/${s.capacity})`,
+              label: `${s.name} (Trống ${s.available_spaces}/${s.capacity})`,
             }))}
             onChange={(e) => setTargetStationId(e.target.value)}
           />
@@ -93,12 +96,13 @@ export default function VehicleMoveModal({ vehicle, stations = [], onClose, onSu
             {getApiErrorMessage(mutation.error)}
           </div>
         )}
+        </div>
       </Modal>
 
       <ConfirmDialog
         open={confirmOpen}
         title="Xác nhận điều chuyển xe"
-        message={`Điều chuyển xe #${vehicle.id} sang trạm #${targetStationId}?`}
+        message={`Điều chuyển ${vehicle.name} (${vehicle.model}) sang ${targetStation ? targetStation.name : 'trạm đã chọn'}?`}
         confirmLabel="Xác nhận điều chuyển"
         variant="primary"
         loading={mutation.loading}

@@ -21,14 +21,22 @@ import {
   verifyIncident,
 } from '../../services/incidentsApi';
 import { getApiErrorMessage } from '../../utils/errorMessages';
+import { getReportSourceLabel } from '../../utils/entityDisplay';
 import { formatVnd, nowLocalInput, toIsoWithVietnamOffset } from '../../utils/format';
+import { getStatusLabel, getStatusOptions } from '../../utils/statusConfig';
 import { normalizeMoneyString } from '../../utils/validation';
+
+const INCIDENT_OUTCOME_OPTIONS = [
+  { value: 'LOSS_THEFT', label: 'Xác nhận mất / trộm — dừng cước tại báo cáo hợp lệ' },
+  { value: 'ABANDONMENT', label: 'Xác nhận bỏ xe — dừng cước khi thu hồi thực tế' },
+  { value: 'FALSE_ALARM', label: 'Báo nhầm — tiếp tục thuê và đặt lịch kiểm tra tiếp' },
+];
 
 function TicketSelector({ label, tickets, value, onChange, hint }) {
   if (!tickets || tickets.length === 0) {
     return (
       <div className="alert alert-warning" role="alert">
-        Chưa có ticket bằng chứng hợp lệ từ <code>CUSTOMER</code> hoặc <code>STAFF</code> (không tính cảnh báo chu kỳ của <code>SYSTEM</code>). Vui lòng bấm <strong>&ldquo;+ Tạo ticket bằng chứng&rdquo;</strong> trên trang hồ sơ sự cố trước khi thực hiện bước này.
+        Chưa có ticket bằng chứng hợp lệ từ khách hàng hoặc nhân viên (không tính cảnh báo tự động của hệ thống). Vui lòng bấm <strong>&ldquo;+ Tạo ticket bằng chứng&rdquo;</strong> trên trang hồ sơ sự cố trước khi thực hiện bước này.
       </div>
     );
   }
@@ -38,10 +46,10 @@ function TicketSelector({ label, tickets, value, onChange, hint }) {
       required
       value={value}
       placeholder="Chọn ticket bằng chứng hợp lệ"
-      hint={hint || 'Chỉ dùng ticket báo cáo từ CUSTOMER hoặc STAFF (không dùng cảnh báo SYSTEM).'}
+      hint={hint || 'Chỉ dùng ticket báo cáo từ khách hàng hoặc nhân viên (không dùng cảnh báo hệ thống).'}
       options={tickets.map((t) => ({
         value: t.id,
-        label: `#${t.id} [${t.report_source}] - ${t.title}`,
+        label: `#${t.id} [${getReportSourceLabel(t.report_source)}] - ${t.title}`,
       }))}
       onChange={(e) => onChange(e.target.value)}
     />
@@ -153,7 +161,7 @@ export function VerifyIncidentModal({ incident, humanTickets, onClose, onSuccess
     try {
       const payload = buildPayload();
       const res = await mutation.execute(`inc_verify_${incident.id}`, payload);
-      toast.success(`Đã xác minh hồ sơ #${incident.id} với kết luận ${outcome}.`);
+      toast.success(`Đã xác minh hồ sơ #${incident.id} với kết luận "${getStatusLabel('incidentOutcome', outcome)}".`);
       onSuccess(res.data);
     } catch {
       // Lỗi hiển thị trong modal.
@@ -165,7 +173,7 @@ export function VerifyIncidentModal({ incident, humanTickets, onClose, onSuccess
       <Modal
         open
         size="md"
-        title={`MANAGER xác minh hồ sơ sự cố #${incident.id}`}
+        title={`Quản lý xác minh hồ sơ sự cố #${incident.id}`}
         onClose={onClose}
         closeDisabled={mutation.loading}
         footer={
@@ -193,11 +201,7 @@ export function VerifyIncidentModal({ incident, humanTickets, onClose, onSuccess
           label="Kết luận xác minh"
           required
           value={outcome}
-          options={[
-            { value: 'LOSS_THEFT', label: 'Xác nhận mất / trộm (LOSS_THEFT — dừng cước tại báo cáo hợp lệ)' },
-            { value: 'ABANDONMENT', label: 'Xác nhận bỏ xe (ABANDONMENT — dừng cước khi thu hồi thực tế)' },
-            { value: 'FALSE_ALARM', label: 'Báo nhầm (FALSE_ALARM — tiếp tục thuê & đặt lịch kiểm tra tiếp)' },
-          ]}
+          options={INCIDENT_OUTCOME_OPTIONS}
           onChange={(e) => setOutcome(e.target.value)}
         />
 
@@ -213,14 +217,14 @@ export function VerifyIncidentModal({ incident, humanTickets, onClose, onSuccess
             label="Ticket báo cáo mất/trộm hợp lệ (chốt mốc dừng cước server)"
             tickets={humanTickets}
             value={validReportTicketId}
-            hint="Mốc dừng cước lấy theo thời điểm received_at của ticket này (không dùng báo cáo cũ trước FALSE_ALARM)."
+            hint="Mốc dừng cước lấy theo thời điểm tiếp nhận của ticket này (không dùng báo cáo cũ trước lần báo nhầm)."
             onChange={setValidReportTicketId}
           />
         )}
 
         {outcome === 'FALSE_ALARM' && (
           <TextField
-            label="Lịch kiểm tra tiếp theo (next_check_at, giờ VN)"
+            label="Lịch kiểm tra tiếp theo (giờ VN)"
             type="datetime-local"
             required
             value={nextCheckAt}
@@ -246,7 +250,7 @@ export function VerifyIncidentModal({ incident, humanTickets, onClose, onSuccess
       <ConfirmDialog
         open={confirmOpen}
         title="Xác nhận kết luận sự cố"
-        message={`MANAGER xác nhận kết luận ${outcome} cho hồ sơ #${incident.id}?`}
+        message={`Quản lý xác nhận kết luận "${getStatusLabel('incidentOutcome', outcome)}" cho hồ sơ #${incident.id}?`}
         confirmLabel="Xác nhận"
         loading={mutation.loading}
         onCancel={() => setConfirmOpen(false)}
@@ -307,7 +311,7 @@ export function RecoveryModal({ incident, humanTickets, onClose, onSuccess }) {
         }
       >
         <div className="alert alert-info">
-          Bước này chỉ ghi nhận thu hồi ngoài hiện trường (chưa gán trạm cho xe). Nếu hồ sơ là <code>ABANDONMENT</code>, mốc thu hồi sẽ là mốc dừng cước; nếu đã <code>CLOSED_INCIDENT</code> trước đó, hệ thống ghi nhận thu hồi trên hồ sơ cũ mà không mở lại rental.
+          Bước này chỉ ghi nhận thu hồi ngoài hiện trường (chưa gán trạm cho xe). Nếu hồ sơ là bỏ xe, mốc thu hồi sẽ là mốc dừng cước; nếu chuyến đã đóng sự cố trước đó, hệ thống ghi nhận thu hồi trên hồ sơ cũ mà không mở lại chuyến thuê.
         </div>
 
         <TicketSelector
@@ -383,7 +387,7 @@ export function ArrivalModal({ incident, humanTickets, stations, onClose, onSucc
     }
     try {
       const res = await mutation.execute(`inc_arrival_${incident.id}`, payload);
-      toast.success(`Đã tiếp nhận xe về trạm #${stationId} ở trạng thái MAINTENANCE.`);
+      toast.success(`Đã tiếp nhận xe về trạm #${stationId} ở trạng thái đang bảo trì.`);
       onSuccess(res.data);
     } catch {
       // Hiển thị lỗi tại modal.
@@ -395,7 +399,7 @@ export function ArrivalModal({ incident, humanTickets, stations, onClose, onSucc
       <Modal
         open
         size="md"
-        title={`Tiếp nhận xe sự cố về trạm (Arrival + Condition)`}
+        title={`Tiếp nhận xe sự cố về trạm`}
         onClose={onClose}
         closeDisabled={mutation.loading}
         footer={
@@ -415,7 +419,7 @@ export function ArrivalModal({ incident, humanTickets, stations, onClose, onSucc
         }
       >
         <div className="alert alert-info">
-          Chỉ gán trạm khi xe thực sự về trạm ACTIVE và còn chỗ đỗ; xe sẽ tự chuyển trạng thái <code>MAINTENANCE</code> tại trạm nhận.
+          Chỉ gán trạm khi xe thực sự về trạm đang hoạt động và còn chỗ đỗ; xe sẽ tự chuyển sang trạng thái đang bảo trì tại trạm nhận.
         </div>
 
         <TicketSelector
@@ -427,7 +431,7 @@ export function ArrivalModal({ incident, humanTickets, stations, onClose, onSucc
 
         {eligibleStations.length === 0 ? (
           <div className="alert alert-danger">
-            Không có trạm ACTIVE nào còn chỗ đỗ trống để tiếp nhận xe.
+            Không có trạm đang hoạt động nào còn chỗ đỗ trống để tiếp nhận xe.
           </div>
         ) : (
           <SelectField
@@ -436,7 +440,7 @@ export function ArrivalModal({ incident, humanTickets, stations, onClose, onSucc
             value={stationId}
             options={eligibleStations.map((s) => ({
               value: s.id,
-              label: `#${s.id} - ${s.name} (Trống ${s.available_spaces}/${s.capacity})`,
+              label: `${s.name} (Trống ${s.available_spaces}/${s.capacity})`,
             }))}
             onChange={(e) => setStationId(e.target.value)}
           />
@@ -454,11 +458,7 @@ export function ArrivalModal({ incident, humanTickets, stations, onClose, onSucc
             label="Tình trạng kiểm tra ban đầu"
             required
             value={condition}
-            options={[
-              { value: 'INTACT', label: 'Nguyên vẹn (INTACT)' },
-              { value: 'REPAIRABLE', label: 'Hư hỏng sửa được (REPAIRABLE)' },
-              { value: 'UNREPAIRABLE', label: 'Không sửa được (UNREPAIRABLE)' },
-            ]}
+            options={getStatusOptions('recoveryCondition')}
             onChange={(e) => setCondition(e.target.value)}
           />
         </div>
@@ -488,7 +488,7 @@ export function ArrivalModal({ incident, humanTickets, stations, onClose, onSucc
       <ConfirmDialog
         open={confirmOpen}
         title="Xác nhận tiếp nhận xe về trạm"
-        message={`Gán xe về trạm #${stationId} với tình trạng ${condition}?`}
+        message={`Gán xe về trạm #${stationId} với tình trạng "${getStatusLabel('recoveryCondition', condition)}"?`}
         confirmLabel="Xác nhận"
         variant="primary"
         loading={mutation.loading}
@@ -536,7 +536,7 @@ export function ReleaseVehicleModal({
       <Modal
         open
         size="md"
-        title={`MANAGER giải phóng xe khỏi hồ sơ #${incident.id}`}
+        title={`Quản lý giải phóng xe khỏi hồ sơ #${incident.id}`}
         onClose={onClose}
         closeDisabled={mutation.loading}
         footer={
@@ -550,30 +550,30 @@ export function ReleaseVehicleModal({
               loading={mutation.loading}
               onClick={() => setConfirmOpen(true)}
             >
-              Giải phóng xe (AVAILABLE)
+              Giải phóng xe sẵn sàng cho thuê
             </Button>
           </>
         }
       >
         <div className="alert alert-info">
-          Giải phóng xe tách biệt hoàn toàn với công nợ/quyết toán của khách cũ; yêu cầu xe đã có phiếu bảo trì sự cố <code>COMPLETED</code> và pin &ge; 30%.
+          Giải phóng xe tách biệt hoàn toàn với công nợ/quyết toán của khách cũ; yêu cầu xe đã có phiếu bảo trì sự cố đã hoàn tất và pin &ge; 30%.
         </div>
 
         <TicketSelector
           label="Ticket bằng chứng giải phóng xe"
           tickets={humanTickets}
           value={evidenceTicketId}
-          hint="Ticket bằng chứng nghiệm thu phải được lập SAU thời điểm hoàn tất phiếu bảo trì sự cố (COMPLETED)."
           onChange={setEvidenceTicketId}
+          hint="Ticket bằng chứng nghiệm thu phải được lập SAU thời điểm hoàn tất phiếu bảo trì sự cố."
         />
 
         {completedOrders.length === 0 ? (
           <div className="alert alert-warning">
-            Chưa có phiếu bảo trì gắn hồ sơ này ở trạng thái <code>COMPLETED</code>. Vui lòng tạo và hoàn tất phiếu bảo trì trước.
+            Chưa có phiếu bảo trì gắn hồ sơ này ở trạng thái hoàn tất. Vui lòng tạo và hoàn tất phiếu bảo trì trước.
           </div>
         ) : (
           <SelectField
-            label="Phiếu bảo trì sự cố đã hoàn tất (COMPLETED)"
+            label="Phiếu bảo trì sự cố đã hoàn tất"
             required
             value={orderId}
             options={completedOrders.map((o) => ({
@@ -602,7 +602,7 @@ export function ReleaseVehicleModal({
       <ConfirmDialog
         open={confirmOpen}
         title="Xác nhận giải phóng xe cho thuê lại"
-        message={`Giải phóng xe khỏi hồ sơ #${incident.id} sang AVAILABLE? Chuyến cũ vẫn giữ trạng thái để tiếp tục xử lý tài chính độc lập.`}
+        message={`Giải phóng xe khỏi hồ sơ #${incident.id} sang trạng thái sẵn sàng? Chuyến cũ vẫn giữ trạng thái để tiếp tục xử lý tài chính độc lập.`}
         confirmLabel="Xác nhận giải phóng"
         variant="primary"
         loading={mutation.loading}
@@ -643,7 +643,7 @@ export function SettleRentModal({ incident, humanTickets, rentPreview, onClose, 
       <Modal
         open
         size="md"
-        title={`MANAGER quyết toán tiền thuê sự cố — Hồ sơ #${incident.id}`}
+        title={`Quản lý quyết toán tiền thuê sự cố — Hồ sơ #${incident.id}`}
         onClose={onClose}
         closeDisabled={mutation.loading}
         footer={
@@ -668,7 +668,7 @@ export function SettleRentModal({ incident, humanTickets, rentPreview, onClose, 
 
         <dl className="detail-grid">
           <div className="detail-item">
-            <dt>Tổng tiền thuê (expected_rent_amount)</dt>
+            <dt>Tổng tiền thuê dự kiến</dt>
             <dd>
               <strong>{formatVnd(rentPreview.rent_amount)}</strong>
             </dd>
@@ -712,7 +712,7 @@ export function SettleRentModal({ incident, humanTickets, rentPreview, onClose, 
       <ConfirmDialog
         open={confirmOpen}
         title="Xác nhận quyết toán tiền thuê sự cố"
-        message={`Chốt hóa đơn PAID số tiền ${formatVnd(rentPreview.rent_amount)} cho hồ sơ #${incident.id}?`}
+        message={`Chốt hóa đơn đã thanh toán số tiền ${formatVnd(rentPreview.rent_amount)} cho hồ sơ #${incident.id}?`}
         confirmLabel="Xác nhận quyết toán"
         variant="primary"
         loading={mutation.loading}
@@ -763,7 +763,7 @@ export function ExternalCompensationModal({ incident, humanTickets, onClose, onS
     }
     if (isZero) {
       if (agreementStatus !== 'NOT_REQUIRED') {
-        setFieldError('Số tiền 0.00 bắt buộc chọn NOT_REQUIRED.');
+        setFieldError('Số tiền 0.00 bắt buộc chọn "Không yêu cầu bồi thường".');
         return null;
       }
       setFieldError('');
@@ -776,7 +776,7 @@ export function ExternalCompensationModal({ incident, humanTickets, onClose, onS
     }
 
     if (!['AGREED', 'AUTHORITY_DECISION'].includes(agreementStatus)) {
-      setFieldError('Khoản bồi thường dương bắt buộc dùng AGREED hoặc AUTHORITY_DECISION.');
+      setFieldError('Khoản bồi thường dương bắt buộc chọn "Hai bên đã thỏa thuận" hoặc "Theo quyết định cơ quan thẩm quyền".');
       return null;
     }
     if (!paymentMethod.trim() || !paymentReference.trim() || !paidAt) {
@@ -857,17 +857,10 @@ export function ExternalCompensationModal({ incident, humanTickets, onClose, onS
             label="Trạng thái thỏa thuận"
             required
             value={agreementStatus}
-            options={
-              isZero
-                ? [{ value: 'NOT_REQUIRED', label: 'Không yêu cầu bồi thường (NOT_REQUIRED)' }]
-                : [
-                    { value: 'AGREED', label: 'Hai bên đã thỏa thuận (AGREED)' },
-                    {
-                      value: 'AUTHORITY_DECISION',
-                      label: 'Quyết định cơ quan thẩm quyền (AUTHORITY_DECISION)',
-                    },
-                  ]
-            }
+            options={getStatusOptions(
+              'agreementStatus',
+              isZero ? ['NOT_REQUIRED'] : ['AGREED', 'AUTHORITY_DECISION']
+            )}
             onChange={(e) => setAgreementStatus(e.target.value)}
           />
         </div>
@@ -875,14 +868,14 @@ export function ExternalCompensationModal({ incident, humanTickets, onClose, onS
         {!isZero && (
           <div className="grid-2">
             <TextField
-              label="Phương thức thanh toán ngoài (payment_method)"
+              label="Phương thức thanh toán ngoài hệ thống"
               required
               maxLength={50}
               value={paymentMethod}
               onChange={(e) => setPaymentMethod(e.target.value)}
             />
             <TextField
-              label="Mã tham chiếu / chứng từ (payment_reference)"
+              label="Mã tham chiếu / chứng từ"
               required
               maxLength={120}
               placeholder="VD: VCB-20261119-001"
@@ -917,7 +910,7 @@ export function ExternalCompensationModal({ incident, humanTickets, onClose, onS
       <ConfirmDialog
         open={confirmOpen}
         title="Xác nhận ghi nhận bồi thường ngoài hệ thống"
-        message={`Ghi nhận một lần số tiền ${formatVnd(normalizedAmount)} (${agreementStatus})? Thao tác không thay đổi số dư ví/cọc và không thể sửa lại sau khi lưu.`}
+        message={`Ghi nhận một lần số tiền ${formatVnd(normalizedAmount)} (${getStatusLabel('agreementStatus', agreementStatus)})? Thao tác không thay đổi số dư ví/cọc và không thể sửa lại sau khi lưu.`}
         confirmLabel="Xác nhận ghi nhận"
         variant="primary"
         loading={mutation.loading}
@@ -1042,7 +1035,7 @@ export function CloseIncidentModal({ incident, humanTickets, onClose, onSuccess 
         evidence_ticket_id: String(evidenceTicketId),
         reason: reason.trim(),
       });
-      toast.success(`Đã đóng hồ sơ sự cố #${incident.id} (CLOSED_INCIDENT).`);
+      toast.success(`Đã đóng hồ sơ sự cố #${incident.id}.`);
       onSuccess(res.data);
     } catch {
       // Hiển thị lỗi tại modal.
@@ -1068,13 +1061,13 @@ export function CloseIncidentModal({ incident, humanTickets, onClose, onSuccess 
               loading={mutation.loading}
               onClick={() => setConfirmOpen(true)}
             >
-              Đóng hồ sơ (CLOSED)
+              Đóng hồ sơ
             </Button>
           </>
         }
       >
         <div className="alert alert-info">
-          Đóng hồ sơ chuyển chuyến thuê sang <code>CLOSED_INCIDENT</code>, không sửa trạng thái xe (nếu chưa tìm thấy xe vẫn giữ <code>STOLEN</code>) và không ghi lại doanh thu.
+          Đóng hồ sơ chuyển chuyến thuê sang trạng thái đã đóng sự cố, không sửa trạng thái xe (nếu chưa tìm thấy xe vẫn giữ mất xe) và không ghi lại doanh thu.
         </div>
 
         <TicketSelector
@@ -1102,7 +1095,7 @@ export function CloseIncidentModal({ incident, humanTickets, onClose, onSuccess 
       <ConfirmDialog
         open={confirmOpen}
         title="Xác nhận đóng hồ sơ sự cố"
-        message={`Đóng vĩnh viễn hồ sơ #${incident.id} và chuyển chuyến thuê sang CLOSED_INCIDENT?`}
+        message={`Đóng vĩnh viễn hồ sơ #${incident.id} và chuyển chuyến thuê sang đã đóng sự cố?`}
         confirmLabel="Xác nhận đóng"
         variant="primary"
         loading={mutation.loading}

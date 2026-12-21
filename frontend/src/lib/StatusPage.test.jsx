@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { routerFuture } from './routerFuture.js';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api } from './api.js';
 import { installTransport, jsonResponse, makeUser } from './test-utils.js';
@@ -42,7 +43,7 @@ afterEach(() => cleanup());
 function renderStatus(props) {
   return render(
     <AuthProvider>
-      <MemoryRouter>
+      <MemoryRouter future={routerFuture}>
         <StatusPage {...props} />
       </MemoryRouter>
     </AuthProvider>,

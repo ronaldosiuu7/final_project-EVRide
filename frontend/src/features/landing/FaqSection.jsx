@@ -22,7 +22,7 @@ function getFaqSectionScrollTop(sectionEl) {
 }
 
 function useFaqExpandableList(items, gridId, initialLimit = FAQ_EXPAND_INITIAL_LIMIT) {
-  const list = Array.isArray(items) ? items : [];
+  const list = useMemo(() => (Array.isArray(items) ? items : []), [items]);
   const [expanded, setExpanded] = useState(false);
   const [isCollapsing, setIsCollapsing] = useState(false);
   const sectionRef = useRef(null);
@@ -166,7 +166,7 @@ export function FaqSection() {
   const itemsToRender = faqList.visibleItems;
 
   return (
-    <section className="section" aria-label="Câu hỏi thường gặp" ref={faqList.sectionRef}>
+    <section className="section faq-section" aria-label="Câu hỏi thường gặp" ref={faqList.sectionRef}>
       <div className="container faq-layout">
         <div className="faq-aside" data-reveal>
           <SectionHeading id="faq" title="Câu hỏi thường gặp" description="Giải đáp nhanh về giữ xe, cước phí, pin và quy trình trả xe." />
@@ -183,16 +183,26 @@ export function FaqSection() {
               const expanded = openId === item.id;
               return (
                 <div
-                  className={`faq-item ${faqList.extraItemClass(index)}`}
+                  className={`faq-item ${expanded ? 'is-open' : ''} ${faqList.extraItemClass(index)}`}
                   key={item.id}
                   {...faqList.itemReveal(index)}
                   style={faqList.itemStyle(index, {})}
                 >
-                  <button className="faq-question" type="button" aria-expanded={expanded} aria-controls={`faq-panel-${item.id}`} id={`faq-question-${item.id}`} onClick={() => setOpenId(expanded ? null : item.id)}>
-                    <span>{item.question}</span>
-                    <Icon name="chevronDown" size={19} />
-                  </button>
-                  <div className="faq-panel" id={`faq-panel-${item.id}`} role="region" aria-labelledby={`faq-question-${item.id}`} data-open={expanded}>
+                  <h3 className="faq-question-heading">
+                    <button className="faq-question" type="button" aria-expanded={expanded} aria-controls={`faq-panel-${item.id}`} id={`faq-question-${item.id}`} onClick={() => setOpenId(expanded ? null : item.id)}>
+                      <span>{item.question}</span>
+                      <Icon name="chevronDown" size={19} />
+                    </button>
+                  </h3>
+                  <div
+                    className="faq-panel"
+                    id={`faq-panel-${item.id}`}
+                    role="region"
+                    aria-labelledby={`faq-question-${item.id}`}
+                    aria-hidden={!expanded}
+                    data-open={expanded}
+                    inert={expanded ? undefined : ''}
+                  >
                     <div className="faq-panel-inner">
                       <p className="faq-answer">{item.answer}</p>
                       {(item.sources || []).map((source, sourceIndex) => (

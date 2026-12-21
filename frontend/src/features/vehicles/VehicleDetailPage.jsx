@@ -7,7 +7,9 @@ import {
   LoadingState,
   StatusBadge,
   Tabs,
+  VehicleThumb,
 } from '../../components/ui';
+import { Icon } from '../../lib/icons.jsx';
 import useApiQuery from '../../hooks/useApiQuery';
 import { useAuth } from '../../lib/auth.jsx';
 import { listActiveEmployees } from '../../services/accountsApi';
@@ -165,7 +167,7 @@ export default function VehicleDetailPage() {
   ];
 
   return (
-    <div className="stack-lg">
+    <div className="stack-lg vehicle-detail-page">
       <div className="page-header">
         <div>
           <Link to="/admin/vehicles">← Quay lại danh sách xe</Link>
@@ -178,12 +180,19 @@ export default function VehicleDetailPage() {
           </p>
         </div>
         <div className="page-header-actions">
-          {isManager && <Button onClick={() => setEditing(true)}>Sửa tên / dòng xe</Button>}
+          {isManager && (
+            <Button onClick={() => setEditing(true)}>
+              <Icon name="edit" size={15} />
+              <span>Sửa tên / dòng xe</span>
+            </Button>
+          )}
           <Button disabled={!canBattery} onClick={() => setBatteryOpen(true)}>
-            Cập nhật pin
+            <Icon name="battery" size={15} />
+            <span>Pin</span>
           </Button>
           <Button disabled={!canMove} onClick={() => setMoveOpen(true)}>
-            Điều chuyển trạm
+            <Icon name="arrowLeftRight" size={15} />
+            <span>Điều chuyển</span>
           </Button>
           {vehicle.status === 'MAINTENANCE' ? (
             <Button disabled={!canReopen} onClick={() => setStatusOpen(true)}>
@@ -191,19 +200,25 @@ export default function VehicleDetailPage() {
             </Button>
           ) : (
             <Button disabled={!canMaintenance} onClick={() => setStatusOpen(true)}>
-              Chuyển bảo trì
+              <Icon name="wrench" size={15} />
+              <span>Bảo trì</span>
             </Button>
           )}
           {isManager && (
             <Button variant="primary" onClick={() => setPriceOpen(true)}>
-              Áp dụng giá mới
+              <Icon name="dollar" size={15} />
+              <span>Áp dụng giá mới</span>
             </Button>
           )}
         </div>
       </div>
 
       <div className="card">
-        <dl className="detail-grid">
+        <div className="vehicle-detail-hero">
+          <div>
+            <VehicleThumb vehicle={vehicle} size="lg" />
+          </div>
+          <dl className="detail-grid">
           <div className="detail-item">
             <dt>Dòng xe</dt>
             <dd>{vehicle.model}</dd>
@@ -224,9 +239,9 @@ export default function VehicleDetailPage() {
             <dt>Trạm hiện tại</dt>
             <dd>
               {currentStation
-                ? `${currentStation.name} (#${currentStation.id})`
+                ? currentStation.name
                 : vehicle.current_station_id
-                  ? `#${vehicle.current_station_id}`
+                  ? `Trạm #${vehicle.current_station_id}`
                   : 'Không ở trạm'}
             </dd>
           </div>
@@ -247,6 +262,7 @@ export default function VehicleDetailPage() {
             <dd>{formatDateTimeVN(vehicle.created_at)}</dd>
           </div>
         </dl>
+        </div>
       </div>
 
       <div>

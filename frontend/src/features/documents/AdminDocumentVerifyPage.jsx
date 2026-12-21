@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import {
   Button,
   ConfirmDialog,
+  DataTable,
   ErrorState,
   FilterBar,
   LoadingState,
@@ -12,13 +13,33 @@ import {
   TextField,
   useToast,
 } from '../../components/ui';
+import useApiQuery from '../../hooks/useApiQuery';
 import { captureIdentity, isSameIdentity } from '../../lib/api.js';
-import { getDocumentSensitive, verifyDocument } from '../../services/accountsApi';
+import { useAuth } from '../../lib/auth.jsx';
+import {
+  getDocumentSensitive,
+  listUserDocuments,
+  verifyDocument,
+} from '../../services/accountsApi';
 import { getApiErrorMessage } from '../../utils/errorMessages';
 import { formatDateTimeVN, formatDateVN } from '../../utils/format';
+import { getStatusMeta } from '../../utils/statusConfig';
 import { isPositiveIdString } from '../../utils/validation';
 
 const SESSION_CHANGED_MSG = 'Phiên đăng nhập đã thay đổi. Vui lòng thử lại.';
+
+const QUEUE_STATUS_OPTIONS = [
+  { value: 'PENDING', label: 'Chờ duyệt' },
+  { value: 'VERIFIED', label: 'Đã xác minh' },
+  { value: 'REJECTED', label: 'Đã từ chối' },
+];
+
+const QUEUE_DOC_TYPE_OPTIONS = [
+  { value: '', label: 'Tất cả loại giấy tờ' },
+  { value: 'CCCD', label: 'CCCD' },
+  { value: 'PASSPORT', label: 'Hộ chiếu' },
+  { value: 'DRIVER_LICENSE', label: 'GPLX' },
+];
 
 function maskDocumentNumber(value) {
   const raw = String(value || '');
@@ -61,6 +82,12 @@ export default function AdminDocumentVerifyPage() {
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialQueryDocId = (searchParams.get('doc_id') || '').trim();
+  const { user } = useAuth();
+
+  const [queueStatus, setQueueStatus] = useState('PENDING');
+  const [queueDocType, setQueueDocType] = useState('');
+  const [queuePage, setQueuePage] = useState(1);
+  const [queuePageSize, setQueuePageSize] = useState(20);
 
   const [docIdInput, setDocIdInput] = useState(initialQueryDocId);
   const [lookupLoading, setLookupLoading] = useState(false);
@@ -78,6 +105,20 @@ export default function AdminDocumentVerifyPage() {
   const [submitting, setSubmitting] = useState(false);
   const lookupSeqRef = useRef(0);
   const autoLoadedDocIdRef = useRef('');
+
+  const queueQuery = useApiQuery(
+    ({ signal }) =>
+      listUserDocuments(
+        {
+          status: queueStatus,
+          document_type: queueDocType || undefined,
+          page: queuePage,
+          page_size: queuePageSize,
+        },
+        { signal }
+      ),
+    [queueStatus, queueDocType, queuePage, queuePageSize]
+  );
 
   const resetVerifyForm = () => {
     setShowFullDocNumber(false);
@@ -130,8 +171,10 @@ export default function AdminDocumentVerifyPage() {
     }
   }, [searchParams]);
 
-  const handleLookup = async () => {
-    const id = docIdInput.trim();
+  const handleLookup = async (targetId) => {
+    const hasTarget = typeof targetId === 'string' || typeof targetId === 'number';
+    const id = (hasTarget ? String(targetId) : docIdInput).trim();
+    if (hasTarget) setDocIdInput(id);
     autoLoadedDocIdRef.current = id;
     if (isPositiveIdString(id)) {
       setSearchParams({ doc_id: id }, { replace: true });
@@ -181,6 +224,7 @@ export default function AdminDocumentVerifyPage() {
       if (!isSameIdentity(identity)) { setFormError(SESSION_CHANGED_MSG); return; }
       setVerifiedDoc(res.data);
       resetVerifyForm();
+      queueQuery.reload();
       toast.success(
         `Đã cập nhật kết quả xác minh cho hồ sơ giấy tờ #${sensitiveDoc.id} (${
           res.data.verified_status === 'VERIFIED' ? 'Đã xác minh' : 'Đã từ chối'
@@ -201,23 +245,135 @@ export default function AdminDocumentVerifyPage() {
     }
   };
 
+  const queueColumns = [
+    {
+      key: 'id',
+      header: 'ID',
+      render: (d) => <strong>#{d.id}</strong>,
+    },
+    {
+      key: 'customer',
+      header: 'Khách hàng',
+      render: (d) => (
+        <div>
+          <strong>{d.customer_name || `Người dùng #${d.user_id}`}</strong>
+          <div className="muted">{d.customer_email || `ID #${d.user_id}`}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'document_type',
+      header: 'Loại giấy tờ',
+      render: (d) => <StatusBadge domain="documentType" value={d.document_type} />,
+    },
+    {
+      key: 'document_number_masked',
+      header: 'Số giấy tờ',
+      render: (d) => <span>{d.document_number_masked || '—'}</span>,
+    },
+    {
+      key: 'created_at',
+      header: 'Ngày gửi',
+      render: (d) => formatDateTimeVN(d.created_at),
+    },
+    {
+      key: 'verified_status',
+      header: 'Trạng thái',
+      render: (d) => <StatusBadge domain="documentStatus" value={d.verified_status} />,
+    },
+    {
+      key: 'actions',
+      header: 'Thao tác',
+      align: 'right',
+      render: (d) => {
+        const isSelf = user?.id != null && String(d.user_id) === String(user.id);
+        return (
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={isSelf}
+            title={isSelf ? 'Không được tự duyệt hồ sơ của chính mình' : undefined}
+            onClick={() => handleLookup(d.id)}
+          >
+            {d.verified_status === 'PENDING' ? 'Thẩm định' : 'Xem hồ sơ'}
+          </Button>
+        );
+      },
+    },
+  ];
+
   return (
     <div className="stack-lg">
       <div className="page-header">
         <div>
           <h2>Xác minh giấy tờ định danh</h2>
           <p className="muted">
-            Tra cứu theo mã hồ sơ giấy tờ để đối chiếu thông tin, kiểm tra ảnh chụp và phê duyệt điều kiện thuê xe.
+            Chọn hồ sơ từ hàng đợi chờ duyệt hoặc tra cứu theo mã hồ sơ để đối chiếu ảnh chụp và phê duyệt điều kiện thuê xe.
           </p>
         </div>
       </div>
 
+      <div className="card stack-md">
+        <div className="card-header">
+          <div>
+            <h3>Hồ sơ chờ duyệt</h3>
+            <p className="muted">Danh sách ưu tiên theo thứ tự gửi trước duyệt trước.</p>
+          </div>
+          <Button size="sm" variant="ghost" onClick={() => queueQuery.reload()}>
+            Làm mới
+          </Button>
+        </div>
+
+        <FilterBar
+          onReset={() => {
+            setQueueStatus('PENDING');
+            setQueueDocType('');
+            setQueuePage(1);
+          }}
+        >
+          <SelectField
+            label="Trạng thái"
+            value={queueStatus}
+            options={QUEUE_STATUS_OPTIONS}
+            onChange={(e) => {
+              setQueueStatus(e.target.value);
+              setQueuePage(1);
+            }}
+          />
+          <SelectField
+            label="Loại giấy tờ"
+            value={queueDocType}
+            options={QUEUE_DOC_TYPE_OPTIONS}
+            onChange={(e) => {
+              setQueueDocType(e.target.value);
+              setQueuePage(1);
+            }}
+          />
+        </FilterBar>
+
+        <DataTable
+          columns={queueColumns}
+          rows={queueQuery.data || []}
+          loading={queueQuery.loading}
+          error={queueQuery.error}
+          onRetry={queueQuery.reload}
+          meta={queueQuery.meta}
+          onPageChange={setQueuePage}
+          onPageSizeChange={(size) => {
+            setQueuePageSize(size);
+            setQueuePage(1);
+          }}
+          emptyTitle="Không có hồ sơ nào trong hàng đợi"
+          emptyHint="Các hồ sơ mới khách hàng gửi lên sẽ xuất hiện tại đây."
+        />
+      </div>
+
       <div className="alert alert-info">
-        <strong>Hướng dẫn tra cứu:</strong> Nhập <strong>mã giấy tờ</strong> khách hàng đã nộp (hoặc mở qua liên kết <code>?doc_id=...</code>) để tải thông tin và ảnh mặt trước/mặt sau qua kênh bảo mật. Hệ thống không cho phép nhân viên tự duyệt hồ sơ của chính mình.
+        <strong>Tra cứu trực tiếp:</strong> Hoặc nhập <strong>mã giấy tờ</strong> khách hàng đã nộp (hoặc mở qua liên kết <code>?doc_id=...</code>) để tải thông tin và ảnh mặt trước/mặt sau qua kênh bảo mật. Hệ thống không cho phép nhân viên tự duyệt hồ sơ của chính mình.
       </div>
 
       <FilterBar
-        onSubmit={handleLookup}
+        onSubmit={() => handleLookup()}
         onReset={() => {
           lookupSeqRef.current += 1;
           autoLoadedDocIdRef.current = '';
@@ -242,7 +398,7 @@ export default function AdminDocumentVerifyPage() {
       </FilterBar>
 
       {lookupLoading && <LoadingState message="Đang tải thông tin nhạy cảm & ảnh giấy tờ..." />}
-      {!lookupLoading && lookupError && <ErrorState error={lookupError} onRetry={handleLookup} />}
+      {!lookupLoading && lookupError && <ErrorState error={lookupError} onRetry={() => handleLookup()} />}
 
       {!lookupLoading && sensitiveDoc && (
         <div className="stack-lg">
@@ -255,7 +411,7 @@ export default function AdminDocumentVerifyPage() {
             <dl className="detail-grid">
               <div className="detail-item">
                 <dt>Loại giấy tờ</dt>
-                <dd>{sensitiveDoc.document_type}</dd>
+                <dd>{getStatusMeta('documentType', sensitiveDoc.document_type).label}</dd>
               </div>
               <div className="detail-item">
                 <dt>Số giấy tờ (Che mặc định)</dt>

@@ -397,7 +397,7 @@ def get_review(rental_id: PathID, db: DB, actor: Actor):
     )
 
     if review is None:
-        raise ServiceError(404, "NOT_FOUND", "Chuyến chưa được đánh giá.")
+        return make_response(None)
 
     return make_response(serialize_resource(review, is_staff=actor.role in service.STAFF_ROLES))
 

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Button, Modal, SelectField, TextField, useToast } from '../../components/ui';
+import { Button, Modal, SelectField, TextField, VehiclePreviewCard, useToast } from '../../components/ui';
 import { createVehicle, updateVehicle } from '../../services/fleetApi';
 import { getApiErrorMessage } from '../../utils/errorMessages';
 import { mapApiFieldErrors, normalizeMoneyString } from '../../utils/validation';
@@ -15,9 +15,15 @@ export default function VehicleFormModal({ vehicle = null, stations = [], onClos
     name: vehicle?.name || '',
     model: vehicle?.model || '',
     battery_percent: vehicle?.battery_percent ?? '100',
-    first_30_minutes_price: vehicle?.first_30_minutes_price || '10000.00',
-    extra_minute_price: vehicle?.extra_minute_price || '350.00',
-    deposit_amount: vehicle?.deposit_amount || '100000.00',
+    first_30_minutes_price: vehicle?.first_30_minutes_price
+      ? String(vehicle.first_30_minutes_price).replace(/\.00$/, '')
+      : '10000',
+    extra_minute_price: vehicle?.extra_minute_price
+      ? String(vehicle.extra_minute_price).replace(/\.00$/, '')
+      : '350',
+    deposit_amount: vehicle?.deposit_amount
+      ? String(vehicle.deposit_amount).replace(/\.00$/, '')
+      : '100000',
   });
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
@@ -36,7 +42,7 @@ export default function VehicleFormModal({ vehicle = null, stations = [], onClos
       payload = { name, model };
     } else {
       if (!form.current_station_id) {
-        errors.current_station_id = 'Vui lòng chọn trạm ACTIVE còn chỗ đỗ.';
+        errors.current_station_id = 'Vui lòng chọn trạm đang hoạt động còn chỗ đỗ.';
       }
       const battery = Number(form.battery_percent);
       if (!Number.isInteger(battery) || battery < 0 || battery > 100) {
@@ -100,6 +106,12 @@ export default function VehicleFormModal({ vehicle = null, stations = [], onClos
       }
     >
       <form id="vehicle-form" onSubmit={handleSubmit} className="stack-md">
+        {isEdit && (
+          <VehiclePreviewCard
+            vehicle={{ ...vehicle, name: form.name || vehicle.name, model: form.model || vehicle.model }}
+            subtitle={`Pin ${vehicle.battery_percent}%`}
+          />
+        )}
         <TextField
           label="Tên / biển số xe máy điện"
           required
@@ -129,7 +141,7 @@ export default function VehicleFormModal({ vehicle = null, stations = [], onClos
               placeholder="Chọn trạm đang hoạt động"
               options={activeStations.map((s) => ({
                 value: s.id,
-                label: `#${s.id} - ${s.name} (Trống ${s.available_spaces}/${s.capacity})`,
+                label: `${s.name} (Trống ${s.available_spaces}/${s.capacity})`,
                 disabled: s.available_spaces <= 0,
               }))}
               onChange={(e) => setForm((f) => ({ ...f, current_station_id: e.target.value }))}

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import '../../styles/map.css';
-import { formatDistance, haversine, pinCount, pinTone, toLatLng } from './mapUtils.js';
+import { formatDistance, groupStationPins, haversine, pinCount, pinTone, toLatLng } from './mapUtils.js';
 import { useTheme } from '../../lib/theme.jsx';
 import { ToneBadge } from '../../lib/primitives.jsx';
 import { directionsUrlForStation } from '../catalog/stationCatalog.js';
@@ -17,6 +17,16 @@ import {
 } from '../../utils/fleetDisplay.js';
 
 const DEFAULT_CENTER = [21.0285, 105.8542];
+function fitStations(map, points, maxZoom) {
+  const compact = map.getSize().x < 600 && map.getSize().y >= 300;
+  map.fitBounds(points, {
+    animate: false,
+    paddingTopLeft: [32, compact ? 90 : 40],
+    paddingBottomRight: [32, compact ? 122 : 40],
+    maxZoom,
+  });
+}
+
 const TILE_LAYERS = {
   light: {
     url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -42,6 +52,7 @@ export default function StationMap({
   className = '',
   height,
   viewMode = null,
+  resizeSignal = null,
   // Develop-surface aliases (customer list/detail, admin): mode discriminates
   // the surface, so pickup/return callers keep the bare map unchanged.
   selectedStationId,
@@ -70,6 +81,10 @@ export default function StationMap({
     ? (stations.find((s) => toLatLng(s)) || null)
     : (stations.find((s) => String(s.id) === String(effectiveSelectedId)) || null);
   const { resolvedTheme } = useTheme();
+  const initialDevelopSurfaceRef = useRef(isDevelopSurface);
+  const initialThemeRef = useRef(resolvedTheme);
+  const selectedStationRef = useRef(selectedStation);
+  selectedStationRef.current = selectedStation;
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const tileLayerRef = useRef(null);
@@ -84,27 +99,31 @@ export default function StationMap({
   positionRef.current = onUserPosition;
 
   const [message, setMessage] = useState('');
+  const [zoom, setZoom] = useState(13);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return undefined;
     const map = L.map(containerRef.current, {
       zoomControl: false,
-      scrollWheelZoom: !isDevelopSurface,
+      scrollWheelZoom: !initialDevelopSurfaceRef.current,
     }).setView(DEFAULT_CENTER, 13);
-    if (isDevelopSurface) {
+    if (initialDevelopSurfaceRef.current) {
       map.on('focus click', () => map.scrollWheelZoom.enable());
       map.on('mouseout', () => map.scrollWheelZoom.disable());
     }
-    const initialTiles = TILE_LAYERS[resolvedTheme] || TILE_LAYERS.light;
+    const initialTiles = TILE_LAYERS[initialThemeRef.current] || TILE_LAYERS.light;
     tileLayerRef.current = L.tileLayer(initialTiles.url, {
       maxZoom: 19,
       attribution: initialTiles.attribution,
     }).addTo(map);
-    tileThemeRef.current = resolvedTheme;
+    tileThemeRef.current = initialThemeRef.current;
     markerLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
-    const observer = new ResizeObserver(() => map.invalidateSize());
+    map.on('zoomend', () => setZoom(map.getZoom()));
+    const observer = new ResizeObserver(() => {
+      if (map.getContainer().clientWidth) map.invalidateSize();
+    });
     observer.observe(containerRef.current);
     return () => {
       observer.disconnect();
@@ -119,6 +138,18 @@ export default function StationMap({
     };
   }, []);
 
+  useEffect(() => {
+    if (viewMode === 'map') mapRef.current?.invalidateSize();
+  }, [viewMode]);
+
+  // Additive hook for overlays (e.g. the explorer's mobile sheet) whose
+  // open/closed state should re-measure Leaflet without changing the map's
+  // container size. Default null keeps all existing callers untouched.
+  useEffect(() => {
+    if (resizeSignal == null) return;
+    mapRef.current?.invalidateSize();
+  }, [resizeSignal]);
+
   // Swap only the tile URL on theme change — never recreate the map, so the
   // current view, markers and any in-flight flyTo survive the toggle.
   useEffect(() => {
@@ -132,15 +163,27 @@ export default function StationMap({
 
   useEffect(() => {
     const layer = markerLayerRef.current;
-    if (!layer) return;
+    const map = mapRef.current;
+    if (!layer || !map) return;
     layer.clearLayers();
-    stations.forEach((station) => {
+    const groups = mode === 'pickup' && zoom < map.getMaxZoom()
+      ? groupStationPins(stations, point => map.project(point, zoom))
+      : stations.map(station => [station]);
+    groups.forEach(group => {
+      const [station] = group;
       const latlng = toLatLng(station);
       if (!latlng) return;
       const active = singleStation || String(station.id) === String(effectiveSelectedId);
       let icon;
       let tooltipText = `${station.name || 'Trạm EVRide'}${station.address ? ` — ${station.address}` : ''}`;
-      if (isDevelopSurface) {
+      if (group.length > 1) {
+        tooltipText = `Phóng to để xem ${group.length} trạm`;
+        icon = L.divIcon({
+          className: 'ev-pin-cluster',
+          html: `<strong>${group.length}</strong>trạm`,
+          iconSize: [44, 44],
+        });
+      } else if (isDevelopSurface) {
         const pinState = getStationPinState(station, mode);
         icon = L.divIcon({
           className: 'ev-map-pin-wrapper',
@@ -158,7 +201,7 @@ export default function StationMap({
           iconAnchor: [22, 22],
         });
       }
-      const marker = L.marker(latlng, { icon, zIndexOffset: active ? 1000 : 0 });
+      const marker = L.marker(latlng, { icon, title: tooltipText, zIndexOffset: active ? 1000 : 0 });
       const tooltip = document.createElement('div');
       tooltip.textContent = tooltipText;
       marker.bindTooltip(tooltip, {
@@ -167,6 +210,10 @@ export default function StationMap({
         ...(isDevelopSurface ? { className: 'ev-map-tooltip' } : {}),
       });
       marker.on('click', () => {
+        if (group.length > 1) {
+          fitStations(map, group.map(toLatLng), Math.min(zoom + 2, map.getMaxZoom()));
+          return;
+        }
         setInternalId(String(station.id));
         mapRef.current?.flyTo(latlng, 16, { duration: 0.6 });
         selectRef.current?.(station);
@@ -176,15 +223,27 @@ export default function StationMap({
 
     if (!fittedRef.current && !focusPosition) {
       const points = stations.map(toLatLng).filter(Boolean);
-      if (singleStation && points.length === 1 && mapRef.current) {
-        mapRef.current.setView(points[0], 16);
+      if (singleStation && points.length === 1) {
+        map.setView(points[0], 16);
         fittedRef.current = true;
-      } else if (points.length && mapRef.current) {
-        mapRef.current.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 15 });
+      } else if (points.length) {
+        fitStations(map, points, 15);
         fittedRef.current = true;
       }
     }
-  }, [stations, mode, effectiveSelectedId, focusPosition, isDevelopSurface, singleStation]);
+  }, [stations, mode, effectiveSelectedId, focusPosition, isDevelopSurface, singleStation, zoom]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || mode !== 'pickup' || focusPosition || singleStation) return;
+    const refit = ({ oldSize, newSize }) => {
+      if (oldSize.x === newSize.x || !newSize.x || !newSize.y) return;
+      const points = stations.map(toLatLng).filter(Boolean);
+      if (points.length) fitStations(map, points, 15);
+    };
+    map.on('resize', refit);
+    return () => map.off('resize', refit);
+  }, [stations, mode, focusPosition, singleStation]);
 
   useEffect(() => {
     if (!focusPosition || !mapRef.current) return;
@@ -194,8 +253,9 @@ export default function StationMap({
   // Develop surfaces pan to a caller-selected station (e.g. list "focus" action).
   useEffect(() => {
     const map = mapRef.current;
-    if (!isDevelopSurface || singleStation || !map || !selectedStation) return;
-    const target = toLatLng(selectedStation);
+    const station = selectedStationRef.current;
+    if (!isDevelopSurface || singleStation || !map || !station) return;
+    const target = toLatLng(station);
     if (!target) return;
     const reduced = typeof window !== 'undefined'
       && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -243,7 +303,7 @@ export default function StationMap({
       return;
     }
     setMessage('');
-    map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 16 });
+    fitStations(map, points, 16);
   };
 
   const locate = () => {
@@ -280,7 +340,10 @@ export default function StationMap({
         <button type="button" aria-label="Phóng to" onClick={() => mapRef.current?.zoomIn()}>＋</button>
         <button type="button" aria-label="Thu nhỏ" onClick={() => mapRef.current?.zoomOut()}>−</button>
         <button type="button" onClick={fitAll}>Xem tất cả</button>
-        <button type="button" onClick={locate}>Định vị của tôi</button>
+        <button type="button" className="ev-map-locate" aria-label="Định vị của tôi" onClick={locate}>
+          <span className="ev-map-control-icon" aria-hidden="true">◎</span>
+          <span className="ev-map-control-label">Định vị của tôi</span>
+        </button>
       </div>
       {message && <p className="ev-map-notice" role="status">{message}</p>}
     </div>

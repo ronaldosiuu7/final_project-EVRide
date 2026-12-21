@@ -1,18 +1,24 @@
-/* ---------- Core values + closing CTA ---------- */
-.landing .values-pills { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-bottom: 28px; }
-.landing .values-pill {
-  display: inline-flex; align-items: center; gap: 8px;
-  padding: 9px 16px; border: 1px solid var(--line-btn); border-radius: 999px;
-  background: var(--surface); box-shadow: var(--shadow-1);
-  font-size: .8125rem; font-weight: 700; color: var(--primary);
-}
+/* ---------- Core values ---------- */
+.landing .values-section .values-grid { gap: 16px; }
 .landing .value-card {
-  padding: 28px; background: var(--surface); border: 1px solid var(--line);
+  position: relative; padding: 24px; background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--radius-lg); box-shadow: var(--shadow-1);
+}
+.landing .value-card::before {
+  content: ''; position: absolute; top: 18px; right: 18px; width: 8px; height: 8px;
+  border-radius: 2px; background: var(--brand-lime);
 }
 .landing .value-icon {
   display: grid; place-items: center; width: 52px; height: 52px;
-  border-radius: 16px; background: var(--primary-soft); color: var(--primary); margin-bottom: 18px;
+  border-radius: 16px; background: var(--primary-soft); color: var(--primary); margin-bottom: 16px;
 }
-.landing .value-card h3 { font-size: 1.0625rem; font-weight: 800; margin-bottom: 10px; }
+.landing .value-card h3 { font-size: 1.0625rem; font-weight: 800; margin-bottom: 8px; }
 .landing .value-card p { font-size: .9rem; color: var(--muted); }
+
+@media (max-width: 760px) {
+  .landing .values-section .values-grid { gap: 10px; }
+  .landing .value-card { padding: 14px 16px; }
+  .landing .value-card::before { display: none; }
+  .landing .value-card h3 { font-size: 1rem; }
+  .landing .value-card p { font-size: .8125rem; }
+}

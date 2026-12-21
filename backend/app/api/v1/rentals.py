@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from decimal import Decimal
+import math
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from fastapi.encoders import jsonable_encoder
@@ -9,7 +11,7 @@ from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, aliased, selectinload
 
 from app.core.dependencies import get_current_user, require_role
 from app.core.responses import make_list_response, make_response
@@ -19,6 +21,7 @@ from app.models import (
     Handover,
     Invoice,
     Rental,
+    Station,
     Transaction,
     User,
 )
@@ -198,6 +201,100 @@ def post_rental(
                 "Xe đã có lượt giữ/thuê khác.",
             ) from error
         raise
+
+
+def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    d_lat = math.radians(lat2 - lat1)
+    d_lon = math.radians(lon2 - lon1)
+    h = (
+        math.sin(d_lat / 2) ** 2
+        + math.cos(math.radians(lat1))
+        * math.cos(math.radians(lat2))
+        * math.sin(d_lon / 2) ** 2
+    )
+    return 6371.0 * 2.0 * math.atan2(math.sqrt(h), math.sqrt(1.0 - h))
+
+
+@router.get("/users/me/rental-summary")
+def get_my_rental_summary(
+    created_from: AwareDatetime | None = None,
+    created_to: AwareDatetime | None = None,
+    current_user: User = Depends(require_role("CUSTOMER")),
+    db: Session = Depends(get_db),
+):
+    """Tổng hợp số liệu chuyến thuê đã hoàn tất của chính khách hàng."""
+    if (
+        created_from is not None
+        and created_to is not None
+        and created_from > created_to
+    ):
+        raise ServiceError(
+            400,
+            "INVALID_DATE_RANGE",
+            "Khoảng thời gian không hợp lệ.",
+        )
+
+    pickup_station = aliased(Station)
+    return_station = aliased(Station)
+    predicates = [
+        Rental.customer_id == current_user.id,
+        Rental.status == "COMPLETED",
+    ]
+    if created_from is not None:
+        predicates.append(Rental.created_at >= created_from)
+    if created_to is not None:
+        predicates.append(Rental.created_at <= created_to)
+
+    rows = db.execute(
+        select(
+            Rental.total_price,
+            Rental.actual_start_time,
+            Rental.actual_end_time,
+            Rental.actual_return_station_id,
+            pickup_station.latitude.label("pickup_lat"),
+            pickup_station.longitude.label("pickup_lng"),
+            return_station.latitude.label("return_lat"),
+            return_station.longitude.label("return_lng"),
+        )
+        .join(pickup_station, pickup_station.id == Rental.pickup_station_id)
+        .outerjoin(return_station, return_station.id == Rental.actual_return_station_id)
+        .where(*predicates)
+    ).all()
+
+    total_spent = Decimal("0.00")
+    total_duration_seconds = 0
+    total_distance_km = 0.0
+
+    for row in rows:
+        if row.total_price is not None:
+            total_spent += Decimal(row.total_price)
+        if row.actual_start_time is not None and row.actual_end_time is not None:
+            elapsed = int((row.actual_end_time - row.actual_start_time).total_seconds())
+            if elapsed > 0:
+                total_duration_seconds += elapsed
+        if (
+            row.actual_return_station_id is not None
+            and row.pickup_lat is not None
+            and row.pickup_lng is not None
+            and row.return_lat is not None
+            and row.return_lng is not None
+        ):
+            total_distance_km += _haversine_km(
+                float(row.pickup_lat),
+                float(row.pickup_lng),
+                float(row.return_lat),
+                float(row.return_lng),
+            )
+
+    return make_response(
+        {
+            "completed_count": len(rows),
+            "total_spent": format(total_spent.quantize(Decimal("0.01")), ".2f"),
+            "total_duration_seconds": total_duration_seconds,
+            "total_distance_km": round(total_distance_km, 1),
+            "distance_is_estimate": True,
+        }
+    )
 
 
 @router.get("/rentals")

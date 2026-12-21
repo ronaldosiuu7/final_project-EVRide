@@ -400,3 +400,23 @@ export function searchStationsByText(stations, query) {
     normalizeText(`${station.name || ''} ${station.address || ''}`).includes(term)
   ));
 }
+
+export function filterCatalog(stations, vehicles, search) {
+  const term = normalizeText(search);
+  if (!term) return { stations, vehicles, target: 'stations' };
+  const direct = searchStationsByText(stations, term);
+  const ids = new Set(direct.map(station => String(station.id)));
+  const code = term.replaceAll(' ', '');
+  const results = vehicles.filter(vehicle =>
+    ids.has(String(vehicle.current_station_id)) ||
+    normalizeText(vehicle.name).replaceAll(' ', '').includes(code) ||
+    normalizeText(vehicle.model).includes(term)
+  );
+  // A matching vehicle adds its station, without adding the station's other vehicles.
+  for (const vehicle of results) ids.add(String(vehicle.current_station_id));
+  return {
+    stations: stations.filter(station => ids.has(String(station.id))),
+    vehicles: results,
+    target: direct.length || !results.length ? 'stations' : 'vehicles',
+  };
+}

@@ -25,7 +25,7 @@ function VehicleCard({ vehicle, stationNames, onChoose, isClone = false }) {
       </div>
       <div className="card-body">
         <h3 className="card-title">{vehicle.name}</h3>
-        <div className="card-meta-row">
+        <div className="card-meta-row" data-reveal>
           <BatteryMeter batteryPercent={vehicle.battery_percent} />
           <span><Icon name="route" size={15} /> {vehicle.model}</span>
         </div>
@@ -62,7 +62,7 @@ function VehicleCard({ vehicle, stationNames, onChoose, isClone = false }) {
   );
 }
 
-export default function VehiclesSection({ query, stationNames, onRetry }) {
+export default function VehiclesSection({ query, stationNames, onRetry, search }) {
   const chooseVehicle = useVehicleGate();
 
   return (
@@ -71,10 +71,13 @@ export default function VehiclesSection({ query, stationNames, onRetry }) {
       id="vehicles" title="Dàn xe điện sẵn sàng"
       description="Giá hiển thị gồm tiền thuê 30 phút đầu, giá mỗi phút thêm và tiền cọc của từng xe. Số phần trăm pin lấy theo dữ liệu xe hiện tại."
       query={query} onRetry={onRetry}
-      emptyTitle="Chưa có xe để hiển thị" emptyText="Vui lòng quay lại sau hoặc chọn trạm xe khác."
+      emptyTitle={search ? 'Không tìm thấy xe phù hợp' : 'Chưa có xe để hiển thị'}
+      emptyText={search ? 'Thử từ khóa khác hoặc xóa tìm kiếm.' : 'Vui lòng quay lại sau hoặc chọn trạm xe khác.'}
     >
       {(vehicles) => (
         <Marquee
+          key={search}
+          filtered={Boolean(search)}
           items={vehicles}
           viewportClassName="vehicles-marquee"
           trackClassName="vehicles-marquee-track"

@@ -6,6 +6,7 @@ import hashlib
 import secrets
 from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, or_, select
@@ -51,6 +52,17 @@ CENT = Decimal("0.01")
 WHOLE_DONG = Decimal("1")
 MAX_WALLET_MONEY = Decimal("9999999999.99")
 LAZY_EXPIRATION_FLAG = "has_lazy_expiration"
+
+
+def pricing_policy_snapshot_payload() -> dict[str, Any]:
+    """Snapshot chính sách tính cước R2 mặc định lưu kèm từng chuyến thuê."""
+    return {
+        "pricing_policy_version": PRICING_POLICY_VERSION,
+        "billing_unit": BILLING_UNIT,
+        "first_block_seconds": 1800,
+        "extra_minute_rounding": "CEIL",
+        "currency": "VND",
+    }
 
 
 def _clock(session: Session) -> datetime:
@@ -348,13 +360,7 @@ def create_rental(
         deposit_amount_snapshot=vehicle.deposit_amount,
         pricing_policy_version=PRICING_POLICY_VERSION,
         billing_unit=BILLING_UNIT,
-        pricing_policy_snapshot={
-            "pricing_policy_version": PRICING_POLICY_VERSION,
-            "billing_unit": BILLING_UNIT,
-            "first_block_seconds": 1800,
-            "extra_minute_rounding": "CEIL",
-            "currency": "VND",
-        },
+        pricing_policy_snapshot=pricing_policy_snapshot_payload(),
         discount_amount=Decimal("0.00"),
         created_at=now,
     )

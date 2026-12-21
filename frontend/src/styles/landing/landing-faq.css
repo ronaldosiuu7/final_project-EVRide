@@ -1,36 +1,83 @@
 /* ---------- FAQ ---------- */
-.faq-layout { display: grid; grid-template-columns: .8fr 1.2fr; gap: clamp(32px, 6vw, 80px); align-items: start; }
-.faq-aside .section-heading { margin-bottom: 0; }
-.faq-aside .section-heading h2 { margin-top: 0; }
-.faq-aside p { margin-top: 16px; color: var(--muted); }
-.faq-aside .btn { margin-top: 24px; }
-.faq-column { min-width: 0; }
-.faq-list { display: flex; flex-direction: column; gap: 12px; }
-.faq-column .section-more-wrap { justify-content: flex-end; margin-top: 24px; }
-.faq-item { background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--radius); overflow: hidden; }
-.faq-question {
+.landing .faq-layout { display: grid; grid-template-columns: .8fr 1.2fr; gap: clamp(32px, 6vw, 80px); align-items: start; }
+.landing .faq-aside .section-heading { margin-bottom: 0; }
+.landing .faq-aside .section-heading h2 { margin-top: 0; }
+.landing .faq-aside p { margin-top: 16px; color: var(--muted); }
+.landing .faq-aside .btn { margin-top: 24px; }
+.landing .faq-column { min-width: 0; }
+.landing .faq-list { display: flex; flex-direction: column; gap: 12px; }
+.landing .faq-column .section-more-wrap { justify-content: flex-end; margin-top: 24px; }
+
+.landing .faq-item {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  transition: border-color 200ms ease;
+}
+.landing .faq-item.is-open { border-color: var(--primary-mid); border-left-color: var(--brand-lime); }
+.landing .faq-question-heading { margin: 0; font: inherit; }
+.landing .faq-question {
   width: 100%; min-height: 60px; padding: 18px 20px;
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
   background: transparent; border: 0; cursor: pointer;
   text-align: left; font-family: var(--font-display); font-weight: 700; font-size: 1rem; color: var(--ink);
   transition: background-color 180ms ease, transform 160ms var(--ease-out);
 }
-.faq-question:hover { background: var(--surface-2); }
-.faq-question:active { transform: scale(.99); }
-.faq-question .icon { flex: 0 0 auto; color: var(--primary); transition: transform 240ms var(--ease-out); }
-.faq-question[aria-expanded='true'] .icon { transform: rotate(180deg); }
-.faq-panel { display: grid; grid-template-rows: 0fr; opacity: 0; transition: opacity 220ms ease; }
-.faq-panel[data-open='true'] { grid-template-rows: 1fr; opacity: 1; }
-.faq-panel-inner { min-height: 0; overflow: hidden; }
-.faq-answer { padding: 0 20px 20px; color: var(--muted); font-size: .9375rem; }
-.faq-source { margin-top: 8px; margin-left: -6px; display: inline-flex; align-items: flex-start; gap: 6px; min-height: 44px; background: transparent; border: 0; padding: 10px 6px; color: var(--primary); font-size: .8125rem; font-weight: 700; cursor: pointer; transition: transform 160ms var(--ease-out); }
-.faq-source:active { transform: scale(.97); }
-.faq-source .icon { flex: 0 0 auto; margin-top: 2px; }
-.faq-source:hover { text-decoration: underline; }
-.source-panel { margin-top: 10px; padding: 16px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); font-size: .8125rem; max-height: 260px; overflow: auto; white-space: pre-wrap; color: var(--ink-soft); }
+.landing .faq-question:hover { background: var(--surface-2); }
+.landing .faq-question:active { transform: scale(.995); }
+.landing .faq-question:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; border-radius: var(--radius-sm); }
+.landing .faq-question .icon { flex: 0 0 auto; color: var(--primary); transition: transform 240ms var(--ease-out); }
+.landing .faq-question[aria-expanded='true'] .icon { transform: rotate(180deg); }
+
+/* Panel transition duration (--faq-collapse-ms) pairs with the 270ms JS timer
+   in FaqSection.jsx (FAQ_COLLAPSE_MS) — keep both in sync. */
+.landing .faq-section { --faq-collapse-ms: 270ms; }
+.landing .faq-panel {
+  display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden;
+  transition:
+    grid-template-rows var(--faq-collapse-ms) var(--ease-in-out),
+    opacity 220ms ease var(--faq-collapse-ms),
+    visibility 0s linear var(--faq-collapse-ms);
+}
+.landing .faq-panel[data-open='true'] {
+  grid-template-rows: 1fr; opacity: 1; visibility: visible;
+  transition:
+    grid-template-rows var(--faq-collapse-ms) var(--ease-in-out),
+    opacity 220ms ease,
+    visibility 0s linear 0s;
+}
+.landing .faq-panel-inner { min-height: 0; overflow: hidden; }
+.landing .faq-answer { padding: 0 20px 20px; color: var(--muted); font-size: .9375rem; }
+.landing .faq-source {
+  margin-top: 8px; margin-left: -6px;
+  display: inline-flex; align-items: flex-start; gap: 6px;
+  min-height: 44px; background: transparent; border: 0; padding: 10px 6px;
+  color: var(--primary); font-size: .8125rem; font-weight: 700; cursor: pointer;
+  transition: transform 160ms var(--ease-out);
+}
+.landing .faq-source:active { transform: scale(.97); }
+.landing .faq-source:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: var(--radius-sm); }
+.landing .faq-source .icon { flex: 0 0 auto; margin-top: 2px; }
+.landing .faq-source:hover { text-decoration: underline; }
+.landing .faq-column .section-more-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.source-panel {
+  margin-top: 10px; padding: 16px; border-radius: 12px;
+  background: var(--surface-2); border: 1px solid var(--line);
+  font-size: .8125rem; max-height: 260px; overflow: auto; white-space: pre-wrap; color: var(--ink-soft);
+}
 .source-panel p { margin-bottom: 8px; }
 
+@media (max-width: 760px) {
+  .landing .faq-question { min-height: 52px; padding: 14px 16px; font-size: .9375rem; }
+  .landing .faq-answer { padding: 0 16px 16px; font-size: .875rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing .faq-panel,
+  .landing .faq-panel[data-open='true'] { transition: none; }
+  .landing .faq-question .icon { transition: none; }
+}
+
 /* Footer styles live in the unified closing-shell block above (.landing-closing-*). */
-
-
-/* Collapse duration pairs with the 270ms JS timer in FaqSection.jsx (FAQ_COLLAPSE_MS) — keep in sync. */
