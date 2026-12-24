@@ -1,5 +1,6 @@
-import React, { lazy, Suspense, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { routerFuture } from './lib/routerFuture.js';
 import { AuthProvider, isCustomer, isStaffOrManager, useAuth } from './lib/auth.jsx';
 import { ThemeProvider } from './lib/theme.jsx';
 import NoticeToast from './lib/NoticeToast.jsx';
@@ -73,9 +74,26 @@ function AuthRouteRedirect({ mode }) {
   return <Navigate to="/" replace />;
 }
 
+function RouteFade() {
+  const { pathname } = useLocation();
+  const previous = useRef(pathname);
+  useLayoutEffect(() => {
+    if (previous.current === pathname) return;
+    previous.current = pathname;
+    if (!window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches) return;
+    const fade = document.getElementById('root')?.animate?.(
+      [{ opacity: 0.45 }, { opacity: 1 }],
+      { duration: 200, easing: 'ease-out' },
+    );
+    return () => fade?.cancel();
+  }, [pathname]);
+  return null;
+}
+
 function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter future={routerFuture}>
+      <RouteFade />
       <ThemeProvider>
         <AuthProvider>
           <Routes>

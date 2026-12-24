@@ -4,6 +4,7 @@
 // Production code must never import this file.
 import { createElement } from 'react';
 import { MemoryRouter } from 'react-router-dom';
+import { routerFuture } from './routerFuture.js';
 import { render } from '@testing-library/react';
 import { setTransportForTests } from './api.js';
 import { AuthProvider } from './auth.jsx';
@@ -47,7 +48,7 @@ export function resetWebStorage() {
 // (no Routes, no bundled probe, no implicit assertions).
 export function renderWithAuth(ui, { route = '/' } = {}) {
   return render(
-    createElement(MemoryRouter, { initialEntries: [route] }, createElement(AuthProvider, null, ui)),
+    createElement(MemoryRouter, { future: routerFuture, initialEntries: [route] }, createElement(AuthProvider, null, ui)),
   );
 }
 

@@ -142,6 +142,8 @@ describe('WalletPage transaction filters', () => {
 
     expect(screen.getByText('88')).toBeTruthy();
     expect(screen.getByText('89')).toBeTruthy();
+    expect([...screen.getByText('88').closest('tr').querySelectorAll('td')].map((td) => td.dataset.label))
+      .toEqual(['Mã giao dịch', 'Nội dung', 'Thời gian', 'Số tiền', 'Trạng thái']);
 
     fireEvent.change(screen.getByLabelText('Tìm kiếm giao dịch trong trang hiện tại'), { target: { value: 'Thanh toán' } });
     expect(screen.queryByText('88')).toBeNull();

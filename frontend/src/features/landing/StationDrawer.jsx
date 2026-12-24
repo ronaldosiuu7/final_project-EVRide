@@ -26,7 +26,7 @@ export default function StationDrawer({ stationId, onClose }) {
   const station = detail.data;
   const stationPosition = useMemo(
     () => (station ? toLatLng(station) : null),
-    [station?.latitude, station?.longitude],
+    [station],
   );
   // Stable array identity: a fresh [station] per render rebuilt every marker.
   const drawerStations = useMemo(() => (station ? [station] : []), [station]);

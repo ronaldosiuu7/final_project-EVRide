@@ -108,7 +108,7 @@ def create_app(
             field_name = str(loc[-1]) if loc else "unknown"
             fields.append({"field": field_name, "message": err.get("msg", "")})
         return JSONResponse(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             content={
                 "error": {
                     "code": "VALIDATION_ERROR",

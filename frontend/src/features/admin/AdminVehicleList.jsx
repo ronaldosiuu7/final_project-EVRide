@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Button,
   DataTable,
@@ -17,6 +17,7 @@ import { useAsync } from '../../lib/useAsync.js';
 import { listAdminStations, listVehicles } from '../../services/fleetApi';
 import { formatVnd } from '../../utils/format';
 import { STATUS_CONFIG } from '../../utils/statusConfig';
+import { isPositiveIdString } from '../../utils/validation';
 import PriceCreateModal from '../prices/PriceCreateModal';
 import VehicleBatteryModal from './VehicleBatteryModal';
 import VehicleFormModal from './VehicleFormModal';
@@ -29,6 +30,7 @@ const VEHICLE_STATUS_OPTIONS = Object.keys(STATUS_CONFIG.vehicleStatus).map((key
 }));
 
 export default function AdminVehicleList() {
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
   const isManager = user?.role === 'MANAGER';
@@ -37,6 +39,10 @@ export default function AdminVehicleList() {
   const [status, setStatus] = useState(searchParams.get('status') || '');
   const [searchQuery, setSearchQuery] = useState('');
   const debouncedQuery = useDebouncedValue(searchQuery, 300);
+  const [model, setModel] = useState('');
+  const debouncedModel = useDebouncedValue(model, 300);
+  const [nameSearch, setNameSearch] = useState('');
+  const [lookupId, setLookupId] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
 
@@ -58,17 +64,24 @@ export default function AdminVehicleList() {
           station_id: stationId || undefined,
           status: status || undefined,
           q: debouncedQuery.trim() || undefined,
+          model: debouncedModel.trim() || undefined,
           page,
           page_size: pageSize,
         },
         { signal }
       ),
-    [stationId, status, debouncedQuery, page, pageSize]
+    [stationId, status, debouncedQuery, debouncedModel, page, pageSize]
   );
 
   const stations = stationsQuery.data || [];
   const stationMap = new Map(stations.map((s) => [s.id, s]));
-  const visibleVehicles = vehiclesQuery.data || [];
+  const loadedVehicles = vehiclesQuery.data || [];
+  const normalizedNameSearch = nameSearch.trim().toLowerCase();
+  const visibleVehicles = normalizedNameSearch
+    ? loadedVehicles.filter((v) =>
+        `${v.name || ''} ${v.model || ''}`.toLowerCase().includes(normalizedNameSearch)
+      )
+    : loadedVehicles;
 
   const reloadAll = () => {
     vehiclesQuery.reload();
@@ -79,7 +92,16 @@ export default function AdminVehicleList() {
     setStationId('');
     setStatus('');
     setSearchQuery('');
+    setModel('');
+    setNameSearch('');
     setPage(1);
+  };
+
+  const handleQuickLookup = (event) => {
+    event.preventDefault();
+    if (isPositiveIdString(lookupId)) {
+      navigate(`/admin/vehicles/${lookupId.trim()}`);
+    }
   };
 
   const columns = [
@@ -212,7 +234,7 @@ export default function AdminVehicleList() {
   ];
 
   return (
-    <div>
+    <div className="admin-vehicle-list">
       <div className="page-header">
         <div>
           <h2>Quản lý xe máy điện</h2>
@@ -221,6 +243,19 @@ export default function AdminVehicleList() {
           </p>
         </div>
         <div className="page-header-actions">
+          <form onSubmit={handleQuickLookup} className="row-wrap">
+            <input
+              type="search"
+              aria-label="Mở nhanh theo ID xe"
+              placeholder="Mở nhanh ID xe (VD: 101)"
+              value={lookupId}
+              onChange={(e) => setLookupId(e.target.value)}
+              style={{ padding: '7px 10px', border: '1px solid var(--border-strong)', borderRadius: 6 }}
+            />
+            <Button type="submit" size="sm" disabled={!isPositiveIdString(lookupId)}>
+              Xem xe
+            </Button>
+          </form>
           {isManager && (
             <Button variant="primary" onClick={() => setCreating(true)}>
               <Icon name="plus" size={15} />
@@ -254,10 +289,27 @@ export default function AdminVehicleList() {
             setPage(1);
           }}
         />
+        <TextField
+          label="Dòng xe (đúng tên)"
+          type="search"
+          placeholder="VinFast Feliz S"
+          value={model}
+          onChange={(e) => {
+            setModel(e.target.value);
+            setPage(1);
+          }}
+        />
+        <TextField
+          label="Tìm nhanh tên / biển số (trang hiện tại)"
+          type="search"
+          placeholder="VD: EV-001"
+          value={nameSearch}
+          onChange={(e) => setNameSearch(e.target.value)}
+        />
         <SelectField
           label="Trạng thái"
           value={status}
-          placeholder="Tất cả trạng thái"
+          placeholder="Tất cả"
           options={VEHICLE_STATUS_OPTIONS}
           onChange={(e) => {
             setStatus(e.target.value);
@@ -279,7 +331,11 @@ export default function AdminVehicleList() {
           setPage(1);
         }}
         emptyTitle="Không tìm thấy xe máy điện phù hợp"
-        emptyHint="Thử xóa bộ lọc hoặc thêm xe máy điện mới."
+        emptyHint={
+          normalizedNameSearch
+            ? 'Không có xe nào trên trang hiện tại khớp từ khóa; thử sang trang khác hoặc xóa bộ lọc.'
+            : 'Thử xóa bộ lọc hoặc thêm xe máy điện mới.'
+        }
         emptyAction={
           <Button size="sm" onClick={resetFilters}>
             Xóa bộ lọc

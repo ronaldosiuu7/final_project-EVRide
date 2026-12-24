@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatDistance,
+  groupStationPins,
   haversine,
   pinCount,
   pinTone,
   toLatLng,
   trailDistanceMeters,
 } from './mapUtils.js';
+
+it('groups overlapping station targets and separates them after zooming in', () => {
+  const stations = [{ lat: 10, lng: 10 }, { lat: 40, lng: 40 }, { lat: 54, lng: 10 }, {}];
+  const project = (scale) => ([lat, lng]) => ({ x: lng * scale, y: lat * scale });
+  expect(groupStationPins(stations, project(1)).map(group => group.length)).toEqual([2, 1]);
+  expect(groupStationPins(stations, project(2)).map(group => group.length)).toEqual([1, 1, 1]);
+});
 
 // Characterisation tests for the shared geo helpers (6 callers, previously
 // untested) and the GPS trail derivation moved here from RentalsPage.

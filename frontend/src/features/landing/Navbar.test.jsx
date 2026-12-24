@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { routerFuture } from '../../lib/routerFuture.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { api } from '../../lib/api.js';
 import { installTransport, jsonResponse, makeGrant, makeUser } from '../../lib/test-utils.js';
@@ -15,13 +16,13 @@ function LocationProbe() {
   return <output data-testid="location-probe">{pathname}</output>;
 }
 
-function renderNavbar() {
+function renderNavbar(initialSearch) {
   return render(
     <ThemeProvider>
       <AuthProvider>
-        <MemoryRouter initialEntries={['/']}>
+        <MemoryRouter future={routerFuture} initialEntries={['/']}>
           <Routes>
-            <Route path="/" element={<Navbar />} />
+            <Route path="/" element={<Navbar initialSearch={initialSearch} />} />
             <Route path="/app" element={<div>customer-home</div>} />
             <Route path="/admin" element={<div>admin-home</div>} />
           </Routes>
@@ -67,6 +68,32 @@ beforeEach(async () => {
 });
 
 afterEach(() => cleanup());
+
+it('shows the initial catalog query in both search boxes and clears them together', () => {
+  const { container } = renderNavbar('Hoàn Kiếm');
+  const inputs = container.querySelectorAll('input[type="search"]');
+  expect(Array.from(inputs, input => input.value)).toEqual(['Hoàn Kiếm', 'Hoàn Kiếm']);
+  fireEvent.change(inputs[0], { target: { value: '' } });
+  expect(Array.from(inputs, input => input.value)).toEqual(['', '']);
+});
+
+it('marks the current section as the user scrolls between headings', async () => {
+  const headings = document.createElement('div');
+  headings.innerHTML = '<h2 id="stations"></h2><h2 id="vehicles"></h2>';
+  document.body.append(headings);
+  try {
+    let vehicleTop = window.innerHeight;
+    headings.lastChild.getBoundingClientRect = () => ({ top: vehicleTop });
+    const { container } = renderNavbar();
+    const current = () => container.querySelector('.nav-links [aria-current="location"]')?.hash;
+    expect(current()).toBe('#stations');
+    vehicleTop = 100;
+    fireEvent.scroll(window);
+    await waitFor(() => expect(current()).toBe('#vehicles'));
+  } finally {
+    headings.remove();
+  }
+});
 
 describe('Navbar AccountChip', () => {
   it('MANAGER chip links to /admin and navigates on click', async () => {

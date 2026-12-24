@@ -138,4 +138,12 @@ describe('useFocusFirstError', () => {
     rerender({ errors: { missing: 'Lỗi.', present: 'Lỗi.' } });
     expect(onlyRef.current.focus).toHaveBeenCalledTimes(1);
   });
+
+  it('does not refocus on unrelated renders with the same errors', () => {
+    const name = fakeRef();
+    const errors = { name: 'Required' };
+    const { rerender } = renderHook(() => useFocusFirstError(errors, false, { name }));
+    rerender();
+    expect(name.current.focus).toHaveBeenCalledTimes(1);
+  });
 });

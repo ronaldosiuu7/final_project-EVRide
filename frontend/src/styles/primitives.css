@@ -95,7 +95,7 @@ body { margin: 0; }
 }
 .state-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--primary-soft); color: var(--primary); }
 .state-icon-error { background: var(--alert-bg); color: var(--alert-ink); }
-.state-title { font-family: var(--font-display); font-weight: 800; font-size: 1.0625rem; }
+.state-title { font-family: var(--font-display); font-weight: 800; font-size: 1.0625rem; color: var(--ink); }
 .state-text { color: var(--muted); font-size: .875rem; max-width: 46ch; }
 .skeleton-grid, .price-grid, .landing .values-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
 .skeleton-card { padding: 18px; min-height: 300px; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--line-soft); }

@@ -25,9 +25,9 @@ function shortName(name) {
 function NavSearch({ inputId, inputRef, value, onChange, onSubmit, hint }) {
   const hintId = hint ? `${inputId}-hint` : undefined;
   return (
-    <form className={`nav-search${hint ? ' has-hint' : ''}`} role="search" aria-label="Tìm trạm xe nhanh" onSubmit={onSubmit}>
+    <form className={`nav-search${hint ? ' has-hint' : ''}`} role="search" aria-label="Tìm trạm hoặc xe" onSubmit={onSubmit}>
       <Icon name="search" size={16} className="nav-search-icon" />
-      <label className="sr-only" htmlFor={inputId}>Tìm theo tên trạm hoặc địa chỉ</label>
+      <label className="sr-only" htmlFor={inputId}>Tìm theo trạm, địa chỉ, mã xe hoặc dòng xe</label>
       <input
         ref={inputRef}
         id={inputId}
@@ -35,14 +35,14 @@ function NavSearch({ inputId, inputRef, value, onChange, onSubmit, hint }) {
         type="search"
         value={value}
         onChange={onChange}
-        placeholder="Tìm trạm…"
+        placeholder="Tìm trạm, xe…"
         autoComplete="off"
         spellCheck="false"
         maxLength={50}
         aria-invalid={hint ? true : undefined}
         aria-describedby={hintId}
       />
-      <button className="nav-search-submit" type="submit" aria-label="Tìm trạm">
+      <button className="nav-search-submit" type="submit" aria-label="Tìm kiếm">
         <Icon name="arrowRight" size={16} />
       </button>
       {hint && <span className="nav-search-hint" id={hintId} role="status">{hint}</span>}
@@ -71,12 +71,14 @@ function AccountChip({ user }) {
   );
 }
 
-export default function Navbar({ onSearch }) {
+export default function Navbar({ initialSearch = '', onSearch }) {
   const { status, user, openAuth, setReturnTo } = useAuth();
   const [pastHero, setPastHero] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [activeHref, setActiveHref] = useState('');
+  const navRef = useRef(null);
   const [drawer, setDrawer] = useState(false);
-  const [navQuery, setNavQuery] = useState('');
+  const [navQuery, setNavQuery] = useState(initialSearch);
   const [searchHint, setSearchHint] = useState('');
   const searchRefs = useRef([null, null]);
   const searchId = useId().replace(/:/g, '');
@@ -98,14 +100,12 @@ export default function Navbar({ onSearch }) {
     event.preventDefault();
     const q = navQuery.trim();
     if (!q) {
-      setSearchHint('Nhập tên trạm hoặc địa chỉ để tìm.');
+      setSearchHint('Nhập tên trạm, địa chỉ hoặc xe.');
       return;
     }
     setSearchHint('');
     onSearch?.(q);
     setDrawer(false);
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    document.getElementById('stations')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
   };
 
   // Glass state follows the Hero sentinel (Hero bottom), not raw scroll
@@ -115,20 +115,31 @@ export default function Navbar({ onSearch }) {
   // race the same boolean and could stall in throttled previews).
   useEffect(() => {
     const sentinel = document.querySelector('[data-hero-sentinel]');
+    const nav = navRef.current;
+    const sections = links.map(({ href }) => document.querySelector(href));
     let rafId = null;
     const update = () => {
       rafId = null;
       setScrolled(window.scrollY > 16);
       if (sentinel) setPastHero(sentinel.getBoundingClientRect().top < 72);
       else setPastHero(window.scrollY > window.innerHeight * 0.75);
+      const marker = Math.max(120, window.innerHeight * 0.3);
+      const index = sections.findLastIndex(section => section && section.getBoundingClientRect().top <= marker);
+      const link = nav.children[index];
+      setActiveHref(links[index]?.href ?? '');
+      if (link) nav.style.setProperty('--link-center', `${link.offsetLeft + link.offsetWidth / 2}px`);
     };
     const schedule = () => {
       if (rafId === null) rafId = window.requestAnimationFrame(update);
     };
     update();
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
+    resize?.observe(nav);
+    resize?.observe(document.querySelector('.landing') ?? nav);
     window.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', schedule);
     return () => {
+      resize?.disconnect();
       window.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
@@ -164,12 +175,13 @@ export default function Navbar({ onSearch }) {
             <span className="brand-mark"><Icon name="bolt" size={22} /></span>
             <span className="brand-text" translate="no">EVRide</span>
           </a>
-          <nav className="nav-links" aria-label="Điều hướng chính">
+          <nav ref={navRef} className="nav-links" aria-label="Điều hướng chính">
             {links.map((link) => (
               <a
                 className="nav-link"
                 href={link.href}
                 key={link.href}
+                aria-current={activeHref === link.href ? 'location' : undefined}
                 onClick={link.href === '#stations' ? undefined : resetSearch}
               >
                 {link.label}
@@ -202,6 +214,7 @@ export default function Navbar({ onSearch }) {
               className="nav-link"
               href={link.href}
               key={link.href}
+                aria-current={activeHref === link.href ? 'location' : undefined}
               onClick={() => {
                 if (link.href !== '#stations') resetSearch();
                 setDrawer(false);

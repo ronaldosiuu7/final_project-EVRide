@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { MemoryRouter } from 'react-router-dom';
+import { routerFuture } from '../src/lib/routerFuture.js';
 
 // Node's BroadcastChannel keeps the test process alive; lib/session is
 // single-tab when it is absent.
@@ -87,7 +88,7 @@ test('quote countdown advances and promotion changes invalidate previous quote',
     ? response({ quote_expires_at: '2026-11-25T10:10:00Z', total_amount: '12345.00' }, { server_time: '2026-11-25T10:00:00Z' })
     : response([]);
   try {
-    await act(async () => { root = TestRenderer.create(h(MemoryRouter, null, h(Quote, { rental: { id: '1', status: 'RETURN_PENDING', actual_return_station_id: '2' } }))); await flush(); });
+    await act(async () => { root = TestRenderer.create(h(MemoryRouter, { future: routerFuture }, h(Quote, { rental: { id: '1', status: 'RETURN_PENDING', actual_return_station_id: '2' } }))); await flush(); });
     const button = root.root.findByType('button');
     await act(async () => { await button.props.onClick(); });
     assert.match(JSON.stringify(root.toJSON()), /10:00/);

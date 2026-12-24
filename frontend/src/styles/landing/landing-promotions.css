@@ -1,13 +1,66 @@
-/* ---------- Promotions ---------- */
-.promo-intro { display: flex; align-items: center; gap: 18px; padding: 28px; border-radius: var(--radius-lg); background: linear-gradient(120deg, #FFF7ED, #FFEDD5); border: 1px solid #FED7AA; max-width: 760px; }
-.promo-intro-icon { display: grid; place-items: center; flex: 0 0 auto; width: 56px; height: 56px; border-radius: 18px; background: var(--surface); color: var(--accent); box-shadow: var(--shadow-1); }
-.promo-intro h3 { font-size: 1.125rem; }
-.promo-intro p { margin-top: 6px; font-size: .9375rem; color: #7C2D12; }
-.promo-intro .btn { margin-top: 18px; }
-.promo-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
-.promo-card { padding: 24px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); display: flex; flex-direction: column; gap: 12px; }
-.promo-code { font-family: var(--font-display); font-size: 1.25rem; font-weight: 800; color: var(--accent-ink); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
-.promo-desc { font-size: .875rem; color: var(--muted); }
-.promo-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: .75rem; color: var(--faint); font-variant-numeric: tabular-nums; }
-.promo-card .btn { margin-top: auto; }
+/* ---------- Promotions (compact offer banner) ---------- */
+.landing .promo-section.section { padding-block: clamp(40px, 5vw, 72px); }
+.landing .promo-section .section-heading { max-width: 640px; margin-bottom: 24px; }
+.landing .promo-section .section-heading h2 { font-size: clamp(1.5rem, 2.6vw, 2.125rem); }
+.landing .promo-section .section-heading p { margin-top: 10px; font-size: .9375rem; }
 
+.landing .promo-intro {
+  position: relative;
+  display: flex; align-items: center; gap: 16px;
+  max-width: 900px; padding: 16px 20px;
+  border: 1px solid var(--line); border-left: 4px solid var(--brand-lime);
+  border-radius: var(--radius);
+  background:
+    linear-gradient(100deg, var(--primary-soft), transparent 62%),
+    var(--surface);
+  box-shadow: var(--shadow-1);
+}
+.landing .promo-intro-icon {
+  display: grid; place-items: center; flex: 0 0 auto;
+  width: 46px; height: 46px; border-radius: 10px;
+  background: var(--brand-lime); color: var(--primary-dark);
+  box-shadow: 4px 4px 0 0 color-mix(in srgb, var(--primary) 22%, transparent);
+}
+.landing .promo-intro-copy { min-width: 0; flex: 1 1 auto; }
+.landing .promo-intro h3 { margin: 0; color: var(--ink); font-size: 1rem; font-weight: 800; }
+.landing .promo-intro p { margin-top: 4px; font-size: .875rem; line-height: 1.45; color: var(--muted); }
+.landing .promo-intro .btn { margin-top: 0; margin-left: auto; flex: 0 0 auto; white-space: nowrap; }
+
+.landing .promo-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.landing .promo-card {
+  position: relative;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 16px 18px;
+  background: var(--surface);
+  border: 1px solid var(--line-soft); border-left: 3px solid var(--brand-lime);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-1);
+  transition: transform 200ms var(--ease-out), border-color 180ms ease, box-shadow 180ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .landing .promo-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--line);
+    box-shadow: var(--shadow-2);
+  }
+}
+.landing .promo-code {
+  align-self: flex-start;
+  padding: 2px 9px; border-radius: 6px;
+  background: var(--primary-soft); border: 1px solid var(--line);
+  font-family: var(--font-display); font-size: 1.0625rem; font-weight: 800;
+  color: var(--primary); letter-spacing: .06em; font-variant-numeric: tabular-nums;
+}
+.landing .promo-desc { font-size: .8125rem; line-height: 1.45; color: var(--muted); }
+.landing .promo-meta {
+  display: flex; flex-wrap: wrap; gap: 6px 12px;
+  font-size: .75rem; color: var(--faint); font-variant-numeric: tabular-nums;
+}
+.landing .promo-card .btn { margin-top: auto; align-self: flex-start; min-height: 40px; }
+
+@media (max-width: 760px) {
+  .landing .promo-section .section-heading { margin-bottom: 18px; }
+  .landing .promo-intro { padding: 16px; }
+  .landing .promo-intro .btn { margin-left: 0; margin-top: 6px; width: 100%; justify-content: center; }
+  .landing .promo-card { padding: 14px 16px; }
+}

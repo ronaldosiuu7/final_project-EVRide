@@ -97,10 +97,16 @@ export function useResolvedStationNames(ids, known) {
 // and PricingSection; sections stay presentational and receive plain state.
 export function useLandingCatalog() {
   const stationCatalogQuery = useAllStations();
-  const catalogStations = stationCatalogQuery.data ?? [];
+  const catalogStations = useMemo(
+    () => stationCatalogQuery.data ?? [],
+    [stationCatalogQuery.data],
+  );
 
   const vehiclesQuery = useAllVehicles();
-  const vehicles = vehiclesQuery.data ?? [];
+  const vehicles = useMemo(
+    () => vehiclesQuery.data ?? [],
+    [vehiclesQuery.data],
+  );
 
   const catalogStationNames = useMemo(
     () => stationNameMap(catalogStations),
@@ -125,6 +131,7 @@ export function useLandingCatalog() {
   );
 
   return {
+    stationCatalogQuery,
     vehiclesQuery,
     catalogStations,
     stationNames,

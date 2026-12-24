@@ -49,11 +49,11 @@ export function useSubmit(action, { onSuccess, messageForError } = {}) {
 // field name -> ref object. Replaces the per-form focus effects that
 // ProfilePage/SupportPage used to hand-roll three times.
 export function useFocusFirstError(fieldErrors, busy, refsMap) {
+  const refs = useRef(refsMap);
+  useEffect(() => { refs.current = refsMap; }, [refsMap]);
   useEffect(() => {
     if (busy || !fieldErrors || !Object.keys(fieldErrors).length) return;
-    const first = Object.keys(fieldErrors).find((key) => refsMap?.[key]?.current);
-    refsMap?.[first]?.current?.focus();
-    // refsMap is a fresh object per render by design; fieldErrors identity
-    // + busy are the meaningful triggers.
+    const first = Object.keys(fieldErrors).find((key) => refs.current?.[key]?.current);
+    refs.current?.[first]?.current?.focus();
   }, [fieldErrors, busy]);
 }

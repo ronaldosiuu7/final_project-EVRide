@@ -26,6 +26,7 @@ export function useAsync(loader, deps = [], { enabled = true } = {}) {
   const controllerRef = useRef(null);
   const seqRef = useRef(0);
   const pendingRef = useRef(null);
+  const previousDeps = useRef(null);
 
   useEffect(() => { loaderRef.current = loader; });
   useEffect(() => { enabledRef.current = enabled; });
@@ -76,15 +77,24 @@ export function useAsync(loader, deps = [], { enabled = true } = {}) {
     return runPromise;
   }, [abortCurrent]);
 
+  useEffect(() => () => {
+    previousDeps.current = null;
+    abortCurrent();
+  }, [abortCurrent]);
+
   useEffect(() => {
-    if (!enabled) {
+    // The caller supplies a variable-length list. Match React's dependency comparison.
+    const previous = previousDeps.current;
+    if (previous?.enabled === enabled && previous.deps.length === deps.length &&
+        deps.every((value, i) => Object.is(value, previous.deps[i]))) return;
+    previousDeps.current = { enabled, deps };
+    if (enabled) {
+      startRun();
+    } else {
       abortCurrent();
       setState((prev) => (prev.loading || prev.error ? { ...prev, loading: false, error: null } : prev));
-      return undefined;
     }
-    startRun();
-    return () => { abortCurrent(); };
-  }, [...deps, enabled]);
+  }, [deps, enabled, startRun, abortCurrent]);
 
   return { ...state, reload: startRun };
 }

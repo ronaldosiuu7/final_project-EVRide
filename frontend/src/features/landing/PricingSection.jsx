@@ -6,12 +6,12 @@ import { SectionHeading } from './ui.jsx';
 
 export function PricingSection({ query, onRetry }) {
   return (
-    <section className="section" aria-label="Bảng giá và chính sách cước">
+    <section className="section pricing-section" aria-label="Bảng giá và chính sách cước">
       <div className="container">
         <SectionHeading
           id="pricing"
           title="Giá thuê gồm 3 khoản"
-          description="Khoảng giá dưới đây lấy từ dữ liệu xe đang hiển thị ở danh sách phía trên. Giá chính xác của xe bạn chọn hiện trên thẻ xe đó."
+          description="Giá có thể khác nhau theo từng xe. Xem giá cụ thể trên thẻ xe trước khi giữ."
         />
         <AsyncSection
           query={query}
@@ -29,9 +29,9 @@ export function PricingSection({ query, onRetry }) {
               return min === max ? formatMoney(String(min)) : `${formatMoney(String(min))} – ${formatMoney(String(max))}`;
             };
             const items = [
-              { label: 'Giá 30 phút đầu', value: range('first_30_minutes_price'), note: 'Theo dữ liệu công khai của xe (mức thấp nhất – cao nhất nếu khác nhau).' },
-              { label: 'Mỗi phút phát sinh', value: range('extra_minute_price'), note: 'Tính sau 30 phút đầu, theo phút thực tế.' },
-              { label: 'Tiền cọc giữ xe', value: range('deposit_amount'), note: 'Được cấn trừ khi quyết toán, hoàn dư nếu có.' },
+              { label: '30 phút đầu', value: range('first_30_minutes_price'), note: 'Theo từng xe.' },
+              { label: 'Mỗi phút phát sinh', value: range('extra_minute_price'), note: 'Tính sau 30 phút đầu.' },
+              { label: 'Tiền cọc giữ xe', value: range('deposit_amount'), note: 'Cấn trừ khi quyết toán, hoàn dư nếu có.' },
             ];
             return (
               <div className="price-grid">
@@ -46,7 +46,7 @@ export function PricingSection({ query, onRetry }) {
             );
           }}
         </AsyncSection>
-        <p className="pricing-note"><Icon name="shield" size={17} /> Trang này không tự tính tổng tiền. Khi trả xe, hệ thống báo giá theo số phút thực tế, gồm khuyến mãi đã lưu và tiền cọc được cấn trừ.</p>
+        <p className="pricing-note"><Icon name="shield" size={17} /> Không tự tính tổng tiền. Hệ thống chốt theo số phút thực tế khi trả xe.</p>
       </div>
     </section>
   );
