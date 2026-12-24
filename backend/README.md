@@ -146,7 +146,7 @@ Seed tạo CUSTOMER có CCCD `PENDING`, đã `VERIFIED` và chưa nộp giấy t
 | `app/schemas/` | Pydantic request/response cho API. |
 | `app/services/` | Quy tắc nghiệp vụ, tính giá/khuyến mãi, idempotency và giao dịch ví/thuê. |
 | `database/seeds/` | Script seed idempotent, fixture dữ liệu demo và hướng dẫn; chỉ cho phép PostgreSQL loopback đã ở Alembic head. |
-| `tests/` | 16 bộ kiểm thử tự động (`pytest`/`unittest`) gồm auth/sessions, rental flow, incidents, top-up approval, migrations, domain fixes, login guard, rate limiting (`test_rate_limiting.py`), gia cố bảo mật 3 nhóm (`test_security_group1..3.py`), pricing, promotions, schemas và demo fixtures; kiểm thử tích hợp DB cần PostgreSQL riêng (`_test`). |
+| `tests/` | 28 file kiểm thử tự động (`pytest`/`unittest`) gồm auth/sessions, rental flow, incidents, top-up approval, migrations, domain fixes, login guard, rate limiting (`test_rate_limiting.py`), gia cố bảo mật 3 nhóm (`test_security_group1..3.py`), pricing, promotions, schemas, demo fixtures và ranh giới service cho SPEC-05 A/B/C; kiểm thử tích hợp DB cần PostgreSQL riêng (`_test`). |
 
 ## Các luồng nghiệp vụ
 

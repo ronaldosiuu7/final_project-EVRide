@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 
-from app.api.helpers import financial_write
 from app.core.dependencies import (
     DB,
     IdempotencyKey,
@@ -26,6 +27,10 @@ router = APIRouter(
 )
 
 
+def _json_write(result) -> JSONResponse:
+    return JSONResponse(status_code=result.status_code, content=result.body)
+
+
 @router.post("/{incident_id}/compensation/external-settlement")
 def settle_external_compensation(
     incident_id: PathID,
@@ -35,9 +40,18 @@ def settle_external_compensation(
     actor: Manager,
     key: IdempotencyKey = None,
 ):
-    return financial_write(
-        db, request, actor, body, incident_id, key,
-        service.settle_external_compensation,
+    return _json_write(
+        service.financial_write(
+            db,
+            actor,
+            body,
+            incident_id,
+            key,
+            service.settle_external_compensation,
+            method=request.method,
+            path=request.url.path,
+            encode=jsonable_encoder,
+        )
     )
 
 
@@ -47,12 +61,7 @@ def rent_preview(
     db: DB,
     actor: Staff,
 ):
-    try:
-        context = service.lock_context(db, incident_id)
-        return make_response(service.rent_preview(db, context))
-    finally:
-        # Giải phóng khóa của lần đọc nhất quán.
-        db.rollback()
+    return make_response(service.get_rent_preview(db, incident_id))
 
 
 @router.post("/{incident_id}/settle-rent")
@@ -64,9 +73,18 @@ def settle_rent(
     actor: Manager,
     key: IdempotencyKey = None,
 ):
-    return financial_write(
-        db, request, actor, body, incident_id, key,
-        settlement.settle_rent,
-        with_wallet=True,
-        with_record=True,
+    return _json_write(
+        service.financial_write(
+            db,
+            actor,
+            body,
+            incident_id,
+            key,
+            settlement.settle_rent,
+            method=request.method,
+            path=request.url.path,
+            encode=jsonable_encoder,
+            with_wallet=True,
+            with_record=True,
+        )
     )

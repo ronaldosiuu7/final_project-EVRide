@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
@@ -21,13 +22,39 @@ from app.models import (
     WalletTopupRequest,
     WalletTransaction,
 )
+from app.schemas.wallet import (
+    PromotionCreate,
+    PromotionStatusUpdate,
+    TopUpApproveRequest,
+    TopUpRejectRequest,
+    TopUpRequest,
+    WalletStatusUpdate,
+    promotion_out,
+    topup_request_out,
+    user_promotion_out,
+    wallet_out,
+    wallet_transaction_out,
+)
+from app.services import uow
 from app.services.errors import ServiceError
 from app.services.payment_provider import get_payment_provider
+from app.services.uow import WriteResult
 
 ZERO = Decimal("0.00")
 MAX_WALLET_MONEY = Decimal("9999999999.99")
 TOPUP_REQUEST_STATUSES = ("PENDING", "APPROVED", "REJECTED")
 REVIEWER_ROLES = ("STAFF", "MANAGER")
+WALLET_TX_TYPES = {
+    "TOPUP",
+    "WITHDRAW",
+    "RENTAL_PAYMENT",
+    "RENTAL_DEPOSIT",
+    "RENTAL_REFUND",
+    "COMPENSATION_PAYMENT",
+    "COMPENSATION_REFUND",
+}
+WALLET_TX_STATUSES = {"PENDING", "SUCCESS", "FAILED"}
+PROMOTION_STATUSES = {"ACTIVE", "EXPIRED", "DISABLED"}
 LOCAL_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 
 
@@ -886,3 +913,422 @@ def claim_promotion(
     session.add(claim)
     session.flush()
     return claim, promotion, True
+
+
+def _identity(value: Any) -> Any:
+    return value
+
+
+def _validate_enum_filter(
+    value: str | None,
+    allowed: set[str],
+    field: str,
+) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip().upper()
+    if normalized not in allowed:
+        raise ServiceError(
+            422,
+            "VALIDATION_ERROR",
+            f"Giá trị lọc {field} không hợp lệ.",
+        )
+    return normalized
+
+
+def get_wallet_view(session: Session, user_id: int) -> dict[str, Any]:
+    return wallet_out(get_wallet_for_user(session, user_id))
+
+
+def list_wallet_transactions(
+    session: Session,
+    *,
+    user_id: int,
+    type_filter: str | None,
+    status_filter: str | None,
+    from_time: datetime | None,
+    to_time: datetime | None,
+    page: int,
+    page_size: int,
+) -> tuple[list[dict[str, Any]], int]:
+    normalized_type = _validate_enum_filter(type_filter, WALLET_TX_TYPES, "type")
+    normalized_status = _validate_enum_filter(
+        status_filter, WALLET_TX_STATUSES, "status"
+    )
+    if from_time is not None and to_time is not None and from_time > to_time:
+        raise ServiceError(400, "INVALID_DATE_RANGE", "Khoảng thời gian không hợp lệ.")
+
+    wallet = get_wallet_for_user(session, user_id)
+    predicates = [WalletTransaction.wallet_id == wallet.id]
+    if normalized_type is not None:
+        predicates.append(WalletTransaction.type == normalized_type)
+    if normalized_status is not None:
+        predicates.append(WalletTransaction.status == normalized_status)
+    if from_time is not None:
+        predicates.append(WalletTransaction.created_at >= from_time)
+    if to_time is not None:
+        predicates.append(WalletTransaction.created_at <= to_time)
+
+    count_query = (
+        select(func.count()).select_from(WalletTransaction).where(*predicates)
+    )
+    rows = session.scalars(
+        select(WalletTransaction)
+        .where(*predicates)
+        .order_by(WalletTransaction.created_at.desc(), WalletTransaction.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    total = session.scalar(count_query) or 0
+    return [wallet_transaction_out(row) for row in rows], total
+
+
+def list_my_topup_requests(
+    session: Session,
+    actor: User,
+    *,
+    status_filter: str | None,
+    page: int,
+    page_size: int,
+) -> tuple[list[dict[str, Any]], int]:
+    wallet = get_wallet_for_user(session, actor.id)
+    rows, total = list_topup_requests(
+        session,
+        wallet_id=wallet.id,
+        status_filter=status_filter,
+        page=page,
+        page_size=page_size,
+    )
+    return [topup_request_out(row) for row in rows], total
+
+
+def list_all_topup_requests(
+    session: Session,
+    *,
+    customer_id: int | None,
+    status_filter: str | None,
+    page: int,
+    page_size: int,
+) -> tuple[list[dict[str, Any]], int]:
+    rows, total = list_topup_requests(
+        session,
+        customer_id=customer_id,
+        status_filter=status_filter,
+        page=page,
+        page_size=page_size,
+    )
+    return [topup_request_out(row) for row in rows], total
+
+
+def get_topup_request_detail(
+    session: Session,
+    request_id: int,
+    actor: User,
+) -> dict[str, Any]:
+    return topup_request_out(
+        get_topup_request(session, request_id=request_id, actor=actor)
+    )
+
+
+def list_promotions(
+    session: Session,
+    actor: User,
+    *,
+    status_filter: str | None,
+    page: int,
+    page_size: int,
+) -> tuple[list[dict[str, Any]], int]:
+    if actor.role not in ("CUSTOMER", "MANAGER"):
+        raise ServiceError(403, "FORBIDDEN", "Không đủ quyền.")
+
+    now = datetime.now(timezone.utc)
+    query = select(Promotion)
+    count_query = select(func.count()).select_from(Promotion)
+    if actor.role == "CUSTOMER":
+        predicates = [
+            Promotion.status == "ACTIVE",
+            Promotion.start_date <= now,
+            Promotion.end_date > now,
+            or_(
+                Promotion.usage_limit.is_(None),
+                Promotion.used_count < Promotion.usage_limit,
+            ),
+        ]
+    else:
+        predicates = []
+        normalized_status = _validate_enum_filter(
+            status_filter, PROMOTION_STATUSES, "status"
+        )
+        if normalized_status is not None:
+            predicates.append(Promotion.status == normalized_status)
+    if predicates:
+        query = query.where(*predicates)
+        count_query = count_query.where(*predicates)
+
+    rows = session.scalars(
+        query.order_by(Promotion.start_date.desc(), Promotion.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    total = session.scalar(count_query) or 0
+    return [promotion_out(row) for row in rows], total
+
+
+def list_my_promotions(
+    session: Session,
+    actor: User,
+    *,
+    is_used: bool | None,
+    page: int,
+    page_size: int,
+) -> tuple[list[dict[str, Any]], int]:
+    predicates = [UserPromotion.user_id == actor.id]
+    if is_used is not None:
+        predicates.append(UserPromotion.is_used.is_(is_used))
+    count_query = select(func.count()).select_from(UserPromotion).where(*predicates)
+    rows = session.execute(
+        select(UserPromotion, Promotion)
+        .join(Promotion, Promotion.id == UserPromotion.promotion_id)
+        .where(*predicates)
+        .order_by(UserPromotion.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    total = session.scalar(count_query) or 0
+    return [user_promotion_out(claim, promotion) for claim, promotion in rows], total
+
+
+def update_wallet_status_tx(
+    db: Session,
+    actor: User,
+    wallet_id: int,
+    body: WalletStatusUpdate,
+    *,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def execute(_context):
+        wallet = update_wallet_status(db, wallet_id, body.status, actor.id)
+        db.flush()
+        db.refresh(wallet)
+        return wallet_out(wallet)
+
+    return uow.run_write(
+        db,
+        execute=execute,
+        encode=encode,
+        idempotent=False,
+    )
+
+
+def create_topup_request_tx(
+    db: Session,
+    actor: User,
+    body: TopUpRequest,
+    *,
+    idempotency_key: str | None,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def execute(_context, record):
+        topup_request = create_topup_request(
+            db,
+            user_id=actor.id,
+            amount=body.amount,
+            idempotency_record_id=record.id,
+        )
+        db.flush()
+        db.refresh(topup_request)
+        return topup_request_out(topup_request)
+
+    return uow.run_write(
+        db,
+        execute=execute,
+        encode=encode,
+        status_code=201,
+        idempotent=True,
+        actor_id=actor.id,
+        method="POST",
+        path="/api/v1/wallets/me/topups",
+        key=idempotency_key,
+        payload=body.model_dump(mode="json"),
+        pass_idempotency_record=True,
+        integrity_conflicts={
+            "uq_wallet_topup_requests_idempotency_record": (
+                "IDEMPOTENCY_CONFLICT",
+                "Yêu cầu nạp tiền trùng lặp.",
+            ),
+        },
+    )
+
+
+def approve_topup_request_tx(
+    db: Session,
+    actor: User,
+    request_id: int,
+    body: TopUpApproveRequest,
+    *,
+    idempotency_key: str | None,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def execute(_context, record):
+        topup_request, entry, wallet = approve_topup_request(
+            db,
+            request_id=request_id,
+            actor_id=actor.id,
+            idempotency_record_id=record.id,
+        )
+        return {
+            **topup_request_out(topup_request),
+            "wallet_transaction": wallet_transaction_out(entry),
+            "wallet": wallet_out(wallet),
+        }
+
+    return uow.run_write(
+        db,
+        execute=execute,
+        encode=encode,
+        idempotent=True,
+        actor_id=actor.id,
+        method="POST",
+        path=f"/api/v1/wallet-topup-requests/{request_id}/approve",
+        key=idempotency_key,
+        payload=body.model_dump(mode="json"),
+        pass_idempotency_record=True,
+        retry_deadlock=True,
+        integrity_conflicts={
+            "uq_wallet_topup_requests_wallet_transaction": (
+                "INVALID_STATE_TRANSITION",
+                "Yêu cầu nạp tiền đã được xử lý trước đó.",
+            ),
+            "ck_wallet_topup_requests_state_details": (
+                "INVALID_STATE_TRANSITION",
+                "Yêu cầu nạp tiền đã được xử lý trước đó.",
+            ),
+        },
+    )
+
+
+def reject_topup_request_tx(
+    db: Session,
+    actor: User,
+    request_id: int,
+    body: TopUpRejectRequest,
+    *,
+    idempotency_key: str | None,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def execute(_context):
+        topup_request = reject_topup_request(
+            db,
+            request_id=request_id,
+            actor_id=actor.id,
+            reason=body.reason,
+        )
+        return topup_request_out(topup_request)
+
+    return uow.run_write(
+        db,
+        execute=execute,
+        encode=encode,
+        idempotent=True,
+        actor_id=actor.id,
+        method="POST",
+        path=f"/api/v1/wallet-topup-requests/{request_id}/reject",
+        key=idempotency_key,
+        payload=body.model_dump(mode="json"),
+        retry_deadlock=True,
+        integrity_conflicts={
+            "ck_wallet_topup_requests_state_details": (
+                "INVALID_STATE_TRANSITION",
+                "Yêu cầu nạp tiền đã được xử lý trước đó.",
+            ),
+        },
+    )
+
+
+def create_promotion_tx(
+    db: Session,
+    actor: User,
+    body: PromotionCreate,
+    *,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def execute(_context):
+        promotion = create_promotion(db, body.model_dump(), actor_id=actor.id)
+        db.flush()
+        db.refresh(promotion)
+        return promotion_out(promotion)
+
+    return uow.run_write(
+        db,
+        execute=execute,
+        encode=encode,
+        status_code=201,
+        idempotent=False,
+        integrity_conflicts={
+            "promotions_code_key": (
+                "PROMOTION_CODE_EXISTS",
+                "Mã khuyến mãi đã tồn tại.",
+            ),
+            "uq_promotions_code": (
+                "PROMOTION_CODE_EXISTS",
+                "Mã khuyến mãi đã tồn tại.",
+            ),
+        },
+    )
+
+
+def update_promotion_status_tx(
+    db: Session,
+    actor: User,
+    promotion_id: int,
+    body: PromotionStatusUpdate,
+    *,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def execute(_context):
+        promotion = update_promotion_status(
+            db,
+            promotion_id,
+            body.status,
+            actor_id=actor.id,
+        )
+        db.flush()
+        db.refresh(promotion)
+        return promotion_out(promotion)
+
+    return uow.run_write(
+        db,
+        execute=execute,
+        encode=encode,
+        idempotent=False,
+    )
+
+
+def claim_promotion_tx(
+    db: Session,
+    actor: User,
+    promotion_id: int,
+    *,
+    idempotency_key: str | None,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def execute(_context):
+        return claim_promotion(
+            db,
+            user_id=actor.id,
+            promotion_id=promotion_id,
+        )
+
+    return uow.run_write(
+        db,
+        execute=execute,
+        encode=encode,
+        status_code=lambda result: 201 if result[2] else 200,
+        serialize=lambda result: user_promotion_out(result[0], result[1]),
+        idempotent=True,
+        actor_id=actor.id,
+        method="POST",
+        path=f"/api/v1/promotions/{promotion_id}/claim",
+        key=idempotency_key,
+        payload={},
+    )

@@ -22,6 +22,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.api.v1 import documents as documents_api
 from app.api.v1 import files as files_api
+from app.services import files as files_service
 from app.core import auth_sessions
 from app.core.dependencies import get_current_user
 from app.core.rate_limit import endpoint_rate_limiter
@@ -259,7 +260,7 @@ class FileSecurityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
             with (
-                patch.object(files_api, "UPLOAD_DIR", tmp_dir),
+                patch.object(files_service, "UPLOAD_DIR", tmp_dir),
                 patch.object(files_api, "_detect_image_content_type", side_effect=spy_detect),
             ):
                 asyncio.run(files_api.upload_file(request=_make_fake_request(), file=upload, current_user=user, db=db))
@@ -385,8 +386,8 @@ class FileSecurityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
             with (
-                patch.object(files_api, "UPLOAD_DIR", tmp_dir),
-                patch.object(files_api, "_write_bytes_to_path", side_effect=fail_mid_write),
+                patch.object(files_service, "UPLOAD_DIR", tmp_dir),
+                patch.object(files_service, "_write_bytes_to_path", side_effect=fail_mid_write),
             ):
                 with self.assertRaises(OSError):
                     asyncio.run(files_api.upload_file(request=_make_fake_request(), file=upload, current_user=user, db=db))
@@ -403,7 +404,7 @@ class FileSecurityTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
-            with patch.object(files_api, "UPLOAD_DIR", tmp_dir):
+            with patch.object(files_service, "UPLOAD_DIR", tmp_dir):
                 with self.assertRaises(RuntimeError):
                     asyncio.run(files_api.upload_file(request=_make_fake_request(), file=upload, current_user=user, db=db))
             self.assertEqual(list(tmp_dir.iterdir()), [])
@@ -418,7 +419,7 @@ class FileSecurityTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
-            with patch.object(files_api, "UPLOAD_DIR", tmp_dir):
+            with patch.object(files_service, "UPLOAD_DIR", tmp_dir):
                 with self.assertRaises(RuntimeError):
                     asyncio.run(files_api.upload_file(request=_make_fake_request(), file=upload, current_user=user, db=db))
             remaining = list(tmp_dir.iterdir())
@@ -636,8 +637,8 @@ class FileSecurityTests(unittest.TestCase):
             customer = SimpleNamespace(id=1, role="CUSTOMER")
 
             with (
-                patch.object(files_api, "BACKEND_DIR", backend_dir),
-                patch.object(files_api, "UPLOAD_DIR", upload_dir),
+                patch.object(files_service, "BACKEND_DIR", backend_dir),
+                patch.object(files_service, "UPLOAD_DIR", upload_dir),
             ):
                 resp = files_api.download_file(51, current_user=customer, db=db)
 

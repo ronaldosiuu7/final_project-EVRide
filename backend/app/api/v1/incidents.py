@@ -3,24 +3,21 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Query, Request
-from sqlalchemy import select
 
-from app.api.helpers import paginated, write_response
+from app.api.helpers import write_response
 from app.core.dependencies import (
     DB,
     IdempotencyKey,
     Manager,
     Staff,
 )
-from app.core.responses import make_response
+from app.core.responses import make_list_response, make_response
 from app.core.validation import OptionalQueryID, PageQuery, PathID, SafeAPIRoute
-from app.models import RentalIncident
 from app.schemas.incidents import (
     IncidentIntake,
     IncidentVerify,
 )
 from app.services import incidents as service
-from app.services import operations as ops
 
 
 router = APIRouter(tags=["Rental incidents"], route_class=SafeAPIRoute)
@@ -68,25 +65,18 @@ def list_incidents(
     page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
 ):
-    query = select(RentalIncident)
-
-    if status_filter is not None:
-        query = query.where(
-            RentalIncident.status == status_filter
-        )
-
-    if rental_id is not None:
-        query = query.where(
-            RentalIncident.rental_id == rental_id
-        )
-
-    # paginated hiện dùng output chung.
-    # Các ID kết thúc _by được bổ sung ở bước 5.
-    return paginated(
+    rows, total = service.list_incidents(
         db,
-        query.order_by(RentalIncident.id.desc()),
-        page,
-        page_size,
+        status=status_filter,
+        rental_id=rental_id,
+        page=page,
+        page_size=page_size,
+    )
+    return make_list_response(
+        rows,
+        page=page,
+        page_size=page_size,
+        total=total,
     )
 
 
@@ -96,8 +86,7 @@ def get_incident(
     db: DB,
     actor: Staff,
 ):
-    incident = ops.load(db, RentalIncident, incident_id)
-    return make_response(service.public_incident(incident))
+    return make_response(service.get_incident(db, incident_id))
 
 
 @router.get("/rental-incidents/{incident_id}/events")
@@ -108,13 +97,17 @@ def list_incident_events(
     page: PageQuery = 1,
     page_size: int = Query(20, ge=1, le=100),
 ):
-    ops.load(db, RentalIncident, incident_id)
-
-    return paginated(
+    rows, total = service.list_incident_events(
         db,
-        service.event_query(incident_id),
-        page,
-        page_size,
+        incident_id,
+        page=page,
+        page_size=page_size,
+    )
+    return make_list_response(
+        rows,
+        page=page,
+        page_size=page_size,
+        total=total,
     )
 
 
