@@ -45,15 +45,10 @@ import {
   rejectTopupRequest,
 } from '../src/services/accountsApi.js';
 import {
-  getIdleTimeAnalytics,
-  getInactiveCustomersAnalytics,
-  getPeakHoursAnalytics,
+  getFinancialSummary,
+  getRevenueDetails,
+  getRevenueReport,
 } from '../src/services/analyticsApi.js';
-import {
-  IDLE_TIME_FIXTURE,
-  INACTIVE_CUSTOMERS_FIXTURE,
-  PEAK_HOURS_FIXTURE,
-} from '../src/fixtures/analyticsFixtures.js';
 
 test('formatVnd formats money strings accurately without float rounding loss', () => {
   assert.equal(formatVnd('10000.00'), '10.000đ');
@@ -160,63 +155,38 @@ test('getApiErrorMessage and buildQuery handle backend error codes and query par
   assert.equal(qs, '?status=ACTIVE&has_space=true&page=2');
 });
 
-test('extended analytics fixtures and service adapters respect contract invariants', async () => {
-  // Peak hours: 24 hours per station, included_trip_count matches sum, <= filtered_trip_count
-  const cellSum = PEAK_HOURS_FIXTURE.items.reduce((acc, item) => acc + item.rental_count, 0);
-  assert.equal(PEAK_HOURS_FIXTURE.included_trip_count, cellSum);
-  assert.ok(PEAK_HOURS_FIXTURE.included_trip_count <= PEAK_HOURS_FIXTURE.filtered_trip_count);
+test('real analyticsApi endpoints build accurate queries for revenue, financial-summary, and revenue-details', async () => {
+  const originalFetch = globalThis.fetch;
+  const requestedUrls = [];
+  applyGrant({ access_token: 'mgr-token', session_id: 'mgr-session', user: { id: '2', role: 'MANAGER' } }, false);
 
-  const byStation = new Map();
-  for (const item of PEAK_HOURS_FIXTURE.items) {
-    if (!byStation.has(item.station_id)) byStation.set(item.station_id, new Set());
-    byStation.get(item.station_id).add(item.hour);
-  }
-  assert.ok(byStation.size <= 20);
-  for (const hoursSet of byStation.values()) {
-    assert.equal(hoursSet.size, 24);
-  }
+  globalThis.fetch = async (url) => {
+    requestedUrls.push(String(url));
+    return new Response(JSON.stringify({ data: { items: [] }, meta: null }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
 
-  // Idle time sorted descending + coverage constant
-  assert.equal(IDLE_TIME_FIXTURE.coverage, 'OBSERVED_RETURN_PICKUP_PAIRS');
-  for (let i = 1; i < IDLE_TIME_FIXTURE.items.length; i += 1) {
-    assert.ok(
-      IDLE_TIME_FIXTURE.items[i - 1].average_idle_minutes >=
-        IDLE_TIME_FIXTURE.items[i].average_idle_minutes
+  try {
+    await getRevenueReport({ from_date: '2026-11-01', to_date: '2026-11-30' });
+    await getFinancialSummary({ from_date: '2026-11-01', to_date: '2026-11-30' });
+    await getRevenueDetails({ from_date: '2026-11-01', to_date: '2026-11-30', page: 2, page_size: 50 });
+
+    assert.match(requestedUrls[0], /\/analytics\/revenue\?from_date=2026-11-01&to_date=2026-11-30$/);
+    assert.match(
+      requestedUrls[1],
+      /\/analytics\/financial-summary\?from_date=2026-11-01&to_date=2026-11-30$/
     );
+    assert.match(
+      requestedUrls[2],
+      /\/analytics\/revenue-details\?from_date=2026-11-01&to_date=2026-11-30&page=2&page_size=50$/
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    clearSession(false);
+    resetPlatformApi();
   }
-
-  // Inactive customers sorted balance DESC, user_id ASC with positive balance
-  const inactiveItems = INACTIVE_CUSTOMERS_FIXTURE.items;
-  for (let i = 0; i < inactiveItems.length; i += 1) {
-    assert.ok(Number(inactiveItems[i].balance) > 0);
-    if (i > 0) {
-      const prevBal = Number(inactiveItems[i - 1].balance);
-      const curBal = Number(inactiveItems[i].balance);
-      assert.ok(
-        prevBal > curBal ||
-          (prevBal === curBal && Number(inactiveItems[i - 1].user_id) < Number(inactiveItems[i].user_id))
-      );
-    }
-  }
-
-  // Date range validation throws 400 matching backend
-  await assert.rejects(
-    () => getPeakHoursAnalytics({ from_date: '2026-11-10', to_date: '2026-11-01' }),
-    (err) => err.status === 400 && err.code === 'INVALID_DATE_RANGE'
-  );
-  await assert.rejects(
-    () => getIdleTimeAnalytics({ from_date: '2026-11-01' }),
-    (err) => err.status === 400 && err.code === 'DATE_RANGE_REQUIRED'
-  );
-
-  // Inactive customers accepts days in 14/30/60/90 and rejects invalid days
-  const res30 = await getInactiveCustomersAnalytics({ days: 30, page: 1, page_size: 2 });
-  assert.equal(res30.data.items.length, 2);
-  assert.equal(res30.meta.total, inactiveItems.length);
-  await assert.rejects(
-    () => getInactiveCustomersAnalytics({ days: 7 }),
-    (err) => err.status === 422 && err.code === 'VALIDATION_ERROR'
-  );
 });
 
 test('apiClient reads synchronously configured Bearer token immediately without waiting for effects', async () => {
@@ -258,10 +228,17 @@ test('apiRequest propagates AbortError without wrapping and listActiveEmployees 
       throw abortErr;
     }
     const role = String(url).includes('role=STAFF') ? 'STAFF' : 'MANAGER';
-    return new Response(
-      JSON.stringify({ data: [{ id: role === 'STAFF' ? '1' : '2', role, name: role }], meta: null }),
-      { status: 200, headers: { 'content-type': 'application/json' } }
-    );
+    const items =
+      role === 'STAFF'
+        ? [
+            { id: '1', role: 'STAFF', name: 'Staff 1' },
+            { id: '2', role: 'STAFF', name: 'Promoted Mid-Flight' },
+          ]
+        : [{ id: '2', role: 'MANAGER', name: 'Manager 2' }];
+    return new Response(JSON.stringify({ data: items, meta: null }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
   };
 
   try {

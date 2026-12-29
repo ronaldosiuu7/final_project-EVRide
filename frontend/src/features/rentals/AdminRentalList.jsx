@@ -10,7 +10,7 @@ import {
 } from '../../components/ui';
 import useApiQuery from '../../hooks/useApiQuery';
 import useDebouncedValue from '../../hooks/useDebouncedValue';
-import { listUsers } from '../../services/accountsApi';
+import useUserLookupMap from '../../hooks/useUserLookupMap';
 import { listAdminStations } from '../../services/fleetApi';
 import { listRentals } from '../../services/rentalsApi';
 import { buildIdMap, getStationDisplayName, getUserDisplay } from '../../utils/entityDisplay';
@@ -40,13 +40,8 @@ export default function AdminRentalList() {
     ({ signal }) => listAdminStations({ page: 1, page_size: 100 }, { signal }),
     []
   );
-  const usersQuery = useApiQuery(
-    ({ signal }) => listUsers({ page: 1, page_size: 100 }, { signal }),
-    []
-  );
   const stations = stationsQuery.data || [];
   const stationMap = buildIdMap(stations);
-  const userMap = buildIdMap(usersQuery.data || []);
 
   const rentalsQuery = useApiQuery(
     ({ signal }) =>
@@ -78,6 +73,9 @@ export default function AdminRentalList() {
       pageSize,
     ]
   );
+
+  const referencedCustomerIds = (rentalsQuery.data || []).map((r) => r?.customer_id);
+  const { userMap } = useUserLookupMap(referencedCustomerIds);
 
   const resetFilters = () => {
     setStatus('');

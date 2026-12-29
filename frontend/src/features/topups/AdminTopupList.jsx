@@ -10,10 +10,10 @@ import {
 } from '../../components/ui';
 import useApiQuery from '../../hooks/useApiQuery';
 import useDebouncedValue from '../../hooks/useDebouncedValue';
+import useUserLookupMap from '../../hooks/useUserLookupMap';
 import {
   listActiveEmployees,
   listTopupRequests,
-  listUsers,
 } from '../../services/accountsApi';
 import { buildIdMap, getUserDisplay } from '../../utils/entityDisplay';
 import { formatDateTimeVN, formatVnd } from '../../utils/format';
@@ -56,13 +56,10 @@ export default function AdminTopupList() {
     { enabled: !invalidCustomerFilter }
   );
 
-  const usersLookupQuery = useApiQuery(
-    ({ signal }) => listUsers({ role: 'CUSTOMER', page: 1, page_size: 100 }, { signal }),
-    []
-  );
+  const referencedCustomerIds = (topupsQuery.data || []).map((r) => r?.requested_by);
+  const { userMap } = useUserLookupMap(referencedCustomerIds, { role: 'CUSTOMER' });
   const employeesQuery = useApiQuery(({ signal }) => listActiveEmployees({ signal }), []);
 
-  const userMap = buildIdMap(usersLookupQuery.data || []);
   const employeeMap = buildIdMap(employeesQuery.data || []);
 
   const resetFilters = () => {

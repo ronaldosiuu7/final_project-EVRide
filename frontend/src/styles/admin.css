@@ -1792,6 +1792,26 @@
   .admin-container .admin-header-title { gap: 6px; }
 }
 
+.admin-container .card-subtle {
+  background-color: var(--bg-subtle);
+}
+
+.admin-container .quick-lookup-input {
+  padding: 7px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-main);
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.admin-container .quick-lookup-input:focus {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+  border-color: var(--brand);
+}
+
 @media (max-width: 768px) {
   .admin-container .admin-content {
     padding: 18px 14px;
@@ -1832,6 +1852,15 @@
   .admin-container .filter-fields .form-field select { width: 100%; min-width: 0; }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .admin-container *,
+  .admin-container *::before,
+  .admin-container *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
 /* ==========================================================================
    EVRide Admin UX Overhaul (FE-only): Sidebar, Buttons, Filters, DatePicker,
    Detail Grids, Vehicle Thumbnails/Picker, Overflow Action Menus
