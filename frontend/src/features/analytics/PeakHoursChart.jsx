@@ -15,38 +15,28 @@ export default function PeakHoursChart({ items = [] }) {
       </div>
 
       <div className="stacked-chart-scroll">
-        <div
-          className="stacked-bars-row"
-          style={{ gap: '8px', minHeight: '210px', padding: '20px 8px 8px' }}
-        >
+        <div className="stacked-bars-row is-compact">
           {items.map((row) => {
             const hourLabel = String(row.hour).padStart(2, '0');
             const count = Number(row.rental_count || 0);
             const heightPct = maxCount > 0 ? Math.max(count > 0 ? 4 : 0, (count / maxCount) * 100) : 0;
+            const isActive = hovered?.hourLabel === hourLabel;
             return (
-              <div
-                key={row.hour}
-                className="stacked-bar-col"
-                style={{ minWidth: '30px', flex: '1 0 30px' }}
-              >
+              <div key={row.hour} className="stacked-bar-col is-compact">
                 <div className="stacked-bar-total">{count}</div>
-                <div
-                  className="stacked-bar-stack"
-                  style={{ width: '24px', height: '150px' }}
-                  aria-label={`Khung ${hourLabel}:00`}
-                >
+                <div className="stacked-bar-stack is-compact" aria-label={`Khung ${hourLabel}:00`}>
                   <div
                     tabIndex={0}
                     role="button"
+                    aria-pressed={isActive}
                     aria-label={`Khung ${hourLabel}:00–${hourLabel}:59 có ${count} lượt thuê`}
-                    className="stacked-segment"
-                    style={{
-                      height: `${Math.min(100, heightPct)}%`,
-                      backgroundColor: count > 0 ? '#059669' : 'transparent',
-                    }}
+                    className={`stacked-segment is-single ${count > 0 ? 'has-value' : 'is-empty'}${isActive ? ' is-active' : ''}`}
+                    style={{ height: `${Math.min(100, heightPct)}%` }}
                     onMouseEnter={() => setHovered({ hourLabel, count })}
                     onFocus={() => setHovered({ hourLabel, count })}
+                    onClick={() => setHovered({ hourLabel, count })}
                     onMouseLeave={() => setHovered(null)}
+                    onBlur={() => setHovered(null)}
                   />
                 </div>
                 <div className="stacked-bar-label">{hourLabel}h</div>
@@ -56,11 +46,15 @@ export default function PeakHoursChart({ items = [] }) {
         </div>
       </div>
 
-      {hovered && (
-        <div className="chart-tooltip" role="status">
-          Khung giờ <strong>{hovered.hourLabel}:00 – {hovered.hourLabel}:59</strong>: <strong>{hovered.count}</strong> lượt bắt đầu thuê
-        </div>
-      )}
+      <div className={`chart-tooltip${hovered ? '' : ' is-idle'}`} role="status" aria-live="polite">
+        {hovered ? (
+          <>
+            Khung giờ <strong>{hovered.hourLabel}:00 – {hovered.hourLabel}:59</strong>: <strong>{hovered.count}</strong> lượt bắt đầu thuê
+          </>
+        ) : (
+          'Di chuột hoặc nhấn Tab vào cột để xem chi tiết từng khung giờ.'
+        )}
+      </div>
     </div>
   );
 }

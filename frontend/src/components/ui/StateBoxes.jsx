@@ -33,6 +33,67 @@ export function LoadingState({ message = 'Đang tải dữ liệu...' }) {
   );
 }
 
+export function TableSkeleton({
+  columns = 5,
+  rows = 5,
+  message = 'Đang tải dữ liệu...',
+}) {
+  const colCount = Math.max(2, Math.min(8, Number(columns) || 5));
+  const rowCount = Math.max(2, Math.min(10, Number(rows) || 5));
+  const widths = ['w-70', 'w-55', 'w-85', 'w-40', 'w-65'];
+
+  return (
+    <div className="data-table-wrapper table-skeleton" role="status" aria-live="polite" aria-busy="true">
+      <span className="sr-only">{message}</span>
+      <table className="data-table" aria-hidden="true">
+        <thead>
+          <tr>
+            {Array.from({ length: colCount }).map((_, colIdx) => (
+              <th key={colIdx} scope="col">
+                <span className="skeleton-line skeleton-head w-60" />
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {Array.from({ length: rowCount }).map((_, rowIdx) => (
+            <tr key={rowIdx}>
+              {Array.from({ length: colCount }).map((__, colIdx) => (
+                <td key={colIdx}>
+                  <span className={`skeleton-line ${widths[(rowIdx + colIdx) % widths.length]}`} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function StatGridSkeleton({
+  count = 6,
+  message = 'Đang tải số liệu...',
+}) {
+  const cardCount = Math.max(2, Math.min(8, Number(count) || 6));
+
+  return (
+    <div className="stats-grid kpi-skeleton-grid" role="status" aria-live="polite" aria-busy="true">
+      <span className="sr-only">{message}</span>
+      {Array.from({ length: cardCount }).map((_, idx) => (
+        <div key={idx} className="stat-card kpi-card skeleton-card" aria-hidden="true">
+          <div className="kpi-card-head">
+            <span className="skeleton-line w-55" />
+            <span className="skeleton-circle" />
+          </div>
+          <span className="skeleton-line skeleton-value w-40" />
+          <span className="skeleton-line skeleton-meta w-85" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function EmptyState({ title = 'Chưa có dữ liệu', hint, action }) {
   return (
     <div className="state-box state-empty">

@@ -2,7 +2,7 @@
 export { default as Button } from './Button';
 export { TextField, SelectField, TextareaField } from './FormField';
 export { default as StatusBadge } from './StatusBadge';
-export { LoadingState, EmptyState, ErrorState } from './StateBoxes';
+export { LoadingState, EmptyState, ErrorState, TableSkeleton, StatGridSkeleton } from './StateBoxes';
 export { default as Pagination } from './Pagination';
 export { default as FilterBar } from './FilterBar';
 export { default as DateRangeFilter } from './DateRangeFilter';

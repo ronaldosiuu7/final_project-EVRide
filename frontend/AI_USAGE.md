@@ -21,3 +21,10 @@
   - Hỗ trợ gia cố bảo mật frontend theo checklist pentest (`ErrorBoundary`, tắt source map production, chặn path traversal, kiểm tra magic bytes ảnh tải lên/tải xuống, che mặc định số CCCD, cấu hình `Referrer-Policy` & HTTP header `X-Content-Type-Options: nosniff`, che chi tiết lỗi `5xx`).
   - Hỗ trợ viết unit/contract tests (`tests/operations.test.mjs`) và tài liệu hướng dẫn tích hợp/triển khai/kiểm thử trong `frontend/README.md`.
 - **Kiểm tra lại bởi người thực hiện:** Đã đối chiếu trực tiếp từng endpoint và Pydantic schema trong `backend/app/api/v1/` và `backend/app/schemas/`, kiểm tra bằng `npm.cmd test` và `npm.cmd run build`.
+
+## 31/12/2026 – Nâng cấp giao diện vận hành #16 theo `ui-ux-pro-max-skill`
+
+- **Công cụ sử dụng:** `nextlevelbuilder/ui-ux-pro-max-skill` (`search.py` chạy cục bộ ngoài repo) kết hợp trợ lý lập trình AI.
+- **Phạm vi:** Token hóa Dark/Light mode và dọn trùng lặp trong `frontend/src/styles/admin.css`; bổ sung `TableSkeleton` và `StatGridSkeleton` (`StateBoxes.jsx`, `DataTable.jsx`, `AdminDashboard.jsx`, `OperationalAnalyticsPage.jsx`); chuyển biểu đồ `PeakHoursChart.jsx` và `RevenueStackedChart.jsx` sang token màu kèm gridlines và trạng thái bàn phím `aria-pressed`; thêm thanh tỷ lệ lấp đầy trạm (`tabular-nums`) và thay ký tự sao `★` trong `RentalDetailPage.jsx` bằng SVG `<Icon name="star" />`.
+- **Tài liệu quy chuẩn:** `frontend/docs/admin-ui-ux-pro-max.md`.
+- **Kiểm chứng:** `npm.cmd test`, `npm.cmd run test:node`, `npm.cmd run lint`, `npm.cmd run build`.
