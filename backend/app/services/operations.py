@@ -708,3 +708,165 @@ def create_review(db, rental, body):
 
     review = db.get(RentalReview, review_id)
     return serialize_resource(review, is_staff=False)
+
+def list_tickets(
+    db,
+    actor,
+    *,
+    status=None,
+    rental_id=None,
+    assigned_to=None,
+    page: int = 1,
+    page_size: int = 20,
+):
+    query = select(SupportTicket).join(
+        Rental, Rental.id == SupportTicket.rental_id
+    )
+
+    if actor.role not in STAFF_ROLES:
+        query = query.where(
+            Rental.customer_id == actor.id,
+            SupportTicket.check_cycle.is_(None),
+        )
+
+    if status:
+        query = query.where(SupportTicket.status == status)
+
+    if rental_id is not None:
+        query = query.where(SupportTicket.rental_id == rental_id)
+
+    if assigned_to is not None:
+        if actor.role not in STAFF_ROLES:
+            raise ServiceError(403, "FORBIDDEN", "Không đủ quyền lọc nhân viên.")
+        query = query.where(SupportTicket.assigned_to == assigned_to)
+
+    return list_page(
+        db,
+        query.order_by(SupportTicket.id.desc()),
+        page,
+        page_size,
+        is_staff=actor.role in STAFF_ROLES,
+    )
+
+
+def get_ticket(db, ticket_id, actor):
+    ticket = ticket_access(db, ticket_id, actor)
+    return serialize_resource(ticket, is_staff=actor.role in STAFF_ROLES)
+
+
+def list_ticket_attachments(
+    db,
+    actor,
+    ticket_id,
+    *,
+    page: int = 1,
+    page_size: int = 20,
+):
+    ticket_access(db, ticket_id, actor)
+
+    query = (
+        select(FileAttachment)
+        .where(FileAttachment.support_ticket_id == ticket_id)
+        .order_by(FileAttachment.id)
+    )
+
+    return list_page(
+        db,
+        query,
+        page,
+        page_size,
+        is_staff=actor.role in STAFF_ROLES,
+    )
+
+
+def list_maintenance_orders(
+    db,
+    *,
+    vehicle_id=None,
+    incident_id=None,
+    status=None,
+    assigned_to=None,
+    page: int = 1,
+    page_size: int = 20,
+):
+    query = select(MaintenanceOrder)
+
+    if vehicle_id is not None:
+        query = query.where(MaintenanceOrder.vehicle_id == vehicle_id)
+
+    if incident_id is not None:
+        query = query.where(MaintenanceOrder.incident_id == incident_id)
+
+    if status:
+        query = query.where(MaintenanceOrder.status == status)
+
+    if assigned_to is not None:
+        query = query.where(MaintenanceOrder.assigned_to == assigned_to)
+
+    return list_page(
+        db,
+        query.order_by(MaintenanceOrder.id.desc()),
+        page,
+        page_size,
+        is_staff=True,
+    )
+
+
+def get_maintenance_order(db, order_id):
+    order = load(db, MaintenanceOrder, order_id)
+    return serialize_resource(order, is_staff=True)
+
+
+def get_latest_gps(db, rental_id, actor):
+    rental = rental_access(db, rental_id, actor)
+    return latest_gps(db, rental)
+
+
+def list_gps_history(
+    db,
+    rental_id,
+    actor,
+    *,
+    from_time=None,
+    to_time=None,
+    page: int = 1,
+    page_size: int = 20,
+):
+    rental_access(db, rental_id, actor)
+
+    if (
+        from_time is not None
+        and to_time is not None
+        and from_time > to_time
+    ):
+        raise ServiceError(422, "INVALID_TIME_RANGE", "Khoảng thời gian không hợp lệ.")
+
+    query = select(GPSPoint).where(GPSPoint.rental_id == rental_id)
+
+    if from_time is not None:
+        query = query.where(GPSPoint.recorded_at >= from_time)
+
+    if to_time is not None:
+        query = query.where(GPSPoint.recorded_at <= to_time)
+
+    return list_page(
+        db,
+        query.order_by(GPSPoint.recorded_at, GPSPoint.id),
+        page,
+        page_size,
+        is_staff=actor.role in STAFF_ROLES,
+    )
+
+
+def get_rental_review(db, rental_id, actor):
+    rental_access(db, rental_id, actor)
+
+    review = db.scalar(
+        select(RentalReview)
+        .where(RentalReview.rental_id == rental_id)
+    )
+
+    if review is None:
+        return None
+
+    return serialize_resource(review, is_staff=actor.role in STAFF_ROLES)

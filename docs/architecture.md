@@ -13,12 +13,12 @@ Middleware Bảo mật & Kiểm soát đầu vào (core/middleware.py, core/vali
         v
 API (FastAPI — backend/app/api/v1/) <---> Redis (Bloom Filter & Atomic Rate Limiter + RAM Fallback)
         |
-        | Router -> Service -> SQLAlchemy Session
+        | Router -> Service -> Unit of Work (uow.py) -> SQLAlchemy Session
         v
 PostgreSQL 16 (backend/app/models.py, Alembic migrations)
 ```
 
-Mã nguồn backend hiện tổ chức tại `backend/app/api/v1/` (routers, không import chéo nhau ngoài `router.py`), `backend/app/api/helpers.py` (helper HTTP/idempotency dùng chung), `backend/app/schemas/`, `backend/app/services/`, `backend/app/core/` (dependencies `DB`/`Actor`/`Staff`/`Customer`/`Manager`/`IdempotencyKey`, middleware bảo mật, auth, rate limit, validation), `backend/app/models.py` và `backend/app/database.py`. Chính sách nghiệp vụ đối chiếu tại [v1-decisions.md](v1-decisions.md) và [api-contract.md](api-contract.md).
+Mã nguồn backend hiện tổ chức tại `backend/app/api/v1/` (routers, không import chéo nhau ngoài `router.py`), `backend/app/api/helpers.py` (lớp bọc HTTP mỏng `write_response`), `backend/app/schemas/`, `backend/app/services/` (bao gồm điều phối ghi tài chính sự cố trong `incident_finance.py`), `backend/app/core/` (dependencies `DB`/`Actor`/`Staff`/`Customer`/`Manager`/`IdempotencyKey`, middleware bảo mật, auth, rate limit, validation), `backend/app/models.py` và `backend/app/database.py`. Chính sách nghiệp vụ đối chiếu tại [v1-decisions.md](v1-decisions.md) và [api-contract.md](api-contract.md).
 
 ## 1. Bất biến giao dịch và thứ tự khóa toàn cục (Global Lock Order)
 
@@ -87,3 +87,13 @@ Backend hiện duy trì 4 tác vụ CLI chạy từ thư mục `backend/`:
 - **AuditLog đầy đủ (`app/core/audit.py`, `app/models.py`):**
   - Cột `AuditLog.request_id` được tự động điền từ `current_request_id()` qua SQLAlchemy event `before_insert` khi còn `None` (giá trị gán tay được ưu tiên; ngoài ngữ cảnh HTTP/CLI là `NULL`; nếu dùng Core bulk `insert(AuditLog)` phải tự truyền).
   - Các sự kiện bảo mật được ghi đầy đủ: `AUTH_LOGIN_SUCCESS`, `AUTH_LOGIN_FAILED` (ghi trên session độc lập, `actor_id = NULL`, chỉ lưu `email_hash` SHA-256 24 ký tự), `AUTH_LOGIN_LOCKED`, `AUTH_REFRESH_REUSE`, `AUTH_LOGOUT`, `AUTH_REGISTER`, `AUTH_PASSWORD_CHANGED`, `USER_STAFF_CREATED`, `USER_UPDATED`, `DOCUMENT_SENSITIVE_VIEWED`, `DOCUMENT_VERIFIED`, `DOCUMENT_REJECTED` (không lưu `document_number`) và `FILE_DOWNLOADED_BY_STAFF`.
+
+## 7. Ranh giới Router → Service → UoW
+
+- **Quy tắc tầng API (`backend/app/api/v1/`):** Router chỉ thực hiện 4 việc: parse/validate input theo schema, áp dependency xác thực/phân quyền (`get_current_user`, `require_role`), gọi một hàm nghiệp vụ ở tầng `services/` (hoặc `core/auth_sessions.py`), và dựng HTTP response (`make_response`, `make_list_response`, `FileResponse`). Router không tự viết truy vấn `select`, khóa `with_for_update`, hay gọi `db.add`/`db.commit`/`db.rollback`.
+- **Quy tắc tầng Service (`backend/app/services/`):** Sở hữu toàn bộ truy vấn, kiểm tra quyền sở hữu tài nguyên (IDOR), thứ tự khóa dòng, ranh giới transaction và ghi `AuditLog`. Service không import trực tiếp `fastapi` hoặc `starlette` (phụ thuộc gián tiếp duy nhất qua `ServiceError`). Với endpoint `async` cần chạy thao tác đĩa/DB ngoài event loop (ví dụ `POST /api/v1/files/upload`), router gọi `await run_in_threadpool(files_service.persist_upload, ...)` tới hàm đồng bộ của service.
+- **Unit of Work (`backend/app/services/uow.py`):** Điều phối vòng đời transaction ghi dùng chung (`run_write`): tùy chọn `prepare()` theo Global Lock Order → kiểm tra/tạo `idempotency_records` (rollback nhả khóa nếu replay) → `execute()` → `db.flush()` → tính status/serialize/encode response → hoàn tất idempotency → `db.commit()`. UoW rollback lỗi, có retry deadlock có giới hạn và ánh xạ các `IntegrityError` toàn cục hoặc theo thao tác sang `ServiceError 409`. `backend/app/services/incident_finance.py` sở hữu `financial_write`; `backend/app/api/helpers.py` chỉ giữ lớp bọc HTTP mỏng `write_response`.
+- **Điều phối giao dịch thuê xe (`backend/app/services/rentals.py`):** Các hàm `*_tx` dùng helper nội bộ `_run_idempotent_rental_write` trả `WriteResult` để giữ nguyên thứ tự `begin_idempotent_request` trước khóa nội bộ, `run_with_deadlock_retry`, và cơ chế lưu lỗi vào `idempotency_records` khi có `LAZY_EXPIRATION_FLAG` (`finalize_idempotent_error`).
+- **Các module service hiện có (`backend/app/services/`):**
+  - Điều phối & nền tảng: `uow.py`, `idempotency.py`, `tx_retry.py`, `errors.py`, `payment_provider.py`.
+  - Toàn bộ 15 router (`auth.py`, `analytics.py`, `documents.py`, `files.py`, `fleet.py`, `health.py`, `incident_completion.py`, `incident_finance.py`, `incident_recovery.py`, `incidents.py`, `operations.py`, `rental_check_ins.py`, `rentals.py`, `users.py`, `wallets.py`) đã tách sạch 0 thao tác DB/session sau SPEC-05 Đợt A, B và C.

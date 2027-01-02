@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import secrets
+from collections.abc import Callable
 from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, aliased, selectinload
 
 from app.models import (
     AuditLog,
@@ -29,9 +32,30 @@ from app.models import (
     Vehicle,
     Wallet,
 )
+from app.core.responses import make_response
+from app.schemas.rental import (
+    InitiateReturnRequest,
+    OperationalCancelRequest,
+    PickupRequest,
+    RentalCreate,
+    ReturnQuoteRequest,
+    ReturnRequest,
+    handover_out,
+    invoice_out,
+    quote_out,
+    rental_out,
+    transaction_out,
+)
+from app.schemas.wallet import wallet_out
 from app.services import fleet as fleet_service
 from app.services import wallets as wallet_service
 from app.services.errors import ServiceError
+from app.services.idempotency import (
+    begin_idempotent_request,
+    complete_idempotent_request,
+)
+from app.services.tx_retry import run_with_deadlock_retry
+from app.services.uow import WriteResult
 from app.services.promotions import (
     PromotionNotApplicable,
     calculate_promotion_discount,
@@ -1165,4 +1189,669 @@ def get_rental_snapshot(session: Session, rental: Rental) -> RentalPricingSnapsh
         select(RentalPricingSnapshot).where(
             RentalPricingSnapshot.rental_id == rental.id
         )
+    )
+
+RENTAL_STATUSES = {
+    "RESERVED",
+    "IN_RENT",
+    "RETURN_PENDING",
+    "STOLEN",
+    "INCIDENT_PENDING",
+    "CLOSED_INCIDENT",
+    "COMPLETED",
+    "CANCELLED",
+    "EXPIRED",
+}
+TRANSACTION_KINDS = {"PAYMENT", "DEPOSIT", "REFUND", "FEE", "ADJUSTMENT"}
+TRANSACTION_STATUSES = {"PENDING", "SUCCESS", "FAILED"}
+
+
+def _validate_enum_filter(
+    value: str | None,
+    allowed: set[str],
+    field: str,
+) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip().upper()
+    if normalized not in allowed:
+        raise ServiceError(
+            422,
+            "VALIDATION_ERROR",
+            f"Giá trị lọc {field} không hợp lệ.",
+        )
+    return normalized
+
+
+def _rental_or_404(session: Session, rental_id: int, actor: User) -> Rental:
+    rental = session.get(Rental, rental_id)
+    if rental is None or (
+        actor.role == "CUSTOMER" and rental.customer_id != actor.id
+    ):
+        raise ServiceError(404, "NOT_FOUND", "Lượt thuê không tồn tại.")
+    return rental
+
+
+def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    d_lat = math.radians(lat2 - lat1)
+    d_lon = math.radians(lon2 - lon1)
+    h = (
+        math.sin(d_lat / 2) ** 2
+        + math.cos(math.radians(lat1))
+        * math.cos(math.radians(lat2))
+        * math.sin(d_lon / 2) ** 2
+    )
+    return 6371.0 * 2.0 * math.atan2(math.sqrt(h), math.sqrt(1.0 - h))
+
+
+def get_customer_rental_summary(
+    session: Session,
+    actor: User,
+    *,
+    created_from: datetime | None = None,
+    created_to: datetime | None = None,
+) -> dict[str, Any]:
+    """Tổng hợp số liệu chuyến thuê đã hoàn tất của chính khách hàng."""
+    if (
+        created_from is not None
+        and created_to is not None
+        and created_from > created_to
+    ):
+        raise ServiceError(
+            400,
+            "INVALID_DATE_RANGE",
+            "Khoảng thời gian không hợp lệ.",
+        )
+
+    pickup_station = aliased(Station)
+    return_station = aliased(Station)
+    predicates = [
+        Rental.customer_id == actor.id,
+        Rental.status == "COMPLETED",
+    ]
+    if created_from is not None:
+        predicates.append(Rental.created_at >= created_from)
+    if created_to is not None:
+        predicates.append(Rental.created_at <= created_to)
+
+    rows = session.execute(
+        select(
+            Rental.total_price,
+            Rental.actual_start_time,
+            Rental.actual_end_time,
+            Rental.actual_return_station_id,
+            pickup_station.latitude.label("pickup_lat"),
+            pickup_station.longitude.label("pickup_lng"),
+            return_station.latitude.label("return_lat"),
+            return_station.longitude.label("return_lng"),
+        )
+        .join(pickup_station, pickup_station.id == Rental.pickup_station_id)
+        .outerjoin(return_station, return_station.id == Rental.actual_return_station_id)
+        .where(*predicates)
+    ).all()
+
+    total_spent = Decimal("0.00")
+    total_duration_seconds = 0
+    total_distance_km = 0.0
+
+    for row in rows:
+        if row.total_price is not None:
+            total_spent += Decimal(row.total_price)
+        if row.actual_start_time is not None and row.actual_end_time is not None:
+            elapsed = int((row.actual_end_time - row.actual_start_time).total_seconds())
+            if elapsed > 0:
+                total_duration_seconds += elapsed
+        if (
+            row.actual_return_station_id is not None
+            and row.pickup_lat is not None
+            and row.pickup_lng is not None
+            and row.return_lat is not None
+            and row.return_lng is not None
+        ):
+            total_distance_km += _haversine_km(
+                float(row.pickup_lat),
+                float(row.pickup_lng),
+                float(row.return_lat),
+                float(row.return_lng),
+            )
+
+    return {
+        "completed_count": len(rows),
+        "total_spent": format(total_spent.quantize(Decimal("0.01")), ".2f"),
+        "total_duration_seconds": total_duration_seconds,
+        "total_distance_km": round(total_distance_km, 1),
+        "distance_is_estimate": True,
+    }
+
+
+def list_rentals(
+    session: Session,
+    actor: User,
+    *,
+    status: str | None = None,
+    vehicle_id: int | None = None,
+    pickup_station_id: int | None = None,
+    created_from: datetime | None = None,
+    created_to: datetime | None = None,
+    customer_id: int | None = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[dict], int]:
+    normalized_status = _validate_enum_filter(status, RENTAL_STATUSES, "status")
+    if (
+        created_from is not None
+        and created_to is not None
+        and created_from > created_to
+    ):
+        raise ServiceError(
+            400,
+            "INVALID_DATE_RANGE",
+            "Khoảng thời gian không hợp lệ.",
+        )
+    now = datetime.now(timezone.utc)
+    predicates = []
+    if actor.role == "CUSTOMER":
+        predicates.append(Rental.customer_id == actor.id)
+    elif customer_id is not None:
+        predicates.append(Rental.customer_id == customer_id)
+    if normalized_status == "RESERVED":
+        predicates.append(Rental.status == "RESERVED")
+        predicates.append(Rental.expires_at > now)
+    elif normalized_status == "EXPIRED":
+        predicates.append(
+            or_(
+                Rental.status == "EXPIRED",
+                and_(Rental.status == "RESERVED", Rental.expires_at <= now),
+            )
+        )
+    elif normalized_status:
+        predicates.append(Rental.status == normalized_status)
+    if vehicle_id is not None:
+        predicates.append(Rental.vehicle_id == vehicle_id)
+    if pickup_station_id is not None:
+        predicates.append(Rental.pickup_station_id == pickup_station_id)
+    if created_from is not None:
+        predicates.append(Rental.created_at >= created_from)
+    if created_to is not None:
+        predicates.append(Rental.created_at <= created_to)
+    count_query = select(func.count()).select_from(Rental).where(*predicates)
+    rentals = session.scalars(
+        select(Rental)
+        .options(selectinload(Rental.pricing_snapshot))
+        .where(*predicates)
+        .order_by(Rental.created_at.desc(), Rental.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    total = session.scalar(count_query) or 0
+    data = [
+        rental_out(rental, rental.pricing_snapshot, now=now)
+        for rental in rentals
+    ]
+    for row in data:
+        if row["status"] == "RESERVED" and row["expires_at"] <= now:
+            row["status"] = "EXPIRED"
+            row["remaining_hold_seconds"] = 0
+    return data, total
+
+
+def get_rental_detail(session: Session, rental_id: int, actor: User) -> dict:
+    rental = _rental_or_404(session, rental_id, actor)
+    now = datetime.now(timezone.utc)
+    data = rental_out(rental, get_rental_snapshot(session, rental), now=now)
+    if data["status"] == "RESERVED" and rental.expires_at <= now:
+        data["status"] = "EXPIRED"
+        data["remaining_hold_seconds"] = 0
+    return data
+
+
+def request_return_quote(
+    session: Session,
+    actor: User,
+    rental_id: int,
+    body: ReturnQuoteRequest,
+) -> dict:
+    if actor.role not in ("CUSTOMER", "STAFF", "MANAGER"):
+        raise ServiceError(403, "FORBIDDEN", "Không đủ quyền.")
+    try:
+        quote, token = create_return_quote(
+            session,
+            rental_id=rental_id,
+            return_station_id=body.return_station_id,
+            promotion_code=body.promotion_code,
+            actor_id=actor.id,
+            is_owner=actor.role == "CUSTOMER",
+        )
+        session.commit()
+        session.refresh(quote)
+        return quote_out(quote, token)
+    except Exception:
+        session.rollback()
+        raise
+
+
+def list_rental_handovers(
+    session: Session,
+    rental_id: int,
+    actor: User,
+    *,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[dict], int]:
+    _rental_or_404(session, rental_id, actor)
+    query = select(Handover).where(Handover.rental_id == rental_id)
+    total = (
+        session.scalar(
+            select(func.count())
+            .select_from(Handover)
+            .where(Handover.rental_id == rental_id)
+        )
+        or 0
+    )
+    rows = session.scalars(
+        query.order_by(Handover.time, Handover.id)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    return [handover_out(row) for row in rows], total
+
+
+def get_rental_invoice(session: Session, rental_id: int, actor: User) -> dict:
+    _rental_or_404(session, rental_id, actor)
+    invoice = session.scalar(select(Invoice).where(Invoice.rental_id == rental_id))
+    if invoice is None:
+        raise ServiceError(404, "NOT_FOUND", "Hóa đơn chưa được phát hành.")
+    return invoice_out(invoice)
+
+
+def list_rental_transactions(
+    session: Session,
+    rental_id: int,
+    actor: User,
+    *,
+    kind: str | None = None,
+    status: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> tuple[list[dict], int]:
+    _rental_or_404(session, rental_id, actor)
+    normalized_kind = _validate_enum_filter(kind, TRANSACTION_KINDS, "kind")
+    normalized_status = _validate_enum_filter(status, TRANSACTION_STATUSES, "status")
+    predicates = [Transaction.rental_id == rental_id]
+    if normalized_kind:
+        predicates.append(Transaction.kind == normalized_kind)
+    if normalized_status:
+        predicates.append(Transaction.status == normalized_status)
+    total = (
+        session.scalar(
+            select(func.count()).select_from(Transaction).where(*predicates)
+        )
+        or 0
+    )
+    rows = session.scalars(
+        select(Transaction)
+        .where(*predicates)
+        .order_by(Transaction.created_at.desc(), Transaction.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    return [transaction_out(row) for row in rows], total
+
+def _identity(value: Any) -> Any:
+    return value
+
+
+def _commit_idempotent_write(
+    session: Session,
+    record,
+    body: dict,
+    status_code: int,
+    *,
+    encode: Callable[[Any], Any],
+) -> WriteResult:
+    session.info.pop(LAZY_EXPIRATION_FLAG, None)
+    encoded = encode(body)
+    complete_idempotent_request(
+        record, status_code=status_code, response_body=encoded
+    )
+    session.commit()
+    return WriteResult(status_code=status_code, body=encoded)
+
+
+def finalize_idempotent_error(
+    session: Session,
+    record,
+    error: ServiceError,
+) -> WriteResult:
+    has_expiration = bool(session.info.pop(LAZY_EXPIRATION_FLAG, False))
+    if record is None:
+        session.rollback()
+        raise error
+    body = {
+        "error": {"code": error.code, "message": error.message},
+        "meta": make_response(None)["meta"],
+    }
+    if has_expiration:
+        complete_idempotent_request(
+            record, status_code=error.status_code, response_body=body
+        )
+        session.commit()
+        return WriteResult(status_code=error.status_code, body=body)
+    session.rollback()
+    raise error
+
+
+def _run_idempotent_rental_write(
+    session: Session,
+    *,
+    actor_id: int,
+    method: str,
+    path: str,
+    key: str | None,
+    payload: dict,
+    execute: Callable[[Any], dict],
+    encode: Callable[[Any], Any] = _identity,
+    status_code: int = 200,
+    retry_deadlock: bool = False,
+    commit_lazy_expiration_on_error: bool = False,
+    integrity_conflicts: dict[str, tuple[str, str]] | None = None,
+) -> WriteResult:
+    state: dict[str, Any] = {"record": None}
+
+    def _execute() -> WriteResult:
+        state["record"] = None
+        if commit_lazy_expiration_on_error:
+            session.info.pop(LAZY_EXPIRATION_FLAG, None)
+        record, replay = begin_idempotent_request(
+            session,
+            actor_id=actor_id,
+            method=method,
+            path=path,
+            key=key,
+            payload=payload,
+        )
+        state["record"] = record
+        if replay is not None:
+            session.rollback()
+            return WriteResult(status_code=replay[0], body=replay[1])
+        response_body = make_response(execute(record))
+        return _commit_idempotent_write(
+            session, record, response_body, status_code, encode=encode
+        )
+
+    try:
+        if retry_deadlock:
+            return run_with_deadlock_retry(session, _execute)
+        return _execute()
+    except ServiceError as error:
+        if commit_lazy_expiration_on_error:
+            return finalize_idempotent_error(session, state["record"], error)
+        session.rollback()
+        raise
+    except IntegrityError as error:
+        if commit_lazy_expiration_on_error:
+            session.info.pop(LAZY_EXPIRATION_FLAG, None)
+        session.rollback()
+        if integrity_conflicts:
+            constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", "")
+            if constraint in integrity_conflicts:
+                code, message = integrity_conflicts[constraint]
+                raise ServiceError(409, code, message) from error
+        raise
+
+
+def create_rental_tx(
+    session: Session,
+    actor: User,
+    body: RentalCreate,
+    *,
+    idempotency_key: str | None,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def _run(_record) -> dict:
+        rental = create_rental(
+            session,
+            customer_id=actor.id,
+            vehicle_id=body.vehicle_id,
+            pickup_station_id=body.pickup_station_id,
+        )
+        snapshot = get_rental_snapshot(session, rental)
+        now = datetime.now(timezone.utc)
+        return rental_out(rental, snapshot, now=now)
+
+    return _run_idempotent_rental_write(
+        session,
+        actor_id=actor.id,
+        method="POST",
+        path="/api/v1/rentals",
+        key=idempotency_key,
+        payload=body.model_dump(mode="json"),
+        execute=_run,
+        encode=encode,
+        status_code=201,
+        retry_deadlock=True,
+        commit_lazy_expiration_on_error=True,
+        integrity_conflicts={
+            "uq_active_customer_rental": (
+                "ACTIVE_RENTAL_EXISTS",
+                "Khách đang có lượt thuê chưa giải quyết.",
+            ),
+            "uq_active_vehicle_rental": (
+                "VEHICLE_UNAVAILABLE",
+                "Xe đã có lượt giữ/thuê khác.",
+            ),
+        },
+    )
+
+
+def cancel_rental_tx(
+    session: Session,
+    actor: User,
+    rental_id: int,
+    *,
+    idempotency_key: str | None,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def _run(_record) -> dict:
+        rental = cancel_rental(session, rental_id=rental_id, customer_id=actor.id)
+        now = datetime.now(timezone.utc)
+        return rental_out(rental, get_rental_snapshot(session, rental), now=now)
+
+    return _run_idempotent_rental_write(
+        session,
+        actor_id=actor.id,
+        method="POST",
+        path=f"/api/v1/rentals/{rental_id}/cancel",
+        key=idempotency_key,
+        payload={},
+        execute=_run,
+        encode=encode,
+        status_code=200,
+        retry_deadlock=False,
+        commit_lazy_expiration_on_error=True,
+    )
+
+
+def cancel_operational_tx(
+    session: Session,
+    actor: User,
+    rental_id: int,
+    body: OperationalCancelRequest,
+    *,
+    idempotency_key: str | None,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def _run(_record) -> dict:
+        rental = cancel_operational_rental(
+            session,
+            rental_id=rental_id,
+            reason=body.reason,
+            note=body.note,
+            actor_id=actor.id,
+        )
+        now = datetime.now(timezone.utc)
+        return rental_out(rental, get_rental_snapshot(session, rental), now=now)
+
+    return _run_idempotent_rental_write(
+        session,
+        actor_id=actor.id,
+        method="POST",
+        path=f"/api/v1/rentals/{rental_id}/cancel-operational",
+        key=idempotency_key,
+        payload=body.model_dump(mode="json"),
+        execute=_run,
+        encode=encode,
+        status_code=200,
+        retry_deadlock=False,
+        commit_lazy_expiration_on_error=False,
+    )
+
+
+def pickup_rental_tx(
+    session: Session,
+    actor: User,
+    rental_id: int,
+    body: PickupRequest,
+    *,
+    idempotency_key: str | None,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def _run(record) -> dict:
+        rental, handover, wallet = pickup_rental(
+            session,
+            rental_id=rental_id,
+            station_id=body.station_id,
+            battery_percent=body.battery_percent,
+            note=body.note,
+            staff_id=actor.id,
+            idempotency_record_id=record.id,
+        )
+        now = datetime.now(timezone.utc)
+        return {
+            "rental": rental_out(
+                rental, get_rental_snapshot(session, rental), now=now
+            ),
+            "handover": handover_out(handover),
+            "wallet": wallet_out(wallet),
+        }
+
+    return _run_idempotent_rental_write(
+        session,
+        actor_id=actor.id,
+        method="POST",
+        path=f"/api/v1/rentals/{rental_id}/pickup",
+        key=idempotency_key,
+        payload=body.model_dump(mode="json"),
+        execute=_run,
+        encode=encode,
+        status_code=200,
+        retry_deadlock=True,
+        commit_lazy_expiration_on_error=True,
+        integrity_conflicts={
+            "uq_handovers_rental_kind": (
+                "INVALID_RENTAL_STATE",
+                "Lượt thuê đã được bàn giao trước đó.",
+            ),
+        },
+    )
+
+
+def initiate_return_tx(
+    session: Session,
+    actor: User,
+    rental_id: int,
+    body: InitiateReturnRequest,
+    *,
+    idempotency_key: str | None,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def _run(_record) -> dict:
+        rental, handover = initiate_return(
+            session,
+            rental_id=rental_id,
+            return_station_id=body.return_station_id,
+            battery_percent=body.battery_percent,
+            vehicle_condition=body.vehicle_condition,
+            note=body.note,
+            staff_id=actor.id,
+        )
+        now = datetime.now(timezone.utc)
+        return {
+            "rental": rental_out(
+                rental, get_rental_snapshot(session, rental), now=now
+            ),
+            "handover": handover_out(handover),
+        }
+
+    return _run_idempotent_rental_write(
+        session,
+        actor_id=actor.id,
+        method="POST",
+        path=f"/api/v1/rentals/{rental_id}/initiate-return",
+        key=idempotency_key,
+        payload=body.model_dump(mode="json"),
+        execute=_run,
+        encode=encode,
+        status_code=200,
+        retry_deadlock=True,
+        commit_lazy_expiration_on_error=False,
+        integrity_conflicts={
+            "uq_handovers_rental_kind": (
+                "INVALID_RENTAL_STATE",
+                "Lượt thuê đã được tiếp nhận trả trước đó.",
+            ),
+        },
+    )
+
+
+def settle_return_tx(
+    session: Session,
+    actor: User,
+    rental_id: int,
+    body: ReturnRequest,
+    *,
+    idempotency_key: str | None,
+    encode: Callable[[Any], Any] = _identity,
+) -> WriteResult:
+    def _run(record) -> dict:
+        rental, handover, invoice, transactions, wallet = settle_return(
+            session,
+            rental_id=rental_id,
+            quote_token=body.quote_token,
+            staff_id=actor.id,
+            idempotency_record_id=record.id,
+        )
+        now = datetime.now(timezone.utc)
+        return {
+            "rental": rental_out(
+                rental, get_rental_snapshot(session, rental), now=now
+            ),
+            "handover": handover_out(handover),
+            "invoice": invoice_out(invoice),
+            "transactions": [transaction_out(row) for row in transactions],
+            "wallet": wallet_out(wallet),
+        }
+
+    return _run_idempotent_rental_write(
+        session,
+        actor_id=actor.id,
+        method="POST",
+        path=f"/api/v1/rentals/{rental_id}/return",
+        key=idempotency_key,
+        payload=body.model_dump(mode="json"),
+        execute=_run,
+        encode=encode,
+        status_code=200,
+        retry_deadlock=True,
+        commit_lazy_expiration_on_error=False,
+        integrity_conflicts={
+            "invoices_rental_id_key": (
+                "INVALID_RENTAL_STATE",
+                "Lượt thuê đã được quyết toán trước đó.",
+            ),
+            "uq_wallet_transactions_transaction": (
+                "INVALID_RENTAL_STATE",
+                "Lượt thuê đã được quyết toán trước đó.",
+            ),
+        },
     )

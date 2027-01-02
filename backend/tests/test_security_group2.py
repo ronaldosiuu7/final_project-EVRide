@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.v1 import analytics as analytics_api
-from app.api.v1 import wallets as wallets_api
+from app.services import uow as uow_service, wallets as wallet_service
 from app.core.auth_config import parse_allowed_hosts
 from app.core.dependencies import get_current_user
 from app.database import get_db
@@ -176,14 +176,14 @@ class SecurityHeadersAndCachePolicyTests(unittest.TestCase):
             )
             with (
                 patch.object(
-                    wallets_api, "begin_idempotent_request", return_value=(fake_record, None)
+                    uow_service, "begin_idempotent_request", return_value=(fake_record, None)
                 ),
                 patch.object(
-                    wallets_api,
+                    wallet_service,
                     "claim_promotion",
                     return_value=(fake_claim, fake_promo, True),
                 ),
-                patch.object(wallets_api, "complete_idempotent_request"),
+                patch.object(uow_service, "complete_idempotent_request"),
             ):
                 claim_resp = client.post(
                     "/api/v1/promotions/5/claim",

@@ -330,7 +330,7 @@ class NullByteGuardTests(unittest.TestCase):
             png_bytes = buf.getvalue()
             self.assertIn(b"\x00", png_bytes)
 
-            with patch("app.api.v1.files._write_bytes_to_path"):
+            with patch("app.services.files._write_bytes_to_path"):
                 fake_db.refresh.side_effect = lambda obj: setattr(obj, "id", 123)
                 upload_resp = client.post(
                     "/api/v1/files/upload",

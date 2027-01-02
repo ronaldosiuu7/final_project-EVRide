@@ -161,6 +161,8 @@ REFRESH_GRACE_SECONDS=15
 AUTH_ORIGINS=https://thuexedien.me
 ALLOWED_HOSTS=api.thuexedien.me
 AUTH_COOKIE_SECURE=true
+# Uvicorn trusts forwarded headers only from VM1 (configured in Compose).
+# The app does not parse X-Forwarded-For or use TRUST_PROXY_HEADERS.
 # Redis chạy cùng Docker Compose trên VM2 (mạng nội bộ, không mở port ra ngoài)
 REDIS_URL=redis://:<REDIS_PASSWORD>@redis:6379/0
 # Chỉ bật true nếu chạy 1 worker duy nhất và không triển khai Redis:
