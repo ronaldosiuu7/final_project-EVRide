@@ -21,6 +21,7 @@ import {
 import { buildIdMap, getStationDisplayName, getUserDisplay } from '../../utils/entityDisplay';
 import { formatDateTimeVN, formatDurationSeconds, formatVnd } from '../../utils/format';
 import { isPositiveIdString } from '../../utils/validation';
+import { Icon } from '../../lib/icons.jsx';
 import IncidentIntakeModal from '../incidents/IncidentIntakeModal';
 import TicketCreateModal from '../tickets/TicketCreateModal';
 import RentalGpsPanel from './RentalGpsPanel';
@@ -396,7 +397,23 @@ export default function RentalDetailPage() {
                 <div className="detail-item">
                   <dt>Số sao</dt>
                   <dd>
-                    <strong>{reviewQuery.data.rating} / 5 ★</strong>
+                    <span className="rating-inline">
+                      <strong>{reviewQuery.data.rating} / 5</strong>
+                      <span className="rating-stars" aria-hidden="true">
+                        {[1, 2, 3, 4, 5].map((starIndex) => (
+                          <Icon
+                            key={starIndex}
+                            name="star"
+                            size={15}
+                            className={
+                              starIndex <= Number(reviewQuery.data.rating || 0)
+                                ? 'rating-star-icon is-filled'
+                                : 'rating-star-icon'
+                            }
+                          />
+                        ))}
+                      </span>
+                    </span>
                   </dd>
                 </div>
                 <div className="detail-item">

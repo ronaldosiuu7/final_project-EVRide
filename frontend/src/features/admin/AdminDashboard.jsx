@@ -4,7 +4,7 @@ import {
   DataTable,
   DateRangeFilter,
   ErrorState,
-  LoadingState,
+  StatGridSkeleton,
   StatusBadge,
 } from '../../components/ui';
 import { useSession } from '../../lib/auth.jsx';
@@ -205,7 +205,9 @@ export default function AdminDashboard() {
           />
         </div>
 
-        {summaryQuery.loading && <LoadingState message="Đang tải tổng hợp tài chính..." />}
+        {summaryQuery.loading && (
+          <StatGridSkeleton count={6} message="Đang tải tổng hợp tài chính..." />
+        )}
         {!summaryQuery.loading && summaryQuery.error && (
           <ErrorState error={summaryQuery.error} onRetry={summaryQuery.reload} />
         )}
@@ -299,7 +301,15 @@ export default function AdminDashboard() {
           )}
         </div>
         {vehiclesQuery.loading ? (
-          <LoadingState message="Đang tải thống kê đội xe..." />
+          <div className="fleet-skeleton" role="status" aria-live="polite" aria-busy="true">
+            <span className="sr-only">Đang tải thống kê đội xe...</span>
+            <span className="skeleton-line skeleton-bar" aria-hidden="true" />
+            <div className="fleet-legend" aria-hidden="true">
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <span key={i} className="skeleton-pill" />
+              ))}
+            </div>
+          </div>
         ) : vehiclesQuery.error ? (
           <ErrorState error={vehiclesQuery.error} onRetry={vehiclesQuery.reload} />
         ) : (

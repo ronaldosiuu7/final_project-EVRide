@@ -5,8 +5,9 @@ import {
   DateRangeFilter,
   EmptyState,
   ErrorState,
-  LoadingState,
+  StatGridSkeleton,
   StatusBadge,
+  TableSkeleton,
 } from '../../components/ui';
 import useApiQuery from '../../hooks/useApiQuery';
 import { getOperationsReport } from '../../services/analyticsApi';
@@ -69,7 +70,21 @@ export default function OperationalAnalyticsPage() {
       key: 'occupancy_percent',
       header: 'Tỷ lệ lấp đầy',
       align: 'right',
-      render: (s) => `${s.occupancy_percent}%`,
+      render: (s) => {
+        const pct = Math.max(0, Math.min(100, Number(s.occupancy_percent) || 0));
+        const tone = pct >= 90 ? 'danger' : pct >= 70 ? 'warning' : 'success';
+        return (
+          <div className="occupancy-cell">
+            <span className="occupancy-track" aria-hidden="true">
+              <span
+                className={`occupancy-fill tone-${tone}`}
+                style={{ width: `${pct}%` }}
+              />
+            </span>
+            <span className="occupancy-value">{s.occupancy_percent}%</span>
+          </div>
+        );
+      },
     },
     { key: 'pickups', header: 'Lượt nhận xe', align: 'right' },
     { key: 'returns', header: 'Lượt trả xe', align: 'right' },
@@ -115,7 +130,10 @@ export default function OperationalAnalyticsPage() {
       <DateRangeFilter label="Khoảng ngày phân tích" value={range} onChange={setRange} />
 
       {opsQuery.loading ? (
-        <LoadingState message="Đang tổng hợp dữ liệu vận hành..." />
+        <div className="stack-lg">
+          <StatGridSkeleton count={6} message="Đang tổng hợp dữ liệu vận hành..." />
+          <TableSkeleton columns={5} rows={4} message="Đang tải bảng hiệu suất trạm..." />
+        </div>
       ) : opsQuery.error ? (
         <ErrorState error={opsQuery.error} onRetry={opsQuery.reload} />
       ) : !report ? (
@@ -191,11 +209,11 @@ export default function OperationalAnalyticsPage() {
           <div className="grid-2">
             <div className="card stack-md">
               <h3>2. Phân bổ trạng thái đội xe (hiện tại)</h3>
-              <div className="row-wrap" style={{ gap: '12px' }}>
+              <div className="status-summary-grid">
                 {(current?.vehicles_by_status || []).map((item) => (
-                  <div key={item.status} className="row-wrap" style={{ gap: '6px' }}>
+                  <div key={item.status} className="status-summary-item">
                     <StatusBadge domain="vehicleStatus" value={item.status} />
-                    <strong>{item.count}</strong>
+                    <strong className="status-summary-count">{item.count}</strong>
                   </div>
                 ))}
               </div>

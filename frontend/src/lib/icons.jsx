@@ -54,6 +54,7 @@ const paths = {
   plus: <><path d="M12 5v14" /><path d="M5 12h14" /></>,
   chevronLeft: <path d="m15 18-6-6 6-6" />,
   dollar: <><path d="M12 2v20" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></>,
+  star: <path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z" />,
 };
 
 export function Icon({ name, size = 20, className = '', title, style }) {

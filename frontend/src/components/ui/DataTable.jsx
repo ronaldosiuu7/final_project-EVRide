@@ -1,6 +1,6 @@
 import React from 'react';
 import Pagination from './Pagination';
-import { EmptyState, ErrorState, LoadingState } from './StateBoxes';
+import { EmptyState, ErrorState, TableSkeleton } from './StateBoxes';
 
 /**
  * Bảng dữ liệu dùng chung hỗ trợ loading/empty/error, cuộn ngang trên màn hình 390px và phân trang.
@@ -22,7 +22,7 @@ export default function DataTable({
   onRowClick,
 }) {
   if (loading) {
-    return <LoadingState />;
+    return <TableSkeleton columns={Math.max(3, Math.min(columns.length || 5, 7))} rows={5} />;
   }
   if (error) {
     return <ErrorState error={error} onRetry={onRetry} />;
